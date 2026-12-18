@@ -16,6 +16,19 @@ namespace sunbeam::text_input {
   constexpr std::uint8_t FLAG_ACTIVE = 0x01;
   constexpr std::uint8_t FLAG_HAS_CARET_Y = 0x02;
   constexpr std::uint8_t FLAG_FROM_CLICK = 0x04;
+  constexpr std::uint8_t FLAG_INDIRECT_FOCUS = 0x08;
+  constexpr std::uint8_t FLAG_DOCUMENT_EDITOR = 0x10;
+
+  struct rect_t {
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+
+    bool valid() const {
+      return width > 0 && height > 0;
+    }
+  };
 
   struct state_t {
     std::uint8_t flags = 0;
@@ -30,10 +43,31 @@ namespace sunbeam::text_input {
     int display_top_override = 0;
     int display_height_override = 0;
     bool has_display_override = false;
+    bool indirect_focus = false;
+    bool document_editor = false;
   };
 
   using sender_fn = std::function<void(const state_t &)>;
   using probe_fn = std::function<detection_result_t()>;
+
+  /**
+   * @brief Return true when (px, py) lies inside rect expanded by pad (or >= 48px around tiny <= 4px rects).
+   */
+  bool is_point_near_rect(int px, int py, const rect_t &rect, int pad = 32);
+
+  /**
+   * @brief Classify whether a focused editable element is a code/document editor rather than a compact input.
+   */
+  bool classify_document_editor(
+    bool is_document_role,
+    bool is_single_line,
+    bool is_password,
+    bool is_terminal,
+    bool is_multi_line,
+    bool has_editor_attr,
+    const rect_t &elem_rect,
+    int display_height
+  );
 
   /**
    * @brief Encode a 6-byte little-endian payload: [flags, 0, caret_y_norm LE16, seq LE16].
@@ -49,6 +83,26 @@ namespace sunbeam::text_input {
    * @brief Update the active streamed display vertical bounds for caret normalization.
    */
   void set_display_bounds(int top, int height);
+
+  /**
+   * @brief Update the active streamed display rectangle for caret normalization and hit-testing.
+   */
+  void set_display_rect(int left, int top, int width, int height);
+
+  /**
+   * @brief Record the latest absolute pointer coordinate in host desktop space.
+   */
+  void notify_pointer_abs(int x, int y);
+
+  /**
+   * @brief Mark the latest pointer movement as relative so stale absolute coordinates are not hit-tested.
+   */
+  void notify_pointer_rel();
+
+  /**
+   * @brief Notify the worker that a left mouse button press occurred. Never blocks the input thread.
+   */
+  void notify_left_click_press();
 
   /**
    * @brief Register or clear the callback invoked when a text-input state should be sent to active sessions.

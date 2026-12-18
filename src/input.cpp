@@ -758,9 +758,15 @@ namespace input {
     auto &touch_port_event = input->touch_port_event;
     if (touch_port_event->peek()) {
       input->touch_port = *touch_port_event->pop();
-      // Sunbeam: keep host caret normalization aligned with active display bounds
+      // Sunbeam: keep host caret normalization and hit-testing aligned with active display bounds
+      const int display_w = input->touch_port.logical_width > 0 ? input->touch_port.logical_width : input->touch_port.width;
       const int display_h = input->touch_port.logical_height > 0 ? input->touch_port.logical_height : input->touch_port.height;
-      sunbeam::text_input::set_display_bounds(input->touch_port.env_offset_y + input->touch_port.offset_y, display_h);
+      sunbeam::text_input::set_display_rect(
+        input->touch_port.env_offset_x + input->touch_port.offset_x,
+        input->touch_port.env_offset_y + input->touch_port.offset_y,
+        display_w,
+        display_h
+      );
     }
   }
 
@@ -822,6 +828,7 @@ namespace input {
     }
 
     input->mouse_left_button_timeout = DISABLE_LEFT_BUTTON_DELAY;
+    sunbeam::text_input::notify_pointer_rel();  // Sunbeam
     refresh_touch_port(input);
     if (input->touch_port) {
       platf::move_mouse(
@@ -958,6 +965,10 @@ namespace input {
 
     const auto [x_out, y_out] = rotate_to_output({tpcoords->first - touch_port.offset_x, tpcoords->second - touch_port.offset_y}, touch_port);
     platf::abs_mouse(platf_input, platform_touch_port(touch_port), x_out + touch_port.offset_x, y_out + touch_port.offset_y);
+    sunbeam::text_input::notify_pointer_abs(
+      static_cast<int>(std::lround(touch_port.env_offset_x + x_out + touch_port.offset_x)),
+      static_cast<int>(std::lround(touch_port.env_offset_y + y_out + touch_port.offset_y))
+    );  // Sunbeam
   }
 
   /**
@@ -1022,6 +1033,10 @@ namespace input {
       mouse_press[BUTTON_RIGHT] = false;
 
       return;
+    }
+
+    if (button == BUTTON_LEFT && !release) {
+      sunbeam::text_input::notify_left_click_press();  // Sunbeam
     }
 
     platf::button_mouse(platf_input, button, release);
