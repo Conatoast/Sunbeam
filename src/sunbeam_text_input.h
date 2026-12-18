@@ -47,6 +47,34 @@ namespace sunbeam::text_input {
     bool document_editor = false;
   };
 
+  struct linux_probe_input_t {
+    bool atspi_valid = false;
+    bool atspi_fresh = false;
+    bool atspi_editable = false;
+    bool atspi_document_editor = false;
+    bool atspi_focus_hop = false;
+    bool atspi_has_y = false;
+    int atspi_y = 0;
+    int atspi_pid = 0;
+    rect_t elem_rect {};
+    rect_t caret_rect {};
+    rect_t local_elem_rect {};
+    rect_t local_caret_rect {};
+    bool coords_screen_space = false;
+    bool window_local_y = false;
+
+    bool kwin_text_input = false;
+    bool has_kwin_pointer = false;
+    int kwin_pointer_pid = 0;
+    int kwin_pointer_x = 0;
+    int kwin_pointer_y = 0;
+
+    bool has_abs_pointer = false;
+    int abs_pointer_x = 0;
+    int abs_pointer_y = 0;
+    int display_height = 0;
+  };
+
   using sender_fn = std::function<void(const state_t &)>;
   using probe_fn = std::function<detection_result_t()>;
 
@@ -54,6 +82,16 @@ namespace sunbeam::text_input {
    * @brief Return true when (px, py) lies inside rect expanded by pad (or >= 48px around tiny <= 4px rects).
    */
   bool is_point_near_rect(int px, int py, const rect_t &rect, int pad = 32);
+
+  /**
+   * @brief Normalize an AT-SPI2 element or caret rectangle to window-local logical pixels.
+   */
+  rect_t normalize_window_local_rect(const rect_t &elem_rect, const rect_t &frame_rect, const rect_t &doc_rect, double display_scale);
+
+  /**
+   * @brief Evaluate Linux AT-SPI2 + KWin pointer/text-input state into a detection result.
+   */
+  detection_result_t evaluate_linux_probe(const linux_probe_input_t &in);
 
   /**
    * @brief Classify whether a focused editable element is a code/document editor rather than a compact input.
@@ -87,7 +125,7 @@ namespace sunbeam::text_input {
   /**
    * @brief Update the active streamed display rectangle for caret normalization and hit-testing.
    */
-  void set_display_rect(int left, int top, int width, int height);
+  void set_display_rect(int left, int top, int width, int height, double scale = 1.0);
 
   /**
    * @brief Record the latest absolute pointer coordinate in host desktop space.

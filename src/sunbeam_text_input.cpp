@@ -58,6 +58,7 @@ namespace sunbeam::text_input {
       int display_top = 0;
       int display_width = 0;
       int display_height = 0;
+      double display_scale = 1.0;
       std::uint16_t seq = 0;
 
       bool has_abs_pointer = false;
@@ -81,9 +82,13 @@ namespace sunbeam::text_input {
         bool focus_hop = false;
         bool has_y = false;
         int y = 0;
+        int pid = 0;
         rect_t elem_rect {};
         rect_t caret_rect {};
+        rect_t local_elem_rect {};
+        rect_t local_caret_rect {};
         bool coords_screen_space = false;
+        bool window_local_y = false;
         std::chrono::steady_clock::time_point updated_at {};
         std::chrono::steady_clock::time_point last_non_editable_focus_at {};
         void *last_source = nullptr;
@@ -100,6 +105,7 @@ namespace sunbeam::text_input {
   #ifdef SUNBEAM_HAS_GIO
       GDBusConnection *dbus_conn = nullptr;
       bool dbus_warned = false;
+      bool ptr_dbus_warned = false;
   #endif
 #endif
     };
@@ -133,9 +139,13 @@ namespace sunbeam::text_input {
       bool document_editor = false;
       bool has_y = false;
       int y = 0;
+      int pid = 0;
       rect_t elem_rect {};
       rect_t caret_rect {};
+      rect_t local_elem_rect {};
+      rect_t local_caret_rect {};
       bool coords_screen_space = false;
+      bool window_local_y = false;
     };
 
     bool is_document_role(AtspiRole role) {
@@ -162,44 +172,80 @@ namespace sunbeam::text_input {
              role == ATSPI_ROLE_LIST ||
              role == ATSPI_ROLE_TREE ||
              role == ATSPI_ROLE_TREE_TABLE ||
-             role == ATSPI_ROLE_LIST_BOX;
+             role == ATSPI_ROLE_LIST_BOX ||
+             role == ATSPI_ROLE_SECTION ||
+             role == ATSPI_ROLE_HEADING ||
+             role == ATSPI_ROLE_PARAGRAPH;
     }
 
     bool is_valid_screen_rect(const AtspiRect *rect) {
       return rect && rect->width > 0 && rect->height > 0 && rect->x >= -10000 && rect->y >= -10000;
     }
 
-    bool is_accessible_coords_screen_space(AtspiAccessible *obj, int display_width, int display_height) {
-      if (std::getenv("WAYLAND_DISPLAY") == nullptr) {
-        return true;
-      }
+    void inspect_atspi_ancestors(
+      AtspiAccessible *obj,
+      int display_width,
+      int display_height,
+      rect_t &out_frame_rect,
+      rect_t &out_doc_rect,
+      bool &out_coords_screen_space,
+      int &out_pid
+    ) {
+      out_frame_rect = {};
+      out_doc_rect = {};
+      out_coords_screen_space = (std::getenv("WAYLAND_DISPLAY") == nullptr);
       if (!obj) {
-        return false;
+        return;
       }
 
       AtspiAccessible *cur = static_cast<AtspiAccessible *>(g_object_ref(obj));
-      bool screen_space = false;
-      for (int hop = 0; hop < 24 && cur; ++hop) {
+      for (int hop = 0; hop < 96 && cur; ++hop) {
         GError *err = nullptr;
         AtspiRole role = atspi_accessible_get_role(cur, &err);
         if (err) {
           g_error_free(err);
           err = nullptr;
         }
-        if (role == ATSPI_ROLE_FRAME || role == ATSPI_ROLE_WINDOW || role == ATSPI_ROLE_DIALOG) {
-          AtspiComponent *comp = atspi_accessible_get_component_iface(cur);
-          if (comp) {
+        if (role == ATSPI_ROLE_DOCUMENT_WEB) {
+          if (AtspiComponent *comp = atspi_accessible_get_component_iface(cur)) {
             AtspiRect *rect = atspi_component_get_extents(comp, ATSPI_COORD_TYPE_SCREEN, &err);
             if (err) {
               g_error_free(err);
               err = nullptr;
             }
             if (is_valid_screen_rect(rect)) {
-              const bool nonzero_origin = (rect->x != 0 || rect->y != 0);
-              const bool fills_display = display_width > 0 && display_height > 0 &&
-                                         rect->width * 100 >= display_width * 85 &&
-                                         rect->height * 100 >= display_height * 85;
-              screen_space = nonzero_origin || fills_display;
+              out_doc_rect = {rect->x, rect->y, rect->width, rect->height};
+            }
+            if (rect) {
+              g_free(rect);
+            }
+            g_object_unref(comp);
+          }
+        } else if (role == ATSPI_ROLE_FRAME || role == ATSPI_ROLE_WINDOW || role == ATSPI_ROLE_DIALOG) {
+          if (out_pid <= 0) {
+            guint pid = atspi_accessible_get_process_id(cur, &err);
+            if (err) {
+              g_error_free(err);
+              err = nullptr;
+            } else if (pid > 0) {
+              out_pid = static_cast<int>(pid);
+            }
+          }
+          if (AtspiComponent *comp = atspi_accessible_get_component_iface(cur)) {
+            AtspiRect *rect = atspi_component_get_extents(comp, ATSPI_COORD_TYPE_SCREEN, &err);
+            if (err) {
+              g_error_free(err);
+              err = nullptr;
+            }
+            if (is_valid_screen_rect(rect)) {
+              out_frame_rect = {rect->x, rect->y, rect->width, rect->height};
+              if (!out_coords_screen_space) {
+                const bool nonzero_origin = (rect->x != 0 || rect->y != 0);
+                const bool fills_display = display_width > 0 && display_height > 0 &&
+                                           rect->width * 100 >= display_width * 85 &&
+                                           rect->height * 100 >= display_height * 85;
+                out_coords_screen_space = nonzero_origin || fills_display;
+              }
             }
             if (rect) {
               g_free(rect);
@@ -219,10 +265,117 @@ namespace sunbeam::text_input {
       if (cur) {
         g_object_unref(cur);
       }
-      return screen_space;
     }
 
-    atspi_info_t inspect_atspi_accessible(AtspiAccessible *obj, int caret_offset_hint, int display_width, int display_height) {
+    bool wake_atspi_frame_if_needed(AtspiAccessible *frame) {
+      if (!frame) {
+        return false;
+      }
+      GError *err = nullptr;
+      AtspiRole role = atspi_accessible_get_role(frame, &err);
+      if (err) {
+        g_error_free(err);
+        err = nullptr;
+        return false;
+      }
+      if (role != ATSPI_ROLE_FRAME && role != ATSPI_ROLE_WINDOW && role != ATSPI_ROLE_DIALOG) {
+        return false;
+      }
+
+      gint child_count = atspi_accessible_get_child_count(frame, &err);
+      if (err) {
+        g_error_free(err);
+        err = nullptr;
+        return false;
+      }
+
+      bool needs_wake = (child_count == 0);
+      if (child_count == 1) {
+        AtspiAccessible *child0 = atspi_accessible_get_child_at_index(frame, 0, &err);
+        if (err) {
+          g_error_free(err);
+          err = nullptr;
+        }
+        if (child0) {
+          g_object_unref(child0);
+        } else {
+          needs_wake = true;
+        }
+      }
+
+      if (!needs_wake) {
+        return false;
+      }
+
+      if (GHashTable *attrs = atspi_accessible_get_attributes(frame, &err)) {
+        g_hash_table_unref(attrs);
+      }
+      if (err) {
+        g_error_free(err);
+        err = nullptr;
+      }
+      return true;
+    }
+
+    void wake_existing_atspi_frames() {
+      AtspiAccessible *desktop = atspi_get_desktop(0);
+      if (!desktop) {
+        return;
+      }
+      GError *err = nullptr;
+      const gint app_count = std::min<gint>(256, atspi_accessible_get_child_count(desktop, &err));
+      if (err) {
+        g_error_free(err);
+        err = nullptr;
+        g_object_unref(desktop);
+        return;
+      }
+
+      int woken = 0;
+      for (gint i = 0; i < app_count; ++i) {
+        AtspiAccessible *app = atspi_accessible_get_child_at_index(desktop, i, &err);
+        if (err) {
+          g_error_free(err);
+          err = nullptr;
+        }
+        if (!app) {
+          continue;
+        }
+        const gint win_count = std::min<gint>(16, atspi_accessible_get_child_count(app, &err));
+        if (err) {
+          g_error_free(err);
+          err = nullptr;
+        } else {
+          for (gint j = 0; j < win_count; ++j) {
+            AtspiAccessible *win = atspi_accessible_get_child_at_index(app, j, &err);
+            if (err) {
+              g_error_free(err);
+              err = nullptr;
+            }
+            if (!win) {
+              continue;
+            }
+            if (wake_atspi_frame_if_needed(win)) {
+              ++woken;
+            }
+            g_object_unref(win);
+          }
+        }
+        g_object_unref(app);
+      }
+      g_object_unref(desktop);
+      if (woken > 0) {
+        BOOST_LOG(info) << "Sunbeam woke " << woken << " sleeping AT-SPI2 window tree(s)";
+      }
+    }
+
+    atspi_info_t inspect_atspi_accessible(
+      AtspiAccessible *obj,
+      int caret_offset_hint,
+      int display_width,
+      int display_height,
+      double display_scale
+    ) {
       atspi_info_t info;
       if (!obj) {
         return info;
@@ -233,6 +386,14 @@ namespace sunbeam::text_input {
       if (err) {
         g_error_free(err);
         err = nullptr;
+      }
+
+      guint obj_pid = atspi_accessible_get_process_id(obj, &err);
+      if (err) {
+        g_error_free(err);
+        err = nullptr;
+      } else if (obj_pid > 0) {
+        info.pid = static_cast<int>(obj_pid);
       }
 
       bool has_read_only = false;
@@ -320,8 +481,6 @@ namespace sunbeam::text_input {
           }
           if (rect && rect->height > 0 && rect->y >= -10000) {
             info.caret_rect = {rect->x, rect->y, std::max(1, rect->width), rect->height};
-            info.has_y = true;
-            info.y = rect->y + rect->height / 2;
           }
           if (rect) {
             g_free(rect);
@@ -330,11 +489,26 @@ namespace sunbeam::text_input {
         g_object_unref(text_iface);
       }
 
-      if (!info.has_y && info.elem_rect.valid()) {
+      rect_t frame_rect {};
+      rect_t doc_rect {};
+      inspect_atspi_ancestors(obj, display_width, display_height, frame_rect, doc_rect, info.coords_screen_space, info.pid);
+
+      info.local_elem_rect = normalize_window_local_rect(info.elem_rect, frame_rect, doc_rect, display_scale);
+      info.local_caret_rect = normalize_window_local_rect(info.caret_rect, frame_rect, doc_rect, display_scale);
+
+      const rect_t &y_source_rect = info.local_caret_rect.valid() ? info.local_caret_rect : info.local_elem_rect;
+      if (y_source_rect.valid()) {
         info.has_y = true;
-        info.y = info.elem_rect.y + info.elem_rect.height / 2;
+        if (std::getenv("WAYLAND_DISPLAY") != nullptr && frame_rect.valid() && frame_rect.x == 0 && frame_rect.y == 0) {
+          info.window_local_y = true;
+          info.y = y_source_rect.y + y_source_rect.height / 2;
+        } else {
+          info.window_local_y = false;
+          info.y = (frame_rect.valid() ? frame_rect.y : 0) + y_source_rect.y + y_source_rect.height / 2;
+        }
       }
 
+      const rect_t &class_rect = info.local_elem_rect.valid() ? info.local_elem_rect : info.elem_rect;
       info.document_editor = classify_document_editor(
         is_document_role(info.role),
         is_single_line,
@@ -342,10 +516,9 @@ namespace sunbeam::text_input {
         info.role == ATSPI_ROLE_TERMINAL,
         is_multi_line,
         has_editor_attr,
-        info.elem_rect,
+        class_rect,
         display_height
       );
-      info.coords_screen_space = is_accessible_coords_screen_space(obj, display_width, display_height);
       return info;
     }
 
@@ -357,7 +530,9 @@ namespace sunbeam::text_input {
 
       if (event->source && event->type) {
         const std::string_view type_sv {event->type};
-        if (type_sv == "object:state-changed:focused" && event->detail1 == 0) {
+        if (type_sv == "window:activate" || type_sv == "window:create") {
+          wake_atspi_frame_if_needed(event->source);
+        } else if (type_sv == "object:state-changed:focused" && event->detail1 == 0) {
           std::lock_guard lg {st.mutex};
           if (st.atspi.last_source == event->source) {
             st.atspi.editable = false;
@@ -370,14 +545,16 @@ namespace sunbeam::text_input {
                    type_sv == "object:text-caret-moved") {
           int display_w = 0;
           int display_h = 0;
+          double display_scale = 1.0;
           {
             std::lock_guard lg {st.mutex};
             display_w = st.display_width;
             display_h = st.display_height;
+            display_scale = st.display_scale;
           }
 
           const int hint = (type_sv == "object:text-caret-moved") ? event->detail1 : -1;
-          const atspi_info_t info = inspect_atspi_accessible(event->source, hint, display_w, display_h);
+          const atspi_info_t info = inspect_atspi_accessible(event->source, hint, display_w, display_h, display_scale);
           const auto now = std::chrono::steady_clock::now();
 
           std::lock_guard lg {st.mutex};
@@ -389,6 +566,10 @@ namespace sunbeam::text_input {
               st.atspi.has_y = info.has_y;
               if (info.has_y) {
                 st.atspi.y = info.y;
+                st.atspi.window_local_y = info.window_local_y;
+              }
+              if (info.pid > 0) {
+                st.atspi.pid = info.pid;
               }
               if (info.elem_rect.valid()) {
                 st.atspi.elem_rect = info.elem_rect;
@@ -396,12 +577,15 @@ namespace sunbeam::text_input {
               if (info.caret_rect.valid()) {
                 st.atspi.caret_rect = info.caret_rect;
               }
+              if (info.local_elem_rect.valid()) {
+                st.atspi.local_elem_rect = info.local_elem_rect;
+              }
+              if (info.local_caret_rect.valid()) {
+                st.atspi.local_caret_rect = info.local_caret_rect;
+              }
               st.atspi.coords_screen_space = info.coords_screen_space;
               st.atspi.updated_at = now;
-              if (st.atspi.last_source != event->source) {
-                st.atspi.focus_hop = false;
-                st.atspi.last_source = event->source;
-              }
+              st.atspi.last_source = event->source;
             }
           } else {
             st.atspi.valid = true;
@@ -410,9 +594,13 @@ namespace sunbeam::text_input {
             st.atspi.has_y = info.has_y;
             if (info.has_y) {
               st.atspi.y = info.y;
+              st.atspi.window_local_y = info.window_local_y;
             }
+            st.atspi.pid = info.pid;
             st.atspi.elem_rect = info.elem_rect;
             st.atspi.caret_rect = info.caret_rect;
+            st.atspi.local_elem_rect = info.local_elem_rect;
+            st.atspi.local_caret_rect = info.local_caret_rect;
             st.atspi.coords_screen_space = info.coords_screen_space;
             st.atspi.updated_at = now;
             st.atspi.last_source = event->source;
@@ -479,6 +667,8 @@ namespace sunbeam::text_input {
         "object:state-changed:focused",
         "focus:",
         "object:text-caret-moved",
+        "window:activate",
+        "window:create",
       };
       for (const char *ev : events) {
         GError *err = nullptr;
@@ -491,6 +681,7 @@ namespace sunbeam::text_input {
         }
       }
 
+      wake_existing_atspi_frames();
       BOOST_LOG(info) << "Sunbeam AT-SPI2 focus listener active";
       g_main_loop_run(loop);
 
@@ -575,46 +766,104 @@ namespace sunbeam::text_input {
       g_variant_unref(reply);
       return true;
     }
+
+    bool query_kwin_pointer_locator(worker_state_t &st, int &out_pid, int &out_x, int &out_y) {
+      out_pid = 0;
+      out_x = 0;
+      out_y = 0;
+
+      if (!st.dbus_conn) {
+        GError *err = nullptr;
+        st.dbus_conn = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, &err);
+        if (!st.dbus_conn) {
+          if (err) {
+            g_error_free(err);
+          }
+          return false;
+        }
+      }
+
+      GError *err = nullptr;
+      GVariant *reply = g_dbus_connection_call_sync(
+        st.dbus_conn,
+        "org.kde.KWin",
+        "/org/freedesktop/a11y/Manager",
+        "org.freedesktop.a11y.PointerLocator",
+        "QueryPointer",
+        nullptr,
+        G_VARIANT_TYPE("(a{sv}dd)"),
+        G_DBUS_CALL_FLAGS_NONE,
+        150,
+        nullptr,
+        &err
+      );
+      if (!reply) {
+        if (!st.ptr_dbus_warned) {
+          BOOST_LOG(debug) << "Sunbeam KWin PointerLocator query failed: " << (err ? err->message : "unknown error");
+          st.ptr_dbus_warned = true;
+        }
+        if (err) {
+          g_error_free(err);
+        }
+        return false;
+      }
+
+      GVariant *app_data = nullptr;
+      gdouble rel_x = 0.0;
+      gdouble rel_y = 0.0;
+      g_variant_get(reply, "(@a{sv}dd)", &app_data, &rel_x, &rel_y);
+      if (app_data) {
+        gint32 pid32 = 0;
+        guint32 pidu32 = 0;
+        if (g_variant_lookup(app_data, "pid", "i", &pid32)) {
+          out_pid = static_cast<int>(pid32);
+        } else if (g_variant_lookup(app_data, "pid", "u", &pidu32)) {
+          out_pid = static_cast<int>(pidu32);
+        }
+        g_variant_unref(app_data);
+      }
+      g_variant_unref(reply);
+
+      if (!std::isfinite(rel_x) || !std::isfinite(rel_y)) {
+        return false;
+      }
+      out_x = static_cast<int>(std::lround(rel_x));
+      out_y = static_cast<int>(std::lround(rel_y));
+      return true;
+    }
   #endif  // SUNBEAM_HAS_GIO
 
     detection_result_t probe_linux(worker_state_t &st) {
-      detection_result_t result;
-
-      bool atspi_fresh = false;
-      bool atspi_editable = false;
-      bool atspi_document_editor = false;
-      bool atspi_focus_hop = false;
-      bool atspi_has_y = false;
-      int atspi_y = 0;
-      rect_t elem_rect {};
-      rect_t caret_rect {};
-      bool coords_screen_space = false;
-      bool has_click_pt = false;
-      int click_x = 0;
-      int click_y = 0;
+      linux_probe_input_t in;
       {
         std::lock_guard lg {st.mutex};
+        in.display_height = st.display_height;
+        in.atspi_valid = st.atspi.valid;
         if (st.atspi.valid) {
           const auto age = std::chrono::steady_clock::now() - st.atspi.updated_at;
-          atspi_fresh = (age <= ATSPI_FRESH_WINDOW);
-          atspi_editable = st.atspi.editable;
-          atspi_document_editor = st.atspi.document_editor;
-          atspi_focus_hop = st.atspi.focus_hop;
-          atspi_has_y = st.atspi.has_y;
-          atspi_y = st.atspi.y;
-          elem_rect = st.atspi.elem_rect;
-          caret_rect = st.atspi.caret_rect;
-          coords_screen_space = st.atspi.coords_screen_space;
+          in.atspi_fresh = (age <= ATSPI_FRESH_WINDOW);
+          in.atspi_editable = st.atspi.editable;
+          in.atspi_document_editor = st.atspi.document_editor;
+          in.atspi_focus_hop = st.atspi.focus_hop;
+          in.atspi_has_y = st.atspi.has_y;
+          in.atspi_y = st.atspi.y;
+          in.atspi_pid = st.atspi.pid;
+          in.elem_rect = st.atspi.elem_rect;
+          in.caret_rect = st.atspi.caret_rect;
+          in.local_elem_rect = st.atspi.local_elem_rect;
+          in.local_caret_rect = st.atspi.local_caret_rect;
+          in.coords_screen_space = st.atspi.coords_screen_space;
+          in.window_local_y = st.atspi.window_local_y;
         }
         if (st.has_abs_pointer) {
-          has_click_pt = true;
-          click_x = st.abs_pointer_x;
-          click_y = st.abs_pointer_y;
+          in.has_abs_pointer = true;
+          in.abs_pointer_x = st.abs_pointer_x;
+          in.abs_pointer_y = st.abs_pointer_y;
         }
       }
 
   #ifdef SUNSHINE_BUILD_X11
-      if (!has_click_pt && std::getenv("WAYLAND_DISPLAY") == nullptr) {
+      if (!in.has_abs_pointer && std::getenv("WAYLAND_DISPLAY") == nullptr) {
         if (Display *dpy = XOpenDisplay(nullptr)) {
           const Window root = DefaultRootWindow(dpy);
           Window root_ret {};
@@ -625,9 +874,9 @@ namespace sunbeam::text_input {
           int wy = 0;
           unsigned int mask = 0;
           if (XQueryPointer(dpy, root, &root_ret, &child_ret, &rx, &ry, &wx, &wy, &mask)) {
-            has_click_pt = true;
-            click_x = rx;
-            click_y = ry;
+            in.has_abs_pointer = true;
+            in.abs_pointer_x = rx;
+            in.abs_pointer_y = ry;
           }
           XCloseDisplay(dpy);
         }
@@ -639,35 +888,21 @@ namespace sunbeam::text_input {
       bool kwin_supports = false;
   #ifdef SUNBEAM_HAS_GIO
       kwin_ok = query_kwin_virtual_keyboard(st, kwin_active, kwin_supports);
+      in.has_kwin_pointer = query_kwin_pointer_locator(st, in.kwin_pointer_pid, in.kwin_pointer_x, in.kwin_pointer_y);
   #endif
-      const bool kwin_text_input = kwin_ok && kwin_active && kwin_supports;
+      in.kwin_text_input = kwin_ok && kwin_active && kwin_supports;
 
-      bool hit_miss = false;
-      if (atspi_fresh) {
-        result.active = atspi_editable;
-        if (atspi_editable) {
-          result.document_editor = atspi_document_editor;
-          if (coords_screen_space && has_click_pt && (elem_rect.valid() || caret_rect.valid())) {
-            const bool near_elem = elem_rect.valid() && is_point_near_rect(click_x, click_y, elem_rect, 32);
-            const bool near_caret = caret_rect.valid() && is_point_near_rect(click_x, click_y, caret_rect, 48);
-            hit_miss = !near_elem && !near_caret;
-          }
-          result.indirect_focus = atspi_focus_hop || hit_miss;
-        }
-      } else {
-        result.active = kwin_text_input;
-      }
+      const detection_result_t result = evaluate_linux_probe(in);
 
-      if (result.active && atspi_has_y) {
-        result.has_caret_y = true;
-        result.caret_y = atspi_y;
-      }
-
-      BOOST_LOG(debug) << "Sunbeam text_input probe [linux]: atspi_fresh=" << atspi_fresh
-                       << " atspi_editable=" << atspi_editable
-                       << " focus_hop=" << atspi_focus_hop
-                       << " hit_miss=" << hit_miss
-                       << " coords_screen=" << coords_screen_space
+      BOOST_LOG(debug) << "Sunbeam text_input probe [linux]: atspi_fresh=" << in.atspi_fresh
+                       << " atspi_editable=" << in.atspi_editable
+                       << " atspi_pid=" << in.atspi_pid
+                       << " focus_hop=" << in.atspi_focus_hop
+                       << " coords_screen=" << in.coords_screen_space
+                       << " kwin_ptr=" << in.has_kwin_pointer
+                       << "(" << in.kwin_pointer_pid << "," << in.kwin_pointer_x << "," << in.kwin_pointer_y << ")"
+                       << " local_rect=(" << in.local_elem_rect.x << "," << in.local_elem_rect.y << ","
+                       << in.local_elem_rect.width << "x" << in.local_elem_rect.height << ")"
                        << " doc_editor=" << result.document_editor
                        << " kwin_ok=" << kwin_ok
                        << " kwin_active=" << kwin_active
@@ -1048,6 +1283,117 @@ namespace sunbeam::text_input {
     return px >= left && px <= right && py >= top && py <= bottom;
   }
 
+  rect_t normalize_window_local_rect(const rect_t &elem_rect, const rect_t &frame_rect, const rect_t &doc_rect, double display_scale) {
+    if (!elem_rect.valid()) {
+      return {};
+    }
+    if (!frame_rect.valid()) {
+      return elem_rect;
+    }
+
+    const bool doc_exceeds_frame = doc_rect.valid() && (
+      doc_rect.width > frame_rect.width + 8 ||
+      doc_rect.height > frame_rect.height + 8 ||
+      (doc_rect.x + doc_rect.width) > (frame_rect.x + frame_rect.width) + 8 ||
+      (doc_rect.y + doc_rect.height) > (frame_rect.y + frame_rect.height) + 8
+    );
+    const bool elem_exceeds_frame =
+      (elem_rect.x + elem_rect.width) > (frame_rect.x + frame_rect.width) + 8 ||
+      (elem_rect.y + elem_rect.height) > (frame_rect.y + frame_rect.height) + 8;
+
+    if (doc_exceeds_frame || elem_exceeds_frame) {
+      double scale = display_scale;
+      if (scale <= 1.05 && doc_rect.valid() && frame_rect.width > 0 && frame_rect.height > 0) {
+        scale = std::max(
+          static_cast<double>(doc_rect.width) / static_cast<double>(frame_rect.width),
+          static_cast<double>(doc_rect.height) / static_cast<double>(frame_rect.height)
+        );
+      }
+      if (scale > 1.05) {
+        const double orig_x = (frame_rect.x == 0)
+          ? 0.0
+          : ((doc_rect.valid() && std::abs(doc_rect.x - frame_rect.x) <= 8)
+               ? static_cast<double>(frame_rect.x)
+               : static_cast<double>(frame_rect.x) * scale);
+        const double orig_y = (frame_rect.y == 0)
+          ? 0.0
+          : ((doc_rect.valid() && std::abs(doc_rect.y - frame_rect.y) <= 8)
+               ? static_cast<double>(frame_rect.y)
+               : static_cast<double>(frame_rect.y) * scale);
+        return {
+          static_cast<int>(std::lround((static_cast<double>(elem_rect.x) - orig_x) / scale)),
+          static_cast<int>(std::lround((static_cast<double>(elem_rect.y) - orig_y) / scale)),
+          std::max(1, static_cast<int>(std::lround(static_cast<double>(elem_rect.width) / scale))),
+          std::max(1, static_cast<int>(std::lround(static_cast<double>(elem_rect.height) / scale)))
+        };
+      }
+    }
+
+    return {
+      elem_rect.x - frame_rect.x,
+      elem_rect.y - frame_rect.y,
+      elem_rect.width,
+      elem_rect.height
+    };
+  }
+
+  detection_result_t evaluate_linux_probe(const linux_probe_input_t &in) {
+    detection_result_t result;
+    if (in.atspi_fresh) {
+      result.active = in.atspi_editable;
+    } else {
+      result.active = in.kwin_text_input;
+    }
+
+    if (!result.active) {
+      return result;
+    }
+
+    const bool cached_matches =
+      !in.atspi_fresh &&
+      in.atspi_valid &&
+      in.atspi_editable &&
+      (!in.has_kwin_pointer || in.atspi_pid <= 0 || in.kwin_pointer_pid <= 0 || in.kwin_pointer_pid == in.atspi_pid);
+    const bool have_atspi_meta = (in.atspi_fresh && in.atspi_editable) || cached_matches;
+
+    if (!have_atspi_meta) {
+      return result;
+    }
+
+    result.document_editor = in.atspi_document_editor;
+
+    bool hit_miss = false;
+    if (in.has_kwin_pointer) {
+      if (in.atspi_fresh && in.kwin_pointer_pid > 0 && in.atspi_pid > 0 && in.kwin_pointer_pid != in.atspi_pid) {
+        hit_miss = true;
+      } else if (in.local_elem_rect.valid() || in.local_caret_rect.valid()) {
+        const bool near_elem = in.local_elem_rect.valid() &&
+                               is_point_near_rect(in.kwin_pointer_x, in.kwin_pointer_y, in.local_elem_rect, 32);
+        const bool near_caret = in.local_caret_rect.valid() &&
+                                is_point_near_rect(in.kwin_pointer_x, in.kwin_pointer_y, in.local_caret_rect, 48);
+        hit_miss = !near_elem && !near_caret;
+      }
+    } else if (in.coords_screen_space && in.has_abs_pointer && (in.elem_rect.valid() || in.caret_rect.valid())) {
+      const bool near_elem = in.elem_rect.valid() &&
+                             is_point_near_rect(in.abs_pointer_x, in.abs_pointer_y, in.elem_rect, 32);
+      const bool near_caret = in.caret_rect.valid() &&
+                              is_point_near_rect(in.abs_pointer_x, in.abs_pointer_y, in.caret_rect, 48);
+      hit_miss = !near_elem && !near_caret;
+    }
+
+    result.indirect_focus = (in.atspi_fresh && in.atspi_focus_hop) || hit_miss;
+    if (in.atspi_has_y) {
+      result.has_caret_y = true;
+      result.caret_y = in.atspi_y;
+      if (in.window_local_y && in.display_height > 0) {
+        result.has_display_override = true;
+        result.display_top_override = 0;
+        result.display_height_override = in.display_height;
+      }
+    }
+    return result;
+  }
+
   bool classify_document_editor(
     bool is_document_role,
     bool is_single_line,
@@ -1080,13 +1426,14 @@ namespace sunbeam::text_input {
     st.display_height = std::max(0, height);
   }
 
-  void set_display_rect(int left, int top, int width, int height) {
+  void set_display_rect(int left, int top, int width, int height, double scale) {
     auto &st = state();
     std::lock_guard lg {st.mutex};
     st.display_left = left;
     st.display_top = top;
     st.display_width = std::max(0, width);
     st.display_height = std::max(0, height);
+    st.display_scale = std::clamp(scale, 0.5, 8.0);
   }
 
   void notify_pointer_abs(int x, int y) {
@@ -1222,6 +1569,7 @@ namespace sunbeam::text_input {
       st.display_top = 0;
       st.display_width = 0;
       st.display_height = 0;
+      st.display_scale = 1.0;
       st.seq = 0;
       st.has_abs_pointer = false;
       st.abs_pointer_x = 0;

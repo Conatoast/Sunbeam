@@ -213,3 +213,163 @@ TEST(SunbeamTextInputTests, PropagatesIndirectAndDocumentFlagsOnlyWhenActive) {
 
   sunbeam::text_input::testing::reset();
 }
+
+TEST(SunbeamTextInputTests, NormalizesWindowLocalRectForScaledChromiumAndNativeWindows) {
+  // Antigravity on 1.5x Wayland: frame is logical (1208x1407), document web and DOM nodes are physical (1812x2111)
+  const sunbeam::text_input::rect_t ag_frame {0, 0, 1208, 1407};
+  const sunbeam::text_input::rect_t ag_doc {0, 0, 1812, 2111};
+  const sunbeam::text_input::rect_t ag_input {417, 1959, 1021, 60};
+  const auto ag_local = sunbeam::text_input::normalize_window_local_rect(ag_input, ag_frame, ag_doc, 1.5);
+  EXPECT_EQ(ag_local.x, 278);
+  EXPECT_EQ(ag_local.y, 1306);
+  EXPECT_EQ(ag_local.width, 681);
+  EXPECT_EQ(ag_local.height, 40);
+
+  // Chrome web input below toolbar: doc_rect starts at (0, 132), DOM element is in physical window space
+  const sunbeam::text_input::rect_t chrome_doc {0, 132, 1812, 1978};
+  const sunbeam::text_input::rect_t chrome_input {300, 600, 450, 45};
+  const auto chrome_local = sunbeam::text_input::normalize_window_local_rect(chrome_input, ag_frame, chrome_doc, 1.5);
+  EXPECT_EQ(chrome_local.x, 200);
+  EXPECT_EQ(chrome_local.y, 400);
+  EXPECT_EQ(chrome_local.width, 300);
+  EXPECT_EQ(chrome_local.height, 30);
+
+  // Chrome Aura URL bar outside DOCUMENT_WEB: already in logical coordinates
+  const sunbeam::text_input::rect_t url_bar {180, 48, 800, 32};
+  const auto url_local = sunbeam::text_input::normalize_window_local_rect(url_bar, ag_frame, {}, 1.5);
+  EXPECT_EQ(url_local.x, 180);
+  EXPECT_EQ(url_local.y, 48);
+  EXPECT_EQ(url_local.width, 800);
+  EXPECT_EQ(url_local.height, 32);
+
+  // Native Qt window with non-zero frame origin
+  const sunbeam::text_input::rect_t qt_frame {0, 119, 2560, 1440};
+  const sunbeam::text_input::rect_t qt_input {100, 219, 400, 36};
+  const auto qt_local = sunbeam::text_input::normalize_window_local_rect(qt_input, qt_frame, {}, 1.0);
+  EXPECT_EQ(qt_local.x, 100);
+  EXPECT_EQ(qt_local.y, 100);
+  EXPECT_EQ(qt_local.width, 400);
+  EXPECT_EQ(qt_local.height, 36);
+}
+
+TEST(SunbeamTextInputTests, EvaluatesLinuxProbeForIndirectSidebarClicksAndDirectComposerClicks) {
+  // 1. Antigravity sidebar click with fresh AT-SPI2 refocusing the composer -> indirect_focus=true
+  {
+    sunbeam::text_input::linux_probe_input_t in;
+    in.atspi_valid = true;
+    in.atspi_fresh = true;
+    in.atspi_editable = true;
+    in.atspi_has_y = true;
+    in.atspi_y = 1326;
+    in.atspi_pid = 679835;
+    in.local_elem_rect = {278, 1306, 681, 40};
+    in.window_local_y = true;
+    in.has_kwin_pointer = true;
+    in.kwin_pointer_pid = 679835;
+    in.kwin_pointer_x = 81;
+    in.kwin_pointer_y = 320;
+    in.display_height = 1451;
+
+    const auto res = sunbeam::text_input::evaluate_linux_probe(in);
+    EXPECT_TRUE(res.active);
+    EXPECT_TRUE(res.indirect_focus);
+    EXPECT_FALSE(res.document_editor);
+  }
+
+  // 2. Antigravity direct click inside Message input -> indirect_focus=false, caret_y=1326
+  {
+    sunbeam::text_input::linux_probe_input_t in;
+    in.atspi_valid = true;
+    in.atspi_fresh = true;
+    in.atspi_editable = true;
+    in.atspi_has_y = true;
+    in.atspi_y = 1326;
+    in.atspi_pid = 679835;
+    in.local_elem_rect = {278, 1306, 681, 40};
+    in.window_local_y = true;
+    in.has_kwin_pointer = true;
+    in.kwin_pointer_pid = 679835;
+    in.kwin_pointer_x = 500;
+    in.kwin_pointer_y = 1326;
+    in.display_height = 1451;
+
+    const auto res = sunbeam::text_input::evaluate_linux_probe(in);
+    EXPECT_TRUE(res.active);
+    EXPECT_FALSE(res.indirect_focus);
+    EXPECT_FALSE(res.document_editor);
+    EXPECT_TRUE(res.has_caret_y);
+    EXPECT_EQ(res.caret_y, 1326);
+    EXPECT_TRUE(res.has_display_override);
+    EXPECT_EQ(res.display_top_override, 0);
+    EXPECT_EQ(res.display_height_override, 1451);
+  }
+
+  // 3. Stale AT-SPI2 (>300ms), KWin says text input active, same PID, clicking non-focusable sidebar div -> indirect_focus=true
+  {
+    sunbeam::text_input::linux_probe_input_t in;
+    in.atspi_valid = true;
+    in.atspi_fresh = false;
+    in.atspi_editable = true;
+    in.atspi_pid = 679835;
+    in.local_elem_rect = {278, 1306, 681, 40};
+    in.kwin_text_input = true;
+    in.has_kwin_pointer = true;
+    in.kwin_pointer_pid = 679835;
+    in.kwin_pointer_x = 81;
+    in.kwin_pointer_y = 320;
+
+    const auto res = sunbeam::text_input::evaluate_linux_probe(in);
+    EXPECT_TRUE(res.active);
+    EXPECT_TRUE(res.indirect_focus);
+  }
+
+  // 4. Stale AT-SPI2 (>300ms), KWin says text input active, same PID, clicking inside already-focused composer -> indirect_focus=false
+  {
+    sunbeam::text_input::linux_probe_input_t in;
+    in.atspi_valid = true;
+    in.atspi_fresh = false;
+    in.atspi_editable = true;
+    in.atspi_pid = 679835;
+    in.local_elem_rect = {278, 1306, 681, 40};
+    in.kwin_text_input = true;
+    in.has_kwin_pointer = true;
+    in.kwin_pointer_pid = 679835;
+    in.kwin_pointer_x = 500;
+    in.kwin_pointer_y = 1326;
+
+    const auto res = sunbeam::text_input::evaluate_linux_probe(in);
+    EXPECT_TRUE(res.active);
+    EXPECT_FALSE(res.indirect_focus);
+  }
+
+  // 5. Fresh AT-SPI2 cross-PID mismatch -> indirect_focus=true
+  {
+    sunbeam::text_input::linux_probe_input_t in;
+    in.atspi_valid = true;
+    in.atspi_fresh = true;
+    in.atspi_editable = true;
+    in.atspi_pid = 679835;
+    in.local_elem_rect = {278, 1306, 681, 40};
+    in.has_kwin_pointer = true;
+    in.kwin_pointer_pid = 123456;
+    in.kwin_pointer_x = 500;
+    in.kwin_pointer_y = 1326;
+
+    const auto res = sunbeam::text_input::evaluate_linux_probe(in);
+    EXPECT_TRUE(res.active);
+    EXPECT_TRUE(res.indirect_focus);
+  }
+
+  // 6. Fresh AT-SPI2 focus hop without pointer coordinates -> indirect_focus=true
+  {
+    sunbeam::text_input::linux_probe_input_t in;
+    in.atspi_valid = true;
+    in.atspi_fresh = true;
+    in.atspi_editable = true;
+    in.atspi_focus_hop = true;
+
+    const auto res = sunbeam::text_input::evaluate_linux_probe(in);
+    EXPECT_TRUE(res.active);
+    EXPECT_TRUE(res.indirect_focus);
+  }
+}

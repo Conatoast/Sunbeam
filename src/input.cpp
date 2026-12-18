@@ -761,11 +761,16 @@ namespace input {
       // Sunbeam: keep host caret normalization and hit-testing aligned with active display bounds
       const int display_w = input->touch_port.logical_width > 0 ? input->touch_port.logical_width : input->touch_port.width;
       const int display_h = input->touch_port.logical_height > 0 ? input->touch_port.logical_height : input->touch_port.height;
+      double display_scale = 1.0;
+      if (input->touch_port.logical_width > 0 && input->touch_port.width > 0) {
+        display_scale = static_cast<double>(input->touch_port.width) / static_cast<double>(input->touch_port.logical_width);
+      }
       sunbeam::text_input::set_display_rect(
         input->touch_port.env_offset_x + input->touch_port.offset_x,
         input->touch_port.env_offset_y + input->touch_port.offset_y,
         display_w,
-        display_h
+        display_h,
+        display_scale
       );
     }
   }

@@ -137,7 +137,7 @@ PY
 
 if [ "$skip_build" = 0 ]; then
     [ -d "$BUILD_DIR" ] || die "Build directory not found: $BUILD_DIR"
-    if [ "$anyway" = 0 ] && pgrep -x sunshine >/dev/null 2>&1; then
+    if [ "$anyway" = 0 ] && pgrep -x "sunshine|sunbeam" >/dev/null 2>&1; then
         echo "Sunbeam/Sunshine running: building throttled (-j 2, nice -n 19)..."
         nice -n 19 cmake --build "$BUILD_DIR" --target sunshine test_sunshine -j 2
     else
