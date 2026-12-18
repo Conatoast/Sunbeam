@@ -31,6 +31,7 @@
 #include "platform/common.h"
 #include "process.h"
 #include "stream.h"
+#include "sunbeam_text_input.h"  // Sunbeam
 #include "sync.h"
 #include "system_tray.h"
 #include "thread_safe.h"
@@ -52,8 +53,9 @@ constexpr int IDX_SET_MOTION_EVENT = 13;  ///< Control-stream message index for 
 constexpr int IDX_SET_RGB_LED = 14;  ///< Control-stream message index for set rgb led.
 constexpr int IDX_SET_ADAPTIVE_TRIGGERS = 15;  ///< Control-stream message index for set adaptive triggers.
 constexpr int IDX_SET_PLAYER_LEDS = 16;  ///< Control-stream message index for set player indicator LEDs.
+constexpr int IDX_SUNBEAM_TEXT_INPUT = 17;  ///< Sunbeam: control-stream message index for text-input state.
 
-static const std::array<short, 17> packetTypes = {
+static const std::array<short, 18> packetTypes = {
   0x0305,  // Start A
   0x0307,  // Start B
   0x0301,  // Invalidate reference frames
@@ -71,6 +73,7 @@ static const std::array<short, 17> packetTypes = {
   0x5502,  // Set RGB LED (Sunshine protocol extension)
   0x5503,  // Set Adaptive triggers (Sunshine protocol extension)
   0x5504,  // Set player indicator LEDs (Sunshine protocol extension)
+  static_cast<short>(sunbeam::text_input::PACKET_TYPE),  // Sunbeam: text-input state
 };
 
 namespace asio = boost::asio;
@@ -283,6 +286,15 @@ namespace stream {
     // Sunshine protocol extension
     SS_HDR_METADATA metadata;  ///< HDR10 metadata sent with the control message.
   };
+
+  /**
+   * @brief Sunbeam: control payload carrying host text-input focus state.
+   */
+  struct control_text_input_t {
+    control_header_v2 header;
+    std::array<std::uint8_t, 6> payload;
+  };
+  static_assert(sizeof(control_text_input_t) == sizeof(control_header_v2) + 6);
 
   /**
    * @brief Packed encrypted control-channel envelope.
@@ -565,6 +577,7 @@ namespace stream {
 
       platf::feedback_queue_t feedback_queue;  ///< Queue of controller feedback awaiting control-channel delivery.
       safe::mail_raw_t::event_t<video::hdr_info_t> hdr_queue;  ///< Queue of HDR metadata awaiting control-channel delivery.
+      safe::mail_raw_t::queue_t<sunbeam::text_input::state_t> text_input_queue;  ///< Sunbeam: queued text-input states.
     } control;  ///< Runtime state for the encrypted GameStream control channel.
 
     std::uint32_t launch_session_id;  ///< RTSP launch-session ID associated with this stream.
@@ -1203,6 +1216,30 @@ namespace stream {
     return 0;
   }
 
+  // Sunbeam: send host text-input state over the encrypted control channel
+  int send_text_input_state(session_t *session, const sunbeam::text_input::state_t &state) {
+    if (!session->control.peer) {
+      return -1;
+    }
+
+    control_text_input_t plaintext {};
+    plaintext.header.type = packetTypes[IDX_SUNBEAM_TEXT_INPUT];
+    plaintext.header.payloadLength = sizeof(plaintext.payload);
+    plaintext.payload = sunbeam::text_input::encode_packet(state.flags, state.caret_y_norm, state.seq);
+
+    std::array<std::uint8_t, sizeof(control_encrypted_t) + crypto::cipher::round_to_pkcs7_padded(sizeof(plaintext)) + crypto::cipher::tag_size>
+      encrypted_payload;
+
+    auto payload = encode_control(session, util::view(plaintext), encrypted_payload);
+    if (session->broadcast_ref->control_server.send(payload, session->control.peer)) {
+      TUPLE_2D(port, addr, platf::from_sockaddr_ex((sockaddr *) &session->control.peer->address.address));
+      BOOST_LOG(warning) << "Couldn't send Sunbeam text input state to ["sv << addr << ':' << port << ']';
+      return -1;
+    }
+
+    return 0;
+  }
+
   /**
    * @brief Run the broadcast control-channel worker thread.
    *
@@ -1352,6 +1389,19 @@ namespace stream {
     platf::set_thread_name("stream::controlBroadcast");
     platf::adjust_thread_priority(platf::thread_priority_e::critical);
 
+    // Sunbeam: forward click-evaluated text-input states to active control sessions
+    sunbeam::text_input::set_sender([server](const sunbeam::text_input::state_t &state) {
+      auto lg = server->_sessions.lock();
+      for (auto *session : *server->_sessions) {
+        if (session && session->control.peer && session->state.load(std::memory_order_acquire) == session::state_e::RUNNING) {
+          session->control.text_input_queue->raise(state);
+        }
+      }
+    });
+    auto sunbeam_sender_guard = util::fail_guard([]() {
+      sunbeam::text_input::set_sender({});
+    });
+
     // Check for both the full shutdown event and the shutdown event for this
     // broadcast to ensure we can inform connected clients of our graceful
     // termination when we shut down.
@@ -1413,6 +1463,14 @@ namespace stream {
               auto hdr_info = hdr_queue->pop();
 
               send_hdr_mode(session, std::move(hdr_info));
+            }
+
+            // Sunbeam: drain text-input state updates
+            auto &text_input_queue = session->control.text_input_queue;
+            while (session->control.peer && text_input_queue->peek()) {
+              if (auto text_state = text_input_queue->pop()) {
+                send_text_input_state(session, *text_state);
+              }
             }
           }
 
@@ -2473,6 +2531,7 @@ namespace stream {
       session->control.connect_data = launch_session.control_connect_data;
       session->control.feedback_queue = mail->queue<platf::gamepad_feedback_msg_t>(mail::gamepad_feedback);
       session->control.hdr_queue = mail->event<video::hdr_info_t>(mail::hdr);
+      session->control.text_input_queue = mail->queue<sunbeam::text_input::state_t>(mail::text_input);  // Sunbeam
       session->control.legacy_input_enc_iv = launch_session.iv;
       session->control.cipher = crypto::cipher::gcm_t {
         launch_session.gcm_key,

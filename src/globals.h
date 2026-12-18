@@ -62,6 +62,7 @@ namespace mail {
   MAIL(invalidate_ref_frames);  ///< Invalidate ref frames.
   MAIL(gamepad_feedback);  ///< Gamepad feedback.
   MAIL(hdr);  ///< HDR.
+  MAIL(text_input);  ///< Sunbeam: text-input focus state.
 #undef MAIL
 
 }  // namespace mail

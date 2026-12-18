@@ -35,6 +35,7 @@ extern "C" {
 #include "logging.h"
 #include "platform/common.h"
 #include "platform/virtualhid_input.h"
+#include "sunbeam_text_input.h"  // Sunbeam
 #include "thread_pool.h"
 #include "utility.h"
 
@@ -757,6 +758,9 @@ namespace input {
     auto &touch_port_event = input->touch_port_event;
     if (touch_port_event->peek()) {
       input->touch_port = *touch_port_event->pop();
+      // Sunbeam: keep host caret normalization aligned with active display bounds
+      const int display_h = input->touch_port.logical_height > 0 ? input->touch_port.logical_height : input->touch_port.height;
+      sunbeam::text_input::set_display_bounds(input->touch_port.env_offset_y + input->touch_port.offset_y, display_h);
     }
   }
 
@@ -998,6 +1002,7 @@ namespace input {
           return;
         }
         platf::button_mouse(platf_input, BUTTON_LEFT, release);
+        sunbeam::text_input::notify_left_click_release();  // Sunbeam
 
         mouse_press[BUTTON_LEFT] = false;
         input->mouse_left_button_timeout = nullptr;
@@ -1020,6 +1025,9 @@ namespace input {
     }
 
     platf::button_mouse(platf_input, button, release);
+    if (button == BUTTON_LEFT && release) {
+      sunbeam::text_input::notify_left_click_release();  // Sunbeam
+    }
   }
 
   /**

@@ -274,8 +274,17 @@ endif()
 # GIO
 pkg_check_modules(GIO gio-2.0 gio-unix-2.0 REQUIRED)
 if(GIO_FOUND)
+    add_compile_definitions(SUNBEAM_HAS_GIO=1)
     include_directories(SYSTEM ${GIO_INCLUDE_DIRS})
     list(APPEND PLATFORM_LIBRARIES ${GIO_LIBRARIES})
+endif()
+
+# Sunbeam: optional AT-SPI2 for focus & caret detection
+pkg_check_modules(ATSPI atspi-2)
+if(ATSPI_FOUND)
+    add_compile_definitions(SUNBEAM_HAS_ATSPI=1)
+    include_directories(SYSTEM ${ATSPI_INCLUDE_DIRS})
+    list(APPEND PLATFORM_LIBRARIES ${ATSPI_LIBRARIES})
 endif()
 
 # Pipewire

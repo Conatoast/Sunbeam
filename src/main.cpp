@@ -42,6 +42,7 @@
 #include "nvhttp.h"
 #include "platform/permissions.h"
 #include "process.h"
+#include "sunbeam_text_input.h"  // Sunbeam
 #include "system_tray.h"
 #include "upnp.h"
 #include "video.h"
@@ -457,6 +458,11 @@ int main(int argc, char *argv[]) {
 
   reed_solomon_init();
   auto input_deinit_guard = input::init();
+  // Sunbeam: start background host text-input detector
+  sunbeam::text_input::start();
+  auto sunbeam_text_input_guard = util::fail_guard([]() {
+    sunbeam::text_input::stop();
+  });
 
   if (config::input.controller && input::probe_gamepads()) {
     BOOST_LOG(warning) << "No gamepad input is available"sv;
