@@ -32,9 +32,9 @@
     #include <X11/Xlib.h>
   #endif
 #elif defined(_WIN32)
-  #include <windows.h>
   #include <objbase.h>
   #include <uiautomation.h>
+  #include <windows.h>
 #endif
 
 using namespace std::chrono_literals;
@@ -115,6 +115,10 @@ namespace sunbeam::text_input {
       return instance;
     }
 
+    bool is_normal_sized_rect(const rect_t &r) {
+      return r.valid() && r.width > 4 && r.height > 4;
+    }
+
 #ifdef __linux__
     bool contains_icase(std::string_view haystack, std::string_view needle) {
       if (needle.empty() || haystack.size() < needle.size()) {
@@ -162,6 +166,8 @@ namespace sunbeam::text_input {
              role == ATSPI_ROLE_TREE_ITEM ||
              role == ATSPI_ROLE_BUTTON ||
              role == ATSPI_ROLE_TOGGLE_BUTTON ||
+             role == ATSPI_ROLE_PUSH_BUTTON_MENU ||
+             role == ATSPI_ROLE_IMAGE ||
              role == ATSPI_ROLE_LINK ||
              role == ATSPI_ROLE_PAGE_TAB ||
              role == ATSPI_ROLE_MENU_ITEM ||
@@ -176,6 +182,23 @@ namespace sunbeam::text_input {
              role == ATSPI_ROLE_SECTION ||
              role == ATSPI_ROLE_HEADING ||
              role == ATSPI_ROLE_PARAGRAPH;
+    }
+
+    bool compute_focus_hop(
+      std::chrono::steady_clock::time_point now,
+      std::chrono::steady_clock::time_point click_press_at,
+      std::chrono::steady_clock::time_point last_non_editable_focus_at
+    ) {
+      if (last_non_editable_focus_at == std::chrono::steady_clock::time_point {}) {
+        return false;
+      }
+      const bool press_recent =
+        click_press_at != std::chrono::steady_clock::time_point {} &&
+        (now - click_press_at) <= 1000ms;
+      if (press_recent) {
+        return last_non_editable_focus_at + 30ms >= click_press_at;
+      }
+      return (now - last_non_editable_focus_at) <= 250ms;
     }
 
     bool is_valid_screen_rect(const AtspiRect *rect) {
@@ -421,11 +444,7 @@ namespace sunbeam::text_input {
         }
         if (!has_editor_attr) {
           if (const char *cls = static_cast<const char *>(g_hash_table_lookup(attrs, "class"))) {
-            if (contains_icase(cls, "inputarea") ||
-                contains_icase(cls, "monaco") ||
-                contains_icase(cls, "cm-content") ||
-                contains_icase(cls, "ace_text-input") ||
-                contains_icase(cls, "codemirror")) {
+            if (contains_icase(cls, "inputarea") || contains_icase(cls, "monaco") || contains_icase(cls, "cm-content") || contains_icase(cls, "ace_text-input") || contains_icase(cls, "codemirror")) {
               has_editor_attr = true;
             }
           }
@@ -540,9 +559,7 @@ namespace sunbeam::text_input {
             st.atspi.focus_hop = false;
             st.atspi.updated_at = std::chrono::steady_clock::now();
           }
-        } else if (type_sv == "focus:" ||
-                   (type_sv == "object:state-changed:focused" && event->detail1 != 0) ||
-                   type_sv == "object:text-caret-moved") {
+        } else if (type_sv == "focus:" || (type_sv == "object:state-changed:focused" && event->detail1 != 0) || type_sv == "object:text-caret-moved") {
           int display_w = 0;
           int display_h = 0;
           double display_scale = 1.0;
@@ -586,6 +603,7 @@ namespace sunbeam::text_input {
               st.atspi.coords_screen_space = info.coords_screen_space;
               st.atspi.updated_at = now;
               st.atspi.last_source = event->source;
+              st.atspi.focus_hop = compute_focus_hop(now, st.click_press_at, st.atspi.last_non_editable_focus_at);
             }
           } else {
             st.atspi.valid = true;
@@ -611,18 +629,7 @@ namespace sunbeam::text_input {
                 st.atspi.last_non_editable_focus_at = now;
               }
             } else {
-              bool hop = false;
-              if (st.atspi.last_non_editable_focus_at != std::chrono::steady_clock::time_point {}) {
-                const bool press_recent =
-                  st.click_press_at != std::chrono::steady_clock::time_point {} &&
-                  (now - st.click_press_at) <= 1000ms;
-                if (press_recent) {
-                  hop = st.atspi.last_non_editable_focus_at + 30ms >= st.click_press_at;
-                } else {
-                  hop = (now - st.atspi.last_non_editable_focus_at) <= 250ms;
-                }
-              }
-              st.atspi.focus_hop = hop;
+              st.atspi.focus_hop = compute_focus_hop(now, st.click_press_at, st.atspi.last_non_editable_focus_at);
             }
           }
         }
@@ -903,6 +910,8 @@ namespace sunbeam::text_input {
                        << "(" << in.kwin_pointer_pid << "," << in.kwin_pointer_x << "," << in.kwin_pointer_y << ")"
                        << " local_rect=(" << in.local_elem_rect.x << "," << in.local_elem_rect.y << ","
                        << in.local_elem_rect.width << "x" << in.local_elem_rect.height << ")"
+                       << " local_caret=(" << in.local_caret_rect.x << "," << in.local_caret_rect.y << ","
+                       << in.local_caret_rect.width << "x" << in.local_caret_rect.height << ")"
                        << " doc_editor=" << result.document_editor
                        << " kwin_ok=" << kwin_ok
                        << " kwin_active=" << kwin_active
@@ -980,8 +989,7 @@ namespace sunbeam::text_input {
       VariantInit(&var);
 
   #ifdef UIA_IsTextEditPatternAvailablePropertyId
-      if (SUCCEEDED(elem->GetCurrentPropertyValue(UIA_IsTextEditPatternAvailablePropertyId, &var)) &&
-          var.vt == VT_BOOL && var.boolVal == VARIANT_TRUE) {
+      if (SUCCEEDED(elem->GetCurrentPropertyValue(UIA_IsTextEditPatternAvailablePropertyId, &var)) && var.vt == VT_BOOL && var.boolVal == VARIANT_TRUE) {
         editable = true;
       }
       VariantClear(&var);
@@ -990,8 +998,7 @@ namespace sunbeam::text_input {
       if (!editable && has_ctrl_type) {
         if (ctrl_type == UIA_EditControlTypeId || ctrl_type == UIA_DocumentControlTypeId) {
           bool read_only = false;
-          if (SUCCEEDED(elem->GetCurrentPropertyValue(UIA_ValueIsReadOnlyPropertyId, &var)) &&
-              var.vt == VT_BOOL && var.boolVal == VARIANT_TRUE) {
+          if (SUCCEEDED(elem->GetCurrentPropertyValue(UIA_ValueIsReadOnlyPropertyId, &var)) && var.vt == VT_BOOL && var.boolVal == VARIANT_TRUE) {
             read_only = true;
           }
           VariantClear(&var);
@@ -1001,23 +1008,20 @@ namespace sunbeam::text_input {
 
       if (!editable) {
         bool has_value = false;
-        if (SUCCEEDED(elem->GetCurrentPropertyValue(UIA_IsValuePatternAvailablePropertyId, &var)) &&
-            var.vt == VT_BOOL && var.boolVal == VARIANT_TRUE) {
+        if (SUCCEEDED(elem->GetCurrentPropertyValue(UIA_IsValuePatternAvailablePropertyId, &var)) && var.vt == VT_BOOL && var.boolVal == VARIANT_TRUE) {
           has_value = true;
         }
         VariantClear(&var);
 
         bool has_text = false;
-        if (SUCCEEDED(elem->GetCurrentPropertyValue(UIA_IsTextPatternAvailablePropertyId, &var)) &&
-            var.vt == VT_BOOL && var.boolVal == VARIANT_TRUE) {
+        if (SUCCEEDED(elem->GetCurrentPropertyValue(UIA_IsTextPatternAvailablePropertyId, &var)) && var.vt == VT_BOOL && var.boolVal == VARIANT_TRUE) {
           has_text = true;
         }
         VariantClear(&var);
 
         if (has_value && has_text) {
           bool read_only = false;
-          if (SUCCEEDED(elem->GetCurrentPropertyValue(UIA_ValueIsReadOnlyPropertyId, &var)) &&
-              var.vt == VT_BOOL && var.boolVal == VARIANT_TRUE) {
+          if (SUCCEEDED(elem->GetCurrentPropertyValue(UIA_ValueIsReadOnlyPropertyId, &var)) && var.vt == VT_BOOL && var.boolVal == VARIANT_TRUE) {
             read_only = true;
           }
           VariantClear(&var);
@@ -1104,21 +1108,24 @@ namespace sunbeam::text_input {
           result.caret_y = static_cast<int>(ci.ptScreenPos.y);
         }
         if (result.active && (uia_has_rect || has_caret_pt)) {
-          const rect_t elem_r = uia_has_rect
-            ? rect_t {
-                static_cast<int>(uia_rect.left),
-                static_cast<int>(uia_rect.top),
-                static_cast<int>(uia_rect.right - uia_rect.left),
-                static_cast<int>(uia_rect.bottom - uia_rect.top)
-              }
-            : rect_t {};
-          const rect_t caret_r = has_caret_pt
-            ? rect_t {static_cast<int>(caret_pt.x), static_cast<int>(caret_pt.y), 2, 16}
-            : rect_t {};
-          const bool near_elem = elem_r.valid() && is_point_near_rect(ci.ptScreenPos.x, ci.ptScreenPos.y, elem_r, 32);
-          const bool near_caret = caret_r.valid() && is_point_near_rect(ci.ptScreenPos.x, ci.ptScreenPos.y, caret_r, 48);
-          if (!near_elem && !near_caret) {
-            result.indirect_focus = true;
+          const rect_t elem_r = uia_has_rect ? rect_t {
+                                                 static_cast<int>(uia_rect.left),
+                                                 static_cast<int>(uia_rect.top),
+                                                 static_cast<int>(uia_rect.right - uia_rect.left),
+                                                 static_cast<int>(uia_rect.bottom - uia_rect.top)
+                                               } :
+                                               rect_t {};
+          const rect_t caret_r = has_caret_pt ? rect_t {static_cast<int>(caret_pt.x), static_cast<int>(caret_pt.y), 2, 16} : rect_t {};
+          if (is_normal_sized_rect(elem_r)) {
+            if (!is_point_near_rect(ci.ptScreenPos.x, ci.ptScreenPos.y, elem_r, 8)) {
+              result.indirect_focus = true;
+            }
+          } else {
+            const bool near_elem = elem_r.valid() && is_point_near_rect(ci.ptScreenPos.x, ci.ptScreenPos.y, elem_r, 32);
+            const bool near_caret = caret_r.valid() && is_point_near_rect(ci.ptScreenPos.x, ci.ptScreenPos.y, caret_r, 48);
+            if (!near_elem && !near_caret) {
+              result.indirect_focus = true;
+            }
           }
         }
         if (result.has_caret_y) {
@@ -1291,12 +1298,10 @@ namespace sunbeam::text_input {
       return elem_rect;
     }
 
-    const bool doc_exceeds_frame = doc_rect.valid() && (
-      doc_rect.width > frame_rect.width + 8 ||
-      doc_rect.height > frame_rect.height + 8 ||
-      (doc_rect.x + doc_rect.width) > (frame_rect.x + frame_rect.width) + 8 ||
-      (doc_rect.y + doc_rect.height) > (frame_rect.y + frame_rect.height) + 8
-    );
+    const bool doc_exceeds_frame = doc_rect.valid() && (doc_rect.width > frame_rect.width + 8 ||
+                                                        doc_rect.height > frame_rect.height + 8 ||
+                                                        (doc_rect.x + doc_rect.width) > (frame_rect.x + frame_rect.width) + 8 ||
+                                                        (doc_rect.y + doc_rect.height) > (frame_rect.y + frame_rect.height) + 8);
     const bool elem_exceeds_frame =
       (elem_rect.x + elem_rect.width) > (frame_rect.x + frame_rect.width) + 8 ||
       (elem_rect.y + elem_rect.height) > (frame_rect.y + frame_rect.height) + 8;
@@ -1310,16 +1315,8 @@ namespace sunbeam::text_input {
         );
       }
       if (scale > 1.05) {
-        const double orig_x = (frame_rect.x == 0)
-          ? 0.0
-          : ((doc_rect.valid() && std::abs(doc_rect.x - frame_rect.x) <= 8)
-               ? static_cast<double>(frame_rect.x)
-               : static_cast<double>(frame_rect.x) * scale);
-        const double orig_y = (frame_rect.y == 0)
-          ? 0.0
-          : ((doc_rect.valid() && std::abs(doc_rect.y - frame_rect.y) <= 8)
-               ? static_cast<double>(frame_rect.y)
-               : static_cast<double>(frame_rect.y) * scale);
+        const double orig_x = (frame_rect.x == 0) ? 0.0 : ((doc_rect.valid() && std::abs(doc_rect.x - frame_rect.x) <= 8) ? static_cast<double>(frame_rect.x) : static_cast<double>(frame_rect.x) * scale);
+        const double orig_y = (frame_rect.y == 0) ? 0.0 : ((doc_rect.valid() && std::abs(doc_rect.y - frame_rect.y) <= 8) ? static_cast<double>(frame_rect.y) : static_cast<double>(frame_rect.y) * scale);
         return {
           static_cast<int>(std::lround((static_cast<double>(elem_rect.x) - orig_x) / scale)),
           static_cast<int>(std::lround((static_cast<double>(elem_rect.y) - orig_y) / scale)),
@@ -1366,6 +1363,8 @@ namespace sunbeam::text_input {
     if (in.has_kwin_pointer) {
       if (in.atspi_fresh && in.kwin_pointer_pid > 0 && in.atspi_pid > 0 && in.kwin_pointer_pid != in.atspi_pid) {
         hit_miss = true;
+      } else if (is_normal_sized_rect(in.local_elem_rect)) {
+        hit_miss = !is_point_near_rect(in.kwin_pointer_x, in.kwin_pointer_y, in.local_elem_rect, 4);
       } else if (in.local_elem_rect.valid() || in.local_caret_rect.valid()) {
         const bool near_elem = in.local_elem_rect.valid() &&
                                is_point_near_rect(in.kwin_pointer_x, in.kwin_pointer_y, in.local_elem_rect, 32);
@@ -1374,11 +1373,15 @@ namespace sunbeam::text_input {
         hit_miss = !near_elem && !near_caret;
       }
     } else if (in.coords_screen_space && in.has_abs_pointer && (in.elem_rect.valid() || in.caret_rect.valid())) {
-      const bool near_elem = in.elem_rect.valid() &&
-                             is_point_near_rect(in.abs_pointer_x, in.abs_pointer_y, in.elem_rect, 32);
-      const bool near_caret = in.caret_rect.valid() &&
-                              is_point_near_rect(in.abs_pointer_x, in.abs_pointer_y, in.caret_rect, 48);
-      hit_miss = !near_elem && !near_caret;
+      if (is_normal_sized_rect(in.elem_rect)) {
+        hit_miss = !is_point_near_rect(in.abs_pointer_x, in.abs_pointer_y, in.elem_rect, 8);
+      } else {
+        const bool near_elem = in.elem_rect.valid() &&
+                               is_point_near_rect(in.abs_pointer_x, in.abs_pointer_y, in.elem_rect, 32);
+        const bool near_caret = in.caret_rect.valid() &&
+                                is_point_near_rect(in.abs_pointer_x, in.abs_pointer_y, in.caret_rect, 48);
+        hit_miss = !near_elem && !near_caret;
+      }
     }
 
     result.indirect_focus = (in.atspi_fresh && in.atspi_focus_hop) || hit_miss;
@@ -1578,9 +1581,9 @@ namespace sunbeam::text_input {
       st.click_release_at = {};
       st.sender = {};
       st.test_probe = {};
-#ifdef __linux__
+  #ifdef __linux__
       st.atspi = {};
-#endif
+  #endif
     }
   }  // namespace testing
 #endif

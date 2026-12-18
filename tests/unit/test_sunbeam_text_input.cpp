@@ -127,7 +127,9 @@ TEST(SunbeamTextInputTests, DebouncesBurstOfClicksAndIncrementsSeq) {
 
   {
     std::unique_lock ul {mtx};
-    ASSERT_TRUE(cv.wait_for(ul, 1s, [&] { return sent.size() >= 1; }));
+    ASSERT_TRUE(cv.wait_for(ul, 1s, [&] {
+      return sent.size() >= 1;
+    }));
     EXPECT_EQ(sent.size(), 1u);
     EXPECT_EQ(probe_calls.load(), 1);
     EXPECT_EQ(
@@ -147,7 +149,9 @@ TEST(SunbeamTextInputTests, DebouncesBurstOfClicksAndIncrementsSeq) {
 
   {
     std::unique_lock ul {mtx};
-    ASSERT_TRUE(cv.wait_for(ul, 1s, [&] { return sent.size() >= 2; }));
+    ASSERT_TRUE(cv.wait_for(ul, 1s, [&] {
+      return sent.size() >= 2;
+    }));
     EXPECT_EQ(sent.size(), 2u);
     EXPECT_EQ(sent[1].flags, sunbeam::text_input::FLAG_FROM_CLICK);
     EXPECT_EQ(sent[1].caret_y_norm, 0);
@@ -185,7 +189,9 @@ TEST(SunbeamTextInputTests, PropagatesIndirectAndDocumentFlagsOnlyWhenActive) {
 
   {
     std::unique_lock ul {mtx};
-    ASSERT_TRUE(cv.wait_for(ul, 1s, [&] { return sent.size() >= 1; }));
+    ASSERT_TRUE(cv.wait_for(ul, 1s, [&] {
+      return sent.size() >= 1;
+    }));
     EXPECT_EQ(
       sent[0].flags,
       sunbeam::text_input::FLAG_ACTIVE |
@@ -207,7 +213,9 @@ TEST(SunbeamTextInputTests, PropagatesIndirectAndDocumentFlagsOnlyWhenActive) {
 
   {
     std::unique_lock ul {mtx};
-    ASSERT_TRUE(cv.wait_for(ul, 1s, [&] { return sent.size() >= 2; }));
+    ASSERT_TRUE(cv.wait_for(ul, 1s, [&] {
+      return sent.size() >= 2;
+    }));
     EXPECT_EQ(sent[1].flags, sunbeam::text_input::FLAG_FROM_CLICK);
   }
 
@@ -371,5 +379,101 @@ TEST(SunbeamTextInputTests, EvaluatesLinuxProbeForIndirectSidebarClicksAndDirect
     const auto res = sunbeam::text_input::evaluate_linux_probe(in);
     EXPECT_TRUE(res.active);
     EXPECT_TRUE(res.indirect_focus);
+  }
+}
+
+TEST(SunbeamTextInputTests, RejectsAdjacentSendButtonClicksNearAntigravityComposer) {
+  // 1. Send button 14px below Antigravity composer with caret 42px away and fresh AT-SPI2 -> indirect_focus=true
+  {
+    sunbeam::text_input::linux_probe_input_t in;
+    in.atspi_valid = true;
+    in.atspi_fresh = true;
+    in.atspi_editable = true;
+    in.atspi_pid = 679835;
+    in.local_elem_rect = {278, 1306, 681, 40};
+    in.local_caret_rect = {920, 1318, 2, 18};
+    in.has_kwin_pointer = true;
+    in.kwin_pointer_pid = 679835;
+    in.kwin_pointer_x = 945;
+    in.kwin_pointer_y = 1360;
+
+    const auto res = sunbeam::text_input::evaluate_linux_probe(in);
+    EXPECT_TRUE(res.active);
+    EXPECT_TRUE(res.indirect_focus);
+  }
+
+  // 2. Same Send button click with stale AT-SPI2 and KWin text input active -> indirect_focus=true
+  {
+    sunbeam::text_input::linux_probe_input_t in;
+    in.atspi_valid = true;
+    in.atspi_fresh = false;
+    in.atspi_editable = true;
+    in.atspi_pid = 679835;
+    in.local_elem_rect = {278, 1306, 681, 40};
+    in.local_caret_rect = {920, 1318, 2, 18};
+    in.kwin_text_input = true;
+    in.has_kwin_pointer = true;
+    in.kwin_pointer_pid = 679835;
+    in.kwin_pointer_x = 945;
+    in.kwin_pointer_y = 1360;
+
+    const auto res = sunbeam::text_input::evaluate_linux_probe(in);
+    EXPECT_TRUE(res.active);
+    EXPECT_TRUE(res.indirect_focus);
+  }
+
+  // 3. Adjacent button 12px to the right of the composer -> indirect_focus=true
+  {
+    sunbeam::text_input::linux_probe_input_t in;
+    in.atspi_valid = true;
+    in.atspi_fresh = true;
+    in.atspi_editable = true;
+    in.atspi_pid = 679835;
+    in.local_elem_rect = {278, 1306, 681, 40};
+    in.has_kwin_pointer = true;
+    in.kwin_pointer_pid = 679835;
+    in.kwin_pointer_x = 971;
+    in.kwin_pointer_y = 1326;
+
+    const auto res = sunbeam::text_input::evaluate_linux_probe(in);
+    EXPECT_TRUE(res.active);
+    EXPECT_TRUE(res.indirect_focus);
+  }
+
+  // 4. Direct click right on the composer border (within 4px rounding pad) -> indirect_focus=false
+  {
+    sunbeam::text_input::linux_probe_input_t in;
+    in.atspi_valid = true;
+    in.atspi_fresh = true;
+    in.atspi_editable = true;
+    in.atspi_pid = 679835;
+    in.local_elem_rect = {278, 1306, 681, 40};
+    in.has_kwin_pointer = true;
+    in.kwin_pointer_pid = 679835;
+    in.kwin_pointer_x = 500;
+    in.kwin_pointer_y = 1348;
+
+    const auto res = sunbeam::text_input::evaluate_linux_probe(in);
+    EXPECT_TRUE(res.active);
+    EXPECT_FALSE(res.indirect_focus);
+  }
+
+  // 5. Tiny hidden textarea (Monaco/VS Code) still allows 48px halo around element/caret -> indirect_focus=false
+  {
+    sunbeam::text_input::linux_probe_input_t in;
+    in.atspi_valid = true;
+    in.atspi_fresh = true;
+    in.atspi_editable = true;
+    in.atspi_pid = 679835;
+    in.local_elem_rect = {500, 500, 1, 20};
+    in.local_caret_rect = {520, 504, 2, 16};
+    in.has_kwin_pointer = true;
+    in.kwin_pointer_pid = 679835;
+    in.kwin_pointer_x = 550;
+    in.kwin_pointer_y = 510;
+
+    const auto res = sunbeam::text_input::evaluate_linux_probe(in);
+    EXPECT_TRUE(res.active);
+    EXPECT_FALSE(res.indirect_focus);
   }
 }
