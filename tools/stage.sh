@@ -147,7 +147,7 @@ fi
 
 if [ "$skip_test" = 0 ]; then
     [ -x "$BUILD_DIR/tests/test_sunshine" ] || die "Missing test binary: $BUILD_DIR/tests/test_sunshine"
-    "$BUILD_DIR/tests/test_sunshine" --gtest_filter="SunbeamTextInputTests.*:SunbeamUpdateTests.*"
+    "$BUILD_DIR/tests/test_sunshine" --gtest_filter="SunbeamTextInputTests.*:SunbeamUpdateTests.*:SunbeamTrayTests.*"
 fi
 
 SRC_BIN="$BUILD_DIR/sunshine"

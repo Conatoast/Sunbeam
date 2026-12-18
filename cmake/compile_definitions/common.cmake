@@ -174,6 +174,8 @@ set(SUNSHINE_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/stream.h"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_text_input.cpp"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_text_input.h"
+        "${CMAKE_SOURCE_DIR}/src/sunbeam_tray.cpp"
+        "${CMAKE_SOURCE_DIR}/src/sunbeam_tray.h"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_update.cpp"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_update.h"
         "${CMAKE_SOURCE_DIR}/src/video.cpp"
@@ -243,6 +245,58 @@ list(APPEND SUNSHINE_EXTERNAL_LIBRARIES
         ${Boost_LIBRARIES}
         ${OPENSSL_LIBRARIES}
         ${PLATFORM_LIBRARIES})
+
+# Sunbeam version header generated from sunbeam-version.properties
+set(SUNBEAM_VERSION "dev")
+if(EXISTS "${CMAKE_SOURCE_DIR}/sunbeam-version.properties")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/sunbeam-version.properties")
+    file(STRINGS "${CMAKE_SOURCE_DIR}/sunbeam-version.properties" _sunbeam_ver_lines)
+    set(_sb_major "0")
+    set(_sb_minor "0")
+    set(_sb_patch "0")
+    set(_sb_beta "0")
+    foreach(_line IN LISTS _sunbeam_ver_lines)
+        if(_line MATCHES "^major=([0-9]+)$")
+            set(_sb_major "${CMAKE_MATCH_1}")
+        elseif(_line MATCHES "^minor=([0-9]+)$")
+            set(_sb_minor "${CMAKE_MATCH_1}")
+        elseif(_line MATCHES "^patch=([0-9]+)$")
+            set(_sb_patch "${CMAKE_MATCH_1}")
+        elseif(_line MATCHES "^beta=([0-9]+)$")
+            set(_sb_beta "${CMAKE_MATCH_1}")
+        endif()
+    endforeach()
+    if(_sb_beta GREATER 0)
+        set(SUNBEAM_VERSION "${_sb_major}.${_sb_minor}.${_sb_patch}-beta.${_sb_beta}")
+    else()
+        set(SUNBEAM_VERSION "${_sb_major}.${_sb_minor}.${_sb_patch}")
+    endif()
+endif()
+configure_file(
+        "${CMAKE_SOURCE_DIR}/cmake/sunbeam_version.h.in"
+        "${CMAKE_BINARY_DIR}/generated-src/sunbeam_version.h"
+        @ONLY)
+include_directories(SYSTEM "${CMAKE_BINARY_DIR}/generated-src")
+
+# Copy Sunbeam tray icons to the build assets directory
+set(SUNBEAM_TRAY_ICONS
+        sunbeam-tray.svg
+        sunbeam-tray-playing.svg
+        sunbeam-tray-pausing.svg
+        sunbeam-tray-locked.svg)
+set(_sunbeam_tray_copy_commands)
+foreach(_icon IN LISTS SUNBEAM_TRAY_ICONS)
+    list(APPEND _sunbeam_tray_copy_commands
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/src_assets/common/assets/${_icon}"
+            "${CMAKE_BINARY_DIR}/assets/${_icon}")
+endforeach()
+add_custom_target(sync_sunbeam_tray_icons ALL
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/assets"
+        ${_sunbeam_tray_copy_commands}
+        COMMENT "Synchronizing Sunbeam tray icons"
+        VERBATIM)
+list(APPEND SUNSHINE_TARGET_DEPENDENCIES sync_sunbeam_tray_icons)
 
 # tray icon
 if(SUNSHINE_ENABLE_TRAY)

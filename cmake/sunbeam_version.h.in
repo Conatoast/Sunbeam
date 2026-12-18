@@ -1,0 +1,11 @@
+/**
+ * @file sunbeam_version.h
+ * @brief Generated Sunbeam version macro from sunbeam-version.properties.
+ */
+#pragma once
+
+/**
+ * @def SUNBEAM_VERSION
+ * @brief Build-time Sunbeam version string.
+ */
+#define SUNBEAM_VERSION "@SUNBEAM_VERSION@"

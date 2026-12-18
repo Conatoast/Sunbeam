@@ -12,7 +12,7 @@
   #ifdef __APPLE__
     #define TRAY_ICON WEB_DIR "images/macos-tray-sunshine.svg"
   #else
-    #define TRAY_ICON WEB_DIR "images/logo-sunshine.svg"
+    #define TRAY_ICON sunbeam::tray::ICON_IDLE
   #endif
   /**
    * @def TRAY_ICON_PLAYING
@@ -21,7 +21,7 @@
   #ifdef __APPLE__
     #define TRAY_ICON_PLAYING WEB_DIR "images/macos-tray-playing.svg"
   #else
-    #define TRAY_ICON_PLAYING WEB_DIR "images/sunshine-playing.svg"
+    #define TRAY_ICON_PLAYING sunbeam::tray::ICON_PLAYING
   #endif
   /**
    * @def TRAY_ICON_PAUSING
@@ -30,13 +30,13 @@
   #ifdef __APPLE__
     #define TRAY_ICON_PAUSING WEB_DIR "images/macos-tray-pausing.svg"
   #else
-    #define TRAY_ICON_PAUSING WEB_DIR "images/sunshine-pausing.svg"
+    #define TRAY_ICON_PAUSING sunbeam::tray::ICON_PAUSING
   #endif
   /**
    * @def TRAY_ICON_LOCKED
    * @brief Path to the notification icon used for pairing requests.
    */
-  #define TRAY_ICON_LOCKED WEB_DIR "images/sunshine-locked.svg"
+  #define TRAY_ICON_LOCKED sunbeam::tray::ICON_LOCKED
   /**
    * @def TRAY_ICON_VIRTUALHID
    * @brief Path to the Virtual HID Broker notification icon.
@@ -90,6 +90,7 @@
   #include "process.h"
   #include "src/entry_handler.h"
   #include "string_hash.h"
+  #include "sunbeam_tray.h"
   #include "system_tray.h"
   #include "thread_safe.h"
   #ifdef _WIN32
@@ -300,39 +301,34 @@ namespace system_tray {
   }
   #endif
 
+  /**
+   * @brief Build the core Sunbeam tray callbacks for the current platform.
+   *
+   * @return Callback structure wired to system_tray handlers.
+   */
+  sunbeam::tray::core_callbacks_t sunbeam_tray_callbacks() {
+    sunbeam::tray::core_callbacks_t callbacks {
+      .open_ui = tray_open_ui_cb,
+      .restart = tray_restart_cb,
+      .quit = tray_quit_cb,
+    };
+  #ifdef _WIN32
+    callbacks.reset_display = tray_reset_display_device_config_cb;
+  #endif
+  #if defined(_WIN32) || defined(__APPLE__)
+    callbacks.virtualhid_submenu = virtualhid_license_menu.data();
+  #endif
+    return callbacks;
+  }
+
   // Tray menu
   static struct tray tray = {
     .icon = TRAY_ICON,
-    .tooltip = PROJECT_NAME,
+    .tooltip = sunbeam::tray::APP_NAME,
   #ifdef __APPLE__
     .cb = tray_native_menu_click_cb,
   #endif
-    .menu =
-      (struct tray_menu[]) {
-        // Tray menu labels currently use the project's English source strings.
-        {.text = "Open Sunshine", .cb = tray_open_ui_cb},
-        {.text = "-"},
-  #if defined(_WIN32) || defined(__APPLE__)
-        {.text = "Virtual HID Broker", .submenu = virtualhid_license_menu.data()},
-        {.text = "-"},
-  #endif
-        {.text = "Donate",
-         .submenu =
-           (struct tray_menu[]) {
-             {.text = "GitHub Sponsors", .cb = tray_donate_github_cb},
-             {.text = "Patreon", .cb = tray_donate_patreon_cb},
-             {.text = "PayPal", .cb = tray_donate_paypal_cb},
-             {.text = nullptr}
-           }},
-        {.text = "-"},
-  // Currently display device settings are only supported on Windows
-  #ifdef _WIN32
-        {.text = "Reset Display Device Config", .cb = tray_reset_display_device_config_cb},
-  #endif
-        {.text = "Restart", .cb = tray_restart_cb},
-        {.text = "Quit", .cb = tray_quit_cb},
-        {.text = nullptr}
-      },
+    .menu = sunbeam::tray::rebuild_tray_menu(sunbeam_tray_callbacks()),
   #if defined(_WIN32) || defined(__APPLE__)
     .iconPathCount = 5,
     .allIconPaths = {TRAY_ICON, TRAY_ICON_LOCKED, TRAY_ICON_PLAYING, TRAY_ICON_PAUSING, TRAY_ICON_VIRTUALHID},
@@ -354,7 +350,8 @@ namespace system_tray {
   void reset_tray_data_for_testing() {
     const std::scoped_lock lock(tray_state_mutex());
     tray.icon = tray.allIconPaths[0];
-    tray.tooltip = PROJECT_NAME;
+    tray.tooltip = sunbeam::tray::APP_NAME;
+    tray.menu = sunbeam::tray::rebuild_tray_menu(sunbeam_tray_callbacks());
     tray.notification_icon = nullptr;
     tray.notification_text = nullptr;
     tray.notification_title = nullptr;
@@ -695,10 +692,10 @@ namespace system_tray {
   static const char *notification_icon_path(const std::size_t icon_index) {
   #ifdef __APPLE__
     constexpr std::array notification_icons {
-      WEB_DIR "images/logo-sunshine.svg",
+      sunbeam::tray::ICON_IDLE,
       TRAY_ICON_LOCKED,
-      WEB_DIR "images/sunshine-playing.svg",
-      WEB_DIR "images/sunshine-pausing.svg",
+      sunbeam::tray::ICON_PLAYING,
+      sunbeam::tray::ICON_PAUSING,
     };
     return GetResourcePath(notification_icons[icon_index]);
   #else
@@ -817,13 +814,14 @@ namespace system_tray {
 
     tray_set_log_callback(qt_log_to_boost);
 
-    tray_set_app_info(PROJECT_NAME, PROJECT_NAME, PROJECT_FQDN);
+    tray_set_app_info(sunbeam::tray::APP_ID, sunbeam::tray::APP_NAME, sunbeam::tray::DESKTOP_FILE);
 
     {
       const std::scoped_lock lock(tray_state_mutex());
       if (stop_token.stop_requested()) {
         return 1;
       }
+      tray.menu = sunbeam::tray::rebuild_tray_menu(sunbeam_tray_callbacks());
   #ifdef __APPLE__
       const int result = tray_init_with_options(&tray, TRAY_OPTION_TEMPLATE_ICON);
   #else
@@ -951,7 +949,7 @@ namespace system_tray {
     tray.notification_icon = notification_icon_path(0);
     tray.notification_title = "Application Stopped";
     tray.notification_text = msg.c_str();
-    tray.tooltip = PROJECT_NAME;
+    tray.tooltip = sunbeam::tray::APP_NAME;
     tray_update(&tray);
   }
 
@@ -971,7 +969,7 @@ namespace system_tray {
     tray.notification_title = "Incoming Pairing Request";
     tray.notification_text = "Click here to complete the pairing process";
     tray.notification_icon = notification_icon_path(1);
-    tray.tooltip = PROJECT_NAME;
+    tray.tooltip = sunbeam::tray::APP_NAME;
     tray.notification_cb = []() {
       launch_ui("/pin");
     };

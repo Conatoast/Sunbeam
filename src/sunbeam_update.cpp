@@ -29,6 +29,7 @@
 // local includes
 #include "logging.h"
 #include "sunbeam_update.h"
+#include "sunbeam_version.h"
 
 namespace sunbeam::update {
   namespace {
@@ -217,7 +218,9 @@ namespace sunbeam::update {
       out.boot_id = st.boot_id;
       running_sha = to_lower_ascii(st.running_sha256);
     }
-#ifdef PROJECT_VERSION
+#ifdef SUNBEAM_VERSION
+    out.version = SUNBEAM_VERSION;
+#elif defined(PROJECT_VERSION)
     out.version = PROJECT_VERSION;
 #else
     out.version = "dev";

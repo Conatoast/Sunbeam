@@ -39,6 +39,7 @@
 
   // local includes
   #include <src/config.h>
+  #include <src/sunbeam_tray.h>
   #include <src/system_tray.h>
   #include <src/thread_safe.h>
 
@@ -119,44 +120,41 @@ namespace {
   #endif
 
   /**
-   * @brief Verify the persistent menu exposed by Sunshine.
+   * @brief Verify the persistent menu exposed by Sunbeam.
    */
   void verify_menu() {
     const auto &tray_data = system_tray::tray_data_for_testing();
     ASSERT_NE(tray_data.menu, nullptr);
 
-    EXPECT_STREQ(tray_data.menu[0].text, "Open Sunshine");
+    EXPECT_STREQ(tray_data.menu[0].text, "Open Sunbeam");
     EXPECT_NE(tray_data.menu[0].cb, nullptr);
     EXPECT_STREQ(tray_data.menu[1].text, "-");
     EXPECT_EQ(tray_data.menu[1].cb, nullptr);
+    ASSERT_NE(tray_data.menu[2].text, nullptr);
+    EXPECT_EQ(std::string_view {tray_data.menu[2].text}.rfind("Sunbeam", 0), 0u);
+    EXPECT_EQ(tray_data.menu[2].disabled, 1);
+    EXPECT_STREQ(tray_data.menu[3].text, "-");
 
   #if defined(_WIN32) || defined(__APPLE__)
-    EXPECT_STREQ(tray_data.menu[2].text, "Virtual HID Broker");
-    ASSERT_NE(tray_data.menu[2].submenu, nullptr);
-    EXPECT_STREQ(tray_data.menu[2].submenu[0].text, "Status: Checking");
-    EXPECT_EQ(tray_data.menu[2].submenu[0].disabled, 1);
-    EXPECT_STREQ(tray_data.menu[2].submenu[1].text, "-");
-    EXPECT_STREQ(tray_data.menu[2].submenu[2].text, "Get/Manage License");
-    EXPECT_NE(tray_data.menu[2].submenu[2].cb, nullptr);
-    #ifdef _WIN32
-    EXPECT_STREQ(tray_data.menu[2].submenu[3].text, "Virtual HID Broker Benefits");
-    EXPECT_EQ(tray_data.menu[2].submenu[3].cb, nullptr);
-    verify_virtualhid_benefits_menu(tray_data.menu[2].submenu[3].submenu);
-    EXPECT_STREQ(tray_data.menu[2].submenu[4].text, "Download Virtual HID Broker");
-    EXPECT_NE(tray_data.menu[2].submenu[4].cb, nullptr);
-    EXPECT_EQ(tray_data.menu[2].submenu[5].text, nullptr);
-    #else
-    EXPECT_STREQ(tray_data.menu[2].submenu[3].text, "Download Virtual HID Broker");
-    EXPECT_NE(tray_data.menu[2].submenu[3].cb, nullptr);
-    EXPECT_EQ(tray_data.menu[2].submenu[4].text, nullptr);
-    #endif
-    EXPECT_STREQ(tray_data.menu[3].text, "-");
-    EXPECT_STREQ(tray_data.menu[4].text, "Donate");
+    EXPECT_STREQ(tray_data.menu[4].text, "Virtual HID Broker");
     ASSERT_NE(tray_data.menu[4].submenu, nullptr);
-    EXPECT_STREQ(tray_data.menu[4].submenu[0].text, "GitHub Sponsors");
-    EXPECT_STREQ(tray_data.menu[4].submenu[1].text, "Patreon");
-    EXPECT_STREQ(tray_data.menu[4].submenu[2].text, "PayPal");
-    EXPECT_EQ(tray_data.menu[4].submenu[3].text, nullptr);
+    EXPECT_STREQ(tray_data.menu[4].submenu[0].text, "Status: Checking");
+    EXPECT_EQ(tray_data.menu[4].submenu[0].disabled, 1);
+    EXPECT_STREQ(tray_data.menu[4].submenu[1].text, "-");
+    EXPECT_STREQ(tray_data.menu[4].submenu[2].text, "Get/Manage License");
+    EXPECT_NE(tray_data.menu[4].submenu[2].cb, nullptr);
+    #ifdef _WIN32
+    EXPECT_STREQ(tray_data.menu[4].submenu[3].text, "Virtual HID Broker Benefits");
+    EXPECT_EQ(tray_data.menu[4].submenu[3].cb, nullptr);
+    verify_virtualhid_benefits_menu(tray_data.menu[4].submenu[3].submenu);
+    EXPECT_STREQ(tray_data.menu[4].submenu[4].text, "Download Virtual HID Broker");
+    EXPECT_NE(tray_data.menu[4].submenu[4].cb, nullptr);
+    EXPECT_EQ(tray_data.menu[4].submenu[5].text, nullptr);
+    #else
+    EXPECT_STREQ(tray_data.menu[4].submenu[3].text, "Download Virtual HID Broker");
+    EXPECT_NE(tray_data.menu[4].submenu[3].cb, nullptr);
+    EXPECT_EQ(tray_data.menu[4].submenu[4].text, nullptr);
+    #endif
     EXPECT_STREQ(tray_data.menu[5].text, "-");
     #ifdef _WIN32
     EXPECT_STREQ(tray_data.menu[6].text, "Reset Display Device Config");
@@ -174,13 +172,6 @@ namespace {
     EXPECT_EQ(tray_data.menu[8].text, nullptr);
     #endif
   #else
-    EXPECT_STREQ(tray_data.menu[2].text, "Donate");
-    ASSERT_NE(tray_data.menu[2].submenu, nullptr);
-    EXPECT_STREQ(tray_data.menu[2].submenu[0].text, "GitHub Sponsors");
-    EXPECT_STREQ(tray_data.menu[2].submenu[1].text, "Patreon");
-    EXPECT_STREQ(tray_data.menu[2].submenu[2].text, "PayPal");
-    EXPECT_EQ(tray_data.menu[2].submenu[3].text, nullptr);
-    EXPECT_STREQ(tray_data.menu[3].text, "-");
     EXPECT_STREQ(tray_data.menu[4].text, "Restart");
     EXPECT_NE(tray_data.menu[4].cb, nullptr);
     EXPECT_STREQ(tray_data.menu[5].text, "Quit");
@@ -247,7 +238,7 @@ namespace {
    */
   #ifndef _WIN32
   void verify_state_transitions() {
-    verify_state(0, PROJECT_NAME, nullptr, nullptr, std::nullopt, false);
+    verify_state(0, sunbeam::tray::APP_NAME, nullptr, nullptr, std::nullopt, false);
 
     system_tray::update_tray_playing("Moonlight");
     verify_state(2, "Streaming started for Moonlight", "Stream Started", "Streaming started for Moonlight", 2, false);
@@ -256,7 +247,7 @@ namespace {
     verify_state(3, "Streaming paused for Moonlight", "Stream Paused", "Streaming paused for Moonlight", 3, false);
 
     system_tray::update_tray_stopped("Moonlight");
-    verify_state(0, PROJECT_NAME, "Application Stopped", "Application Moonlight successfully stopped", 0, false);
+    verify_state(0, sunbeam::tray::APP_NAME, "Application Stopped", "Application Moonlight successfully stopped", 0, false);
 
     // A later stream names its own app.
     system_tray::update_tray_playing("Steam");
@@ -266,10 +257,10 @@ namespace {
     verify_state(3, "Streaming paused for Steam", "Stream Paused", "Streaming paused for Steam", 3, false);
 
     system_tray::update_tray_stopped("Steam");
-    verify_state(0, PROJECT_NAME, "Application Stopped", "Application Steam successfully stopped", 0, false);
+    verify_state(0, sunbeam::tray::APP_NAME, "Application Stopped", "Application Steam successfully stopped", 0, false);
 
     system_tray::update_tray_require_pin();
-    verify_state(0, PROJECT_NAME, "Incoming Pairing Request", "Click here to complete the pairing process", 1, true);
+    verify_state(0, sunbeam::tray::APP_NAME, "Incoming Pairing Request", "Click here to complete the pairing process", 1, true);
   }
   #endif
 }  // namespace
@@ -356,7 +347,7 @@ TEST_F(SystemTrayTest, UpdatesAreIgnoredBeforeInitialization) {
 
   const auto &tray_data = system_tray::tray_data_for_testing();
   EXPECT_STREQ(tray_data.icon, tray_data.allIconPaths[0]);
-  EXPECT_STREQ(tray_data.tooltip, PROJECT_NAME);
+  EXPECT_STREQ(tray_data.tooltip, sunbeam::tray::APP_NAME);
   EXPECT_EQ(tray_data.notification_title, nullptr);
   EXPECT_EQ(tray_data.notification_text, nullptr);
   EXPECT_EQ(tray_data.notification_icon, nullptr);
@@ -885,7 +876,7 @@ TEST_F(SystemTrayVisualTest, CapturesIconTooltipNotificationsAndMenu) {
   }
 
   verify_menu();
-  verify_state(0, PROJECT_NAME, nullptr, nullptr, std::nullopt, false);
+  verify_state(0, sunbeam::tray::APP_NAME, nullptr, nullptr, std::nullopt, false);
   EXPECT_TRUE(screenshot::capture("sunshine_tray_initial"));
 
   const int tooltip_position_result = tray_position_mouse_over_icon();
@@ -910,10 +901,10 @@ TEST_F(SystemTrayVisualTest, CapturesIconTooltipNotificationsAndMenu) {
   verify_state(3, "Streaming paused for Moonlight", "Stream Paused", "Streaming paused for Moonlight", 3, false);
   capture_notification("sunshine_tray_paused");
   system_tray::update_tray_stopped("Moonlight");
-  verify_state(0, PROJECT_NAME, "Application Stopped", "Application Moonlight successfully stopped", 0, false);
+  verify_state(0, sunbeam::tray::APP_NAME, "Application Stopped", "Application Moonlight successfully stopped", 0, false);
   capture_notification("sunshine_tray_stopped");
   system_tray::update_tray_require_pin();
-  verify_state(0, PROJECT_NAME, "Incoming Pairing Request", "Click here to complete the pairing process", 1, true);
+  verify_state(0, sunbeam::tray::APP_NAME, "Incoming Pairing Request", "Click here to complete the pairing process", 1, true);
   capture_notification("sunshine_tray_pairing_request");
 
   int menu_position_result = -1;

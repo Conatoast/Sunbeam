@@ -150,6 +150,13 @@ if(SUNSHINE_ENABLE_TRAY AND (WIN32 OR APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux
                 COPYONLY)
     endforeach()
 
+    foreach(icon IN ITEMS sunbeam-tray.svg sunbeam-tray-playing.svg sunbeam-tray-pausing.svg sunbeam-tray-locked.svg)
+        configure_file(
+                "${CMAKE_SOURCE_DIR}/src_assets/common/assets/${icon}"
+                "${CMAKE_CURRENT_BINARY_DIR}/test_assets/${icon}"
+                COPYONLY)
+    endforeach()
+
     if(APPLE)
         foreach(icon IN ITEMS sunshine playing pausing locked)
             configure_file(
