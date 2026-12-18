@@ -174,6 +174,8 @@ set(SUNSHINE_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/stream.h"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_text_input.cpp"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_text_input.h"
+        "${CMAKE_SOURCE_DIR}/src/sunbeam_update.cpp"
+        "${CMAKE_SOURCE_DIR}/src/sunbeam_update.h"
         "${CMAKE_SOURCE_DIR}/src/video.cpp"
         "${CMAKE_SOURCE_DIR}/src/video.h"
         "${CMAKE_SOURCE_DIR}/src/video_colorspace.cpp"

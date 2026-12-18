@@ -37,6 +37,7 @@
 #include "process.h"
 #include "rtsp.h"
 #include "string_hash.h"
+#include "sunbeam_update.h"  // Sunbeam
 #include "system_tray.h"
 #include "utility.h"
 #include "uuid.h"
@@ -1778,6 +1779,44 @@ namespace nvhttp {
       resume(host_audio, resp, req);
     };
     https_server.resource["^/cancel$"]["GET"] = cancel;
+    // Sunbeam: paired-client update status & one-tap restart-to-apply endpoints
+    https_server.resource["^/sunbeam-update-status$"]["GET"] = [](auto resp, auto req) {
+      SimpleWeb::CaseInsensitiveMultimap headers;
+      headers.emplace("Content-Type", "application/json");
+      resp->write(SimpleWeb::StatusCode::success_ok, sunbeam::update::status_json(), headers);
+    };
+    auto handle_sunbeam_apply_update = [](auto resp, auto req) {
+      static std::atomic<bool> restart_scheduled {false};
+      std::string err;
+      sunbeam::update::status_t st;
+      SimpleWeb::CaseInsensitiveMultimap headers;
+      headers.emplace("Content-Type", "application/json");
+      if (!sunbeam::update::prepare_apply_update(err, st)) {
+        nlohmann::json body = {
+          {"restarting", false},
+          {"error", err},
+        };
+        resp->write(SimpleWeb::StatusCode::client_error_conflict, body.dump(), headers);
+        return;
+      }
+
+      nlohmann::json body = {
+        {"restarting", true},
+        {"bootId", st.boot_id},
+        {"targetVersion", st.staged_version},
+      };
+      resp->close_connection_after_response = true;
+      resp->write(SimpleWeb::StatusCode::success_ok, body.dump(), headers);
+
+      if (!restart_scheduled.exchange(true)) {
+        std::thread([]() {
+          std::this_thread::sleep_for(std::chrono::milliseconds(250));
+          platf::restart();
+        }).detach();
+      }
+    };
+    https_server.resource["^/sunbeam-apply-update$"]["GET"] = handle_sunbeam_apply_update;
+    https_server.resource["^/sunbeam-apply-update$"]["POST"] = handle_sunbeam_apply_update;
 
     https_server.config.reuse_address = true;
     https_server.config.address = net::get_bind_address(address_family);

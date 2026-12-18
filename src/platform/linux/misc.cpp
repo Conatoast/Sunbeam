@@ -22,6 +22,7 @@
 #include <iostream>
 #include <sstream>
 #include <utility>
+#include <vector>
 
 // platform includes
 #include <arpa/inet.h>
@@ -65,6 +66,7 @@
 #include "src/entry_handler.h"
 #include "src/globals.h"
 #include "src/logging.h"
+#include "src/sunbeam_update.h"  // Sunbeam
 #include "src/platform/common.h"
 #include "src/platform/permissions.h"
 #include "vaapi.h"
@@ -631,13 +633,16 @@ namespace platf {
    * @brief Request a Sunshine process restart on exit.
    */
   void restart_on_exit() {
-    std::array<char, PATH_MAX> executable;
-    ssize_t len = readlink("/proc/self/exe", executable.data(), executable.size() - 1);
-    if (len == -1) {
-      BOOST_LOG(fatal) << "readlink() failed: "sv << errno;
-      return;
+    std::string target = sunbeam::update::get_restart_binary_override();
+    if (target.empty()) {
+      std::array<char, PATH_MAX> executable;
+      ssize_t len = readlink("/proc/self/exe", executable.data(), executable.size() - 1);
+      if (len == -1) {
+        BOOST_LOG(fatal) << "readlink() failed: "sv << errno;
+        return;
+      }
+      target = sunbeam::update::strip_deleted_suffix(std::string_view {executable.data(), static_cast<size_t>(len)});
     }
-    executable[len] = '\0';
 
     // ASIO doesn't use O_CLOEXEC, so we have to close all fds ourselves
     auto openmax = (int) sysconf(_SC_OPEN_MAX);
@@ -645,8 +650,20 @@ namespace platf {
       close(fd);
     }
 
+    std::vector<char *> argv_copy;
+    char **orig_argv = lifetime::get_argv();
+    if (orig_argv && orig_argv[0]) {
+      for (int i = 0; orig_argv[i] != nullptr; ++i) {
+        argv_copy.push_back(orig_argv[i]);
+      }
+      argv_copy[0] = target.data();
+    } else {
+      argv_copy.push_back(target.data());
+    }
+    argv_copy.push_back(nullptr);
+
     // Re-exec ourselves with the same arguments
-    if (execv(executable.data(), lifetime::get_argv()) < 0) {
+    if (execv(target.c_str(), argv_copy.data()) < 0) {
       BOOST_LOG(fatal) << "execv() failed: "sv << errno;
       return;
     }
