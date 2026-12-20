@@ -717,6 +717,8 @@ namespace sunbeam::window_placement {
       w.full_screen = get_bool("fullScreen", false);
       w.moveable_across_screens = get_bool("moveableAcrossScreens", true);
       w.excluded_type = get_bool("excludedType", false);
+      w.minimized = get_bool("minimized", false);
+      w.minimizable = get_bool("minimizable", true);
       return w;
     }
   }  // namespace
@@ -952,6 +954,29 @@ namespace sunbeam::window_placement {
     return {false, {}};
   }
 
+  bool should_minimize_on_target(
+    const launch_spec_t &spec,
+    const window_info_t &win,
+    const proc_snapshot_t &procs
+  ) {
+    if (spec.kind == app_kind_t::desktop || spec.target_output.empty()) {
+      return false;
+    }
+    if (win.output_name != spec.target_output) {
+      return false;
+    }
+    if (win.excluded_type || !(win.normal_window || win.dialog || win.splash)) {
+      return false;
+    }
+    if (win.minimized || !win.minimizable) {
+      return false;
+    }
+    if (match_window(spec, win, procs).matched) {
+      return false;
+    }
+    return true;
+  }
+
   std::string generate_kwin_script(const kwin_script_params_t &params) {
     static constexpr std::string_view tmpl = R"JS((function() {
     var DBUS_SERVICE = __DBUS_SERVICE__;
@@ -1018,7 +1043,9 @@ namespace sunbeam::window_placement {
             splash: !!w.splash,
             fullScreen: !!w.fullScreen,
             moveableAcrossScreens: !!w.moveableAcrossScreens,
-            excludedType: isExcludedWindow(w)
+            excludedType: isExcludedWindow(w),
+            minimized: !!w.minimized,
+            minimizable: (w.minimizable === undefined || w.minimizable === null) ? true : !!w.minimizable
         };
     }
 
@@ -1241,15 +1268,32 @@ namespace sunbeam::window_placement {
         callDBus(DBUS_SERVICE, DBUS_PATH, DBUS_INTERFACE, "EvaluateExisting", payload, function(replyJson) {
             var movedCount = 0;
             var alreadyCount = 0;
+            var minimizedCount = 0;
             try {
                 var res = JSON.parse(replyJson || "{}");
                 var out = findTargetOutput(TARGET_OUTPUT);
+                var minimizeIds = (res && res.minimize) ? res.minimize : [];
                 var moveIds = (res && res.move) ? res.move : [];
                 var alreadyIds = (res && res.alreadyOnTarget) ? res.alreadyOnTarget : [];
+                for (var z = 0; z < minimizeIds.length; ++z) {
+                    var zw = findWindowById(strVal(minimizeIds[z]));
+                    if (zw && !zw.deleted && !zw.minimized && zw.minimizable !== false) {
+                        try {
+                            zw.minimized = true;
+                            minimizedCount++;
+                        } catch (e) {}
+                    }
+                }
                 for (var a = 0; a < alreadyIds.length; ++a) {
                     var aw = findWindowById(strVal(alreadyIds[a]));
                     if (aw) {
                         armGuard(aw);
+                        if (aw.minimized) {
+                            aw.minimized = false;
+                        }
+                        if (moveIds.length === 0 && a === alreadyIds.length - 1) {
+                            workspace.activeWindow = aw;
+                        }
                         alreadyCount++;
                     }
                 }
@@ -1265,7 +1309,8 @@ namespace sunbeam::window_placement {
             var report = JSON.stringify({
                 scanId: SCAN_ID,
                 movedCount: movedCount,
-                alreadyOnTargetCount: alreadyCount
+                alreadyOnTargetCount: alreadyCount,
+                minimizedCount: minimizedCount
             });
             callDBus(DBUS_SERVICE, DBUS_PATH, DBUS_INTERFACE, "ReportExistingResult", report, function() {});
         });
@@ -1548,6 +1593,7 @@ namespace sunbeam::window_placement {
       bool scan_reported = false;
       int scan_moved_count = 0;
       int scan_already_count = 0;
+      int scan_minimized_count = 0;
 
       int active_script_id = -1;
       std::string active_script_path;
@@ -1572,6 +1618,7 @@ namespace sunbeam::window_placement {
       nlohmann::json out = {
         {"move", nlohmann::json::array()},
         {"alreadyOnTarget", nlohmann::json::array()},
+        {"minimize", nlohmann::json::array()},
       };
 
       const nlohmann::json payload = nlohmann::json::parse(payload_json, nullptr, false);
@@ -1603,6 +1650,12 @@ namespace sunbeam::window_placement {
         }
         const auto m = match_window(spec_copy, win, procs);
         if (!m.matched) {
+          if (should_minimize_on_target(spec_copy, win, procs)) {
+            BOOST_LOG(info) << "Sunbeam window placement: minimizing other window [" << win.caption
+                            << "] class=[" << win.resource_class << "] pid=" << win.pid
+                            << " on [" << win.output_name << "] before launch";
+            out["minimize"].push_back(win.internal_id);
+          }
           continue;
         }
         BOOST_LOG(info) << "Sunbeam window placement: matched existing window [" << win.caption
@@ -1630,11 +1683,15 @@ namespace sunbeam::window_placement {
         const int already = payload.contains("alreadyOnTargetCount") && payload["alreadyOnTargetCount"].is_number_integer()
           ? payload["alreadyOnTargetCount"].get<int>()
           : 0;
+        const int minimized = payload.contains("minimizedCount") && payload["minimizedCount"].is_number_integer()
+          ? payload["minimizedCount"].get<int>()
+          : 0;
         {
           std::lock_guard lg {st.mutex};
           if (scan_id == st.active_scan_id) {
             st.scan_moved_count = moved;
             st.scan_already_count = already;
+            st.scan_minimized_count = minimized;
             st.scan_reported = true;
           }
         }
@@ -2062,6 +2119,7 @@ namespace sunbeam::window_placement {
       st.scan_reported = false;
       st.scan_moved_count = 0;
       st.scan_already_count = 0;
+      st.scan_minimized_count = 0;
     }
 
     kwin_script_params_t params;
@@ -2116,12 +2174,15 @@ namespace sunbeam::window_placement {
         if (st.scan_reported && st.active_scan_id == scan_id) {
           result.moved_count = st.scan_moved_count;
           result.already_on_target_count = st.scan_already_count;
+          result.minimized_count = st.scan_minimized_count;
         }
       }
     }
 
     BOOST_LOG(info) << "Sunbeam window placement: armed for [" << app.name << "] -> [" << target_output
-                    << "] (existing moved=" << result.moved_count << ", alreadyOnTarget=" << result.already_on_target_count << ")";
+                    << "] (existing moved=" << result.moved_count
+                    << ", alreadyOnTarget=" << result.already_on_target_count
+                    << ", minimized=" << result.minimized_count << ")";
     return result;
   }
 
@@ -2153,6 +2214,7 @@ namespace sunbeam::window_placement {
       st.scan_reported = false;
       st.scan_moved_count = 0;
       st.scan_already_count = 0;
+      st.scan_minimized_count = 0;
       script_id = st.active_script_id;
       st.active_script_id = -1;
       script_path = std::move(st.active_script_path);

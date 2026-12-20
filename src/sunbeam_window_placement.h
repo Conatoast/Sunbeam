@@ -54,6 +54,8 @@ namespace sunbeam::window_placement {
     bool full_screen = false;
     bool moveable_across_screens = true;
     bool excluded_type = false;
+    bool minimized = false;
+    bool minimizable = true;
   };
 
   struct proc_entry_t {
@@ -78,6 +80,7 @@ namespace sunbeam::window_placement {
     bool active = false;
     int moved_count = 0;
     int already_on_target_count = 0;
+    int minimized_count = 0;
 
     int matched_existing_count() const {
       return moved_count + already_on_target_count;
@@ -126,6 +129,16 @@ namespace sunbeam::window_placement {
    * @brief Evaluate whether a window belongs to the app described by spec.
    */
   match_result_t match_window(
+    const launch_spec_t &spec,
+    const window_info_t &win,
+    const proc_snapshot_t &procs
+  );
+
+  /**
+   * @brief Return true when a non-matching window sitting on spec.target_output should be minimized
+   *        before launching a non-Desktop app.
+   */
+  bool should_minimize_on_target(
     const launch_spec_t &spec,
     const window_info_t &win,
     const proc_snapshot_t &procs

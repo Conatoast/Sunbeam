@@ -282,6 +282,10 @@ TEST(SunbeamWindowPlacementTests, GeneratedKWinScriptSanity) {
   EXPECT_NE(js.find("\"Virtual-\\\"Stream\\\"\\\\1\""), std::string::npos);
   EXPECT_NE(js.find("\"steam_app_1158310\""), std::string::npos);
   EXPECT_NE(js.find("\":1.42\""), std::string::npos);
+  EXPECT_NE(js.find("minimized"), std::string::npos);
+  EXPECT_NE(js.find("minimizable"), std::string::npos);
+  EXPECT_NE(js.find("res.minimize"), std::string::npos);
+  EXPECT_NE(js.find("minimizedCount"), std::string::npos);
 }
 
 TEST(SunbeamWindowPlacementTests, CloseKwinScriptContainsRequiredSymbols) {
@@ -356,4 +360,60 @@ TEST(SunbeamWindowPlacementTests, CollectCloseTargetPidsFiltersSteamAndSystemPro
   gen_spec.spawned_pids = {5000};
   const auto gen_pids = wp::collect_close_target_pids(gen_spec, {101, 5001}, procs, 102);
   EXPECT_EQ(gen_pids, (std::vector<int> {5000, 5001}));
+}
+
+TEST(SunbeamWindowPlacementTests, MinimizeOtherWindowsOnTargetBeforeLaunch) {
+  wp::launch_spec_t ck3_spec;
+  ck3_spec.kind = wp::app_kind_t::steam_game;
+  ck3_spec.app_name = "Crusader Kings III";
+  ck3_spec.target_output = "Virtual-Stream";
+  ck3_spec.steam_appid = "1158310";
+
+  wp::proc_snapshot_t procs;
+
+  // Unrelated normal window on Virtual-Stream -> minimize
+  auto other_app = make_normal_window(200, "firefox", "Mozilla Firefox");
+  other_app.output_name = "Virtual-Stream";
+  EXPECT_TRUE(wp::should_minimize_on_target(ck3_spec, other_app, procs));
+
+  // Unrelated dialog on Virtual-Stream -> minimize
+  auto other_dialog = make_normal_window(201, "kate", "Save File");
+  other_dialog.normal_window = false;
+  other_dialog.dialog = true;
+  other_dialog.output_name = "Virtual-Stream";
+  EXPECT_TRUE(wp::should_minimize_on_target(ck3_spec, other_dialog, procs));
+
+  // Window on another physical monitor -> do NOT minimize
+  auto on_physical = make_normal_window(202, "firefox", "Mozilla Firefox");
+  on_physical.output_name = "DP-2";
+  EXPECT_FALSE(wp::should_minimize_on_target(ck3_spec, on_physical, procs));
+
+  // Excluded window (dock/panel/popup) -> do NOT minimize
+  auto panel = make_normal_window(203, "plasmashell", "Panel");
+  panel.output_name = "Virtual-Stream";
+  panel.excluded_type = true;
+  EXPECT_FALSE(wp::should_minimize_on_target(ck3_spec, panel, procs));
+
+  // Already minimized window -> do NOT minimize
+  auto already_min = make_normal_window(204, "konsole", "Terminal");
+  already_min.output_name = "Virtual-Stream";
+  already_min.minimized = true;
+  EXPECT_FALSE(wp::should_minimize_on_target(ck3_spec, already_min, procs));
+
+  // Non-minimizable window -> do NOT minimize
+  auto unmin = make_normal_window(205, "konsole", "Terminal");
+  unmin.output_name = "Virtual-Stream";
+  unmin.minimizable = false;
+  EXPECT_FALSE(wp::should_minimize_on_target(ck3_spec, unmin, procs));
+
+  // Window belonging to the launching app (CK3) -> do NOT minimize
+  auto ck3_win = make_normal_window(206, "steam_app_1158310", "Crusader Kings III");
+  ck3_win.output_name = "Virtual-Stream";
+  EXPECT_FALSE(wp::should_minimize_on_target(ck3_spec, ck3_win, procs));
+
+  // Desktop spec -> do NOT minimize anything
+  wp::launch_spec_t desktop_spec;
+  desktop_spec.kind = wp::app_kind_t::desktop;
+  desktop_spec.target_output = "Virtual-Stream";
+  EXPECT_FALSE(wp::should_minimize_on_target(desktop_spec, other_app, procs));
 }
