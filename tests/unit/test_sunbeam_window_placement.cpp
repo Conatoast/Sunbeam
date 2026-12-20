@@ -283,3 +283,77 @@ TEST(SunbeamWindowPlacementTests, GeneratedKWinScriptSanity) {
   EXPECT_NE(js.find("\"steam_app_1158310\""), std::string::npos);
   EXPECT_NE(js.find("\":1.42\""), std::string::npos);
 }
+
+TEST(SunbeamWindowPlacementTests, CloseKwinScriptContainsRequiredSymbols) {
+  wp::close_kwin_script_params_t params;
+  params.dbus_service = ":1.99";
+  params.dbus_path = "/dev/lizardbyte/sunbeam/WindowPlacement";
+  params.dbus_interface = "dev.lizardbyte.sunbeam.WindowPlacement";
+  params.scan_id = "close-12";
+
+  const std::string js = wp::generate_close_kwin_script(params);
+  EXPECT_NE(js.find("EvaluateClose"), std::string::npos);
+  EXPECT_NE(js.find("ReportCloseResult"), std::string::npos);
+  EXPECT_NE(js.find("closeWindow()"), std::string::npos);
+  EXPECT_NE(js.find("\":1.99\""), std::string::npos);
+  EXPECT_NE(js.find("\"/dev/lizardbyte/sunbeam/WindowPlacement\""), std::string::npos);
+  EXPECT_NE(js.find("\"dev.lizardbyte.sunbeam.WindowPlacement\""), std::string::npos);
+  EXPECT_NE(js.find("\"close-12\""), std::string::npos);
+}
+
+TEST(SunbeamWindowPlacementTests, CollectCloseTargetPidsFiltersSteamAndSystemProcesses) {
+  wp::proc_snapshot_t procs;
+  // Protected processes
+  procs.by_pid[100] = {100, 1, "/usr/bin/plasmashell", "", "plasmashell", ""};
+  procs.by_pid[101] = {101, 1, "/home/u/.local/bin/sunbeam", "", "sunbeam", ""};
+  procs.by_pid[102] = {102, 1, "/home/u/.local/bin/sunbeam", "", "sunbeam", ""};  // self_pid
+  procs.by_pid[900] = {900, 1, "/home/u/.local/share/Steam/steamrt64/steam", "", "steam", ""};
+  procs.by_pid[901] = {901, 900, "/home/u/.local/share/Steam/steamrt64/steamwebhelper", "", "steamwebhelper", ""};
+
+  // Steam game 1158310 + Paradox Launcher
+  procs.by_pid[1000] = {1000, 900, "/home/u/.local/share/Steam/steamrt64/reaper", "", "reaper SteamLaunch AppId=1158310 -- dowser", "1158310"};
+  procs.by_pid[1003] = {1003, 1000, "/home/u/.paradoxlauncher/Launcher", "", "/home/u/.paradoxlauncher/Launcher --no-sandbox", ""};
+  procs.by_pid[2100] = {2100, 1, "/home/u/.local/share/Steam/steamapps/common/Crusader Kings III/binaries/ck3", "", "ck3", ""};
+
+  // Other Steam game
+  procs.by_pid[3000] = {3000, 900, "/home/u/.local/share/Steam/steamrt64/reaper", "", "reaper SteamLaunch AppId=11583100 -- other", ""};
+  procs.by_pid[3001] = {3001, 3000, "/some/other/game", "", "/some/other/game", ""};
+
+  // 1. Steam game includes game + launcher + non-protected matched window pid, excludes Steam/system/self/other games
+  wp::launch_spec_t steam_spec;
+  steam_spec.kind = wp::app_kind_t::steam_game;
+  steam_spec.steam_appid = "1158310";
+  steam_spec.steam_install_dir = "Crusader Kings III";
+  steam_spec.spawned_pids = {1003};
+  const auto steam_pids = wp::collect_close_target_pids(steam_spec, {900, 901, 100, 101, 102, 1003, 2100}, procs, 102);
+  EXPECT_EQ(steam_pids, (std::vector<int> {1000, 1003, 2100}));
+
+  // 2. Steam Big Picture returns empty even with matched window pids
+  wp::launch_spec_t bp_spec;
+  bp_spec.kind = wp::app_kind_t::steam_big_picture;
+  EXPECT_TRUE(wp::collect_close_target_pids(bp_spec, {901}, procs, 102).empty());
+
+  // 3. Desktop returns empty
+  wp::launch_spec_t desktop_spec;
+  desktop_spec.kind = wp::app_kind_t::desktop;
+  EXPECT_TRUE(wp::collect_close_target_pids(desktop_spec, {2100}, procs, 102).empty());
+
+  // 4. Flatpak returns matching cmdline + spawned descendants, excludes protected processes
+  procs.by_pid[4000] = {4000, 1, "/usr/bin/bwrap", "", "bwrap --args 12 -- org.mozilla.firefox", ""};
+  procs.by_pid[4001] = {4001, 4000, "/app/lib/firefox/firefox", "", "firefox", ""};
+  wp::launch_spec_t fp_spec;
+  fp_spec.kind = wp::app_kind_t::flatpak;
+  fp_spec.flatpak_id = "org.mozilla.firefox";
+  fp_spec.spawned_pids = {4000};
+  const auto fp_pids = wp::collect_close_target_pids(fp_spec, {100, 4001}, procs, 102);
+  EXPECT_EQ(fp_pids, (std::vector<int> {4000, 4001}));
+
+  // 5. Generic returns spawned PIDs and descendants, excludes protected processes
+  procs.by_pid[5000] = {5000, 1, "/usr/bin/mytool", "", "mytool", ""};
+  procs.by_pid[5001] = {5001, 5000, "/usr/bin/mytool-helper", "", "mytool-helper", ""};
+  wp::launch_spec_t gen_spec;
+  gen_spec.kind = wp::app_kind_t::generic;
+  gen_spec.spawned_pids = {5000};
+  const auto gen_pids = wp::collect_close_target_pids(gen_spec, {101, 5001}, procs, 102);
+  EXPECT_EQ(gen_pids, (std::vector<int> {5000, 5001}));
+}

@@ -26,6 +26,7 @@
 
 #ifdef __linux__
   #include <fcntl.h>
+  #include <signal.h>
   #include <sys/stat.h>
   #include <unistd.h>
   #ifdef SUNBEAM_HAS_GIO
@@ -499,6 +500,34 @@ namespace sunbeam::window_placement {
         return {};
       }
       return basename_lower(tokens[0]);
+    }
+
+    bool is_protected_close_process(const proc_entry_t &entry) {
+      if (is_steam_process_entry(entry)) {
+        return true;
+      }
+      static const std::unordered_set<std::string_view> kProtectedBasenames = {
+        "kwin_wayland",
+        "kwin_x11",
+        "plasmashell",
+        "systemd",
+        "dbus-daemon",
+        "dbus-broker",
+        "pipewire",
+        "wireplumber",
+        "sunshine",
+        "sunbeam",
+        "xwayland",
+        "sddm",
+      };
+      if (!entry.exe.empty() && kProtectedBasenames.count(basename_lower(entry.exe)) > 0) {
+        return true;
+      }
+      const std::string cmd_base = first_cmdline_token_basename_lower(entry.cmdline);
+      if (!cmd_base.empty() && kProtectedBasenames.count(cmd_base) > 0) {
+        return true;
+      }
+      return false;
     }
 
     std::string last_dot_segment_lower(std::string_view id) {
@@ -1274,11 +1303,202 @@ namespace sunbeam::window_placement {
     return script;
   }
 
+  std::vector<int> collect_close_target_pids(
+    const launch_spec_t &spec,
+    const std::vector<int> &matched_window_pids,
+    const proc_snapshot_t &procs,
+    int self_pid
+  ) {
+    if (spec.kind == app_kind_t::desktop || spec.kind == app_kind_t::steam_big_picture) {
+      return {};
+    }
+
+    std::vector<int> result;
+    std::unordered_set<int> seen;
+    auto try_add_pid = [&](int pid) {
+      if (pid <= 1 || (self_pid > 0 && pid == self_pid)) {
+        return;
+      }
+      if (auto it = procs.by_pid.find(pid); it != procs.by_pid.end()) {
+        if (is_protected_close_process(it->second)) {
+          return;
+        }
+      }
+      if (seen.insert(pid).second) {
+        result.push_back(pid);
+      }
+    };
+
+    for (int pid : matched_window_pids) {
+      try_add_pid(pid);
+    }
+
+    switch (spec.kind) {
+      case app_kind_t::desktop:
+      case app_kind_t::steam_big_picture:
+        break;
+
+      case app_kind_t::steam_game:
+        {
+          const std::string install_dir_lower = to_lower_copy(spec.steam_install_dir);
+          for (const auto &[pid, entry] : procs.by_pid) {
+            if (is_protected_close_process(entry)) {
+              continue;
+            }
+            const bool matches_appid = !spec.steam_appid.empty() &&
+              (entry.steam_app_id == spec.steam_appid || contains_appid_token(entry.cmdline, spec.steam_appid));
+            const bool matches_install_dir = !install_dir_lower.empty() &&
+              (contains_install_dir(entry.cmdline, install_dir_lower) ||
+               contains_install_dir(entry.exe, install_dir_lower) ||
+               contains_install_dir(entry.cwd, install_dir_lower));
+            const bool matches_spawned = !spec.spawned_pids.empty() &&
+              has_ancestor_matching(pid, procs, [&](const proc_entry_t &e) {
+                return is_spawned_pid(spec, e.pid) && !is_steam_process_entry(e);
+              });
+            if (matches_appid || matches_install_dir || matches_spawned) {
+              try_add_pid(pid);
+            }
+          }
+          break;
+        }
+
+      case app_kind_t::flatpak:
+        {
+          const std::string lower_fp = to_lower_copy(spec.flatpak_id);
+          for (const auto &[pid, entry] : procs.by_pid) {
+            if (is_protected_close_process(entry)) {
+              continue;
+            }
+            const bool matches_fp = !lower_fp.empty() && to_lower_copy(entry.cmdline).find(lower_fp) != std::string::npos;
+            const bool matches_spawned = !spec.spawned_pids.empty() &&
+              has_ancestor_matching(pid, procs, [&](const proc_entry_t &e) {
+                return is_spawned_pid(spec, e.pid);
+              });
+            if (matches_fp || matches_spawned) {
+              try_add_pid(pid);
+            }
+          }
+          break;
+        }
+
+      case app_kind_t::generic:
+        {
+          if (!spec.spawned_pids.empty()) {
+            for (const auto &[pid, entry] : procs.by_pid) {
+              if (is_protected_close_process(entry)) {
+                continue;
+              }
+              if (is_spawned_pid(spec, pid) ||
+                  has_ancestor_matching(pid, procs, [&](const proc_entry_t &e) {
+                    return is_spawned_pid(spec, e.pid);
+                  })) {
+                try_add_pid(pid);
+              }
+            }
+          }
+          break;
+        }
+    }
+
+    std::sort(result.begin(), result.end());
+    result.erase(std::unique(result.begin(), result.end()), result.end());
+    return result;
+  }
+
+  std::string generate_close_kwin_script(const close_kwin_script_params_t &params) {
+    static constexpr std::string_view tmpl = R"JS((function() {
+    var DBUS_SERVICE = __DBUS_SERVICE__;
+    var DBUS_PATH = __DBUS_PATH__;
+    var DBUS_INTERFACE = __DBUS_INTERFACE__;
+    var SCAN_ID = __SCAN_ID__;
+
+    function strVal(v) {
+        return (v === undefined || v === null) ? "" : String(v);
+    }
+
+    function isExcludedWindow(w) {
+        return !w || !!w.deleted || !!w.desktopWindow || !!w.dock || !!w.popupWindow ||
+            !!w.tooltip || !!w.notification || !!w.criticalNotification ||
+            !!w.onScreenDisplay || !!w.appletPopup || !!w.menu ||
+            !!w.dropdownMenu || !!w.popupMenu || !!w.comboBox ||
+            !!w.dndIcon || !!w.inputMethod;
+    }
+
+    function serializeWindow(w) {
+        return {
+            internalId: strVal(w.internalId),
+            pid: Number(w.pid || 0),
+            resourceClass: strVal(w.resourceClass),
+            resourceName: strVal(w.resourceName),
+            desktopFileName: strVal(w.desktopFileName),
+            caption: strVal(w.caption),
+            outputName: (w.output && w.output.name) ? strVal(w.output.name) : "",
+            normalWindow: !!w.normalWindow,
+            dialog: !!w.dialog,
+            splash: !!w.splash,
+            fullScreen: !!w.fullScreen,
+            moveableAcrossScreens: !!w.moveableAcrossScreens,
+            excludedType: isExcludedWindow(w)
+        };
+    }
+
+    function findWindowById(id) {
+        var wins = workspace.windowList();
+        for (var i = 0; i < wins.length; ++i) {
+            if (wins[i] && !wins[i].deleted && strVal(wins[i].internalId) === id) {
+                return wins[i];
+            }
+        }
+        return null;
+    }
+
+    var wins = workspace.windowList();
+    var serialized = [];
+    for (var i = 0; i < wins.length; ++i) {
+        var w = wins[i];
+        if (!w || w.deleted) continue;
+        serialized.push(serializeWindow(w));
+    }
+
+    var payload = JSON.stringify({ scanId: SCAN_ID, windows: serialized });
+    callDBus(DBUS_SERVICE, DBUS_PATH, DBUS_INTERFACE, "EvaluateClose", payload, function(replyJson) {
+        var closedCount = 0;
+        try {
+            var res = JSON.parse(replyJson || "{}");
+            var closeIds = (res && res.close) ? res.close : [];
+            for (var c = 0; c < closeIds.length; ++c) {
+                var cw = findWindowById(strVal(closeIds[c]));
+                if (cw && !cw.deleted) {
+                    try {
+                        cw.closeWindow();
+                        closedCount++;
+                    } catch (e) {}
+                }
+            }
+        } catch (e) {}
+        var report = JSON.stringify({
+            scanId: SCAN_ID,
+            closedCount: closedCount
+        });
+        callDBus(DBUS_SERVICE, DBUS_PATH, DBUS_INTERFACE, "ReportCloseResult", report, function() {});
+    });
+})();
+)JS";
+
+    std::string script(tmpl);
+    script = replace_all(std::move(script), "__DBUS_SERVICE__", json_quote(params.dbus_service));
+    script = replace_all(std::move(script), "__DBUS_PATH__", json_quote(params.dbus_path));
+    script = replace_all(std::move(script), "__DBUS_INTERFACE__", json_quote(params.dbus_interface));
+    script = replace_all(std::move(script), "__SCAN_ID__", json_quote(params.scan_id));
+    return script;
+  }
+
 #if defined(__linux__) && defined(SUNBEAM_HAS_GIO)
   namespace {
     constexpr const char *DBUS_PATH = "/dev/lizardbyte/sunbeam/WindowPlacement";
     constexpr const char *DBUS_INTERFACE = "dev.lizardbyte.sunbeam.WindowPlacement";
     constexpr const char *KWIN_PLUGIN_NAME = "sunbeam_window_placement";
+    constexpr const char *KWIN_CLOSE_PLUGIN_NAME = "sunbeam_window_close";
 
     constexpr const char *DBUS_INTROSPECTION_XML = R"XML(
 <node>
@@ -1294,6 +1514,14 @@ namespace sunbeam::window_placement {
     <method name="EvaluateWindow">
       <arg type="s" name="payloadJson" direction="in"/>
       <arg type="s" name="responseJson" direction="out"/>
+    </method>
+    <method name="EvaluateClose">
+      <arg type="s" name="payloadJson" direction="in"/>
+      <arg type="s" name="responseJson" direction="out"/>
+    </method>
+    <method name="ReportCloseResult">
+      <arg type="s" name="payloadJson" direction="in"/>
+      <arg type="s" name="ack" direction="out"/>
     </method>
   </interface>
 </node>
@@ -1324,6 +1552,14 @@ namespace sunbeam::window_placement {
       int active_script_id = -1;
       std::string active_script_path;
       std::uint64_t scan_counter = 0;
+
+      std::condition_variable close_cv;
+      std::string active_close_scan_id;
+      launch_spec_t active_close_spec;
+      bool has_active_close_spec = false;
+      bool close_reported = false;
+      int close_window_count = 0;
+      std::vector<int> close_matched_pids;
     };
 
     runtime_state_t &rt() {
@@ -1444,6 +1680,82 @@ namespace sunbeam::window_placement {
       return out.dump();
     }
 
+    std::string handle_evaluate_close(const std::string &payload_json) {
+      auto &st = rt();
+      nlohmann::json out = {{"close", nlohmann::json::array()}};
+
+      const nlohmann::json payload = nlohmann::json::parse(payload_json, nullptr, false);
+      if (payload.is_discarded() || !payload.is_object()) {
+        return out.dump();
+      }
+      const std::string scan_id = payload.contains("scanId") && payload["scanId"].is_string()
+        ? payload["scanId"].get<std::string>()
+        : "";
+
+      launch_spec_t spec_copy;
+      {
+        std::lock_guard lg {st.mutex};
+        if (!st.has_active_close_spec || scan_id != st.active_close_scan_id) {
+          return out.dump();
+        }
+        spec_copy = st.active_close_spec;
+      }
+
+      if (!payload.contains("windows") || !payload["windows"].is_array()) {
+        return out.dump();
+      }
+
+      const proc_snapshot_t procs = capture_proc_snapshot();
+      std::vector<int> matched_pids;
+      for (const auto &wj : payload["windows"]) {
+        const window_info_t win = parse_window_info(wj);
+        if (win.internal_id.empty()) {
+          continue;
+        }
+        const auto m = match_window(spec_copy, win, procs);
+        if (!m.matched) {
+          continue;
+        }
+        BOOST_LOG(info) << "Sunbeam close app: matched window [" << win.caption
+                        << "] class=[" << win.resource_class << "] pid=" << win.pid
+                        << " (" << m.reason << ")";
+        out["close"].push_back(win.internal_id);
+        if (win.pid > 0) {
+          matched_pids.push_back(win.pid);
+        }
+      }
+
+      if (!matched_pids.empty()) {
+        std::lock_guard lg {st.mutex};
+        if (st.has_active_close_spec && scan_id == st.active_close_scan_id) {
+          st.close_matched_pids.insert(st.close_matched_pids.end(), matched_pids.begin(), matched_pids.end());
+        }
+      }
+      return out.dump();
+    }
+
+    std::string handle_report_close(const std::string &payload_json) {
+      auto &st = rt();
+      const nlohmann::json payload = nlohmann::json::parse(payload_json, nullptr, false);
+      if (!payload.is_discarded() && payload.is_object()) {
+        const std::string scan_id = payload.contains("scanId") && payload["scanId"].is_string()
+          ? payload["scanId"].get<std::string>()
+          : "";
+        const int closed = payload.contains("closedCount") && payload["closedCount"].is_number_integer()
+          ? payload["closedCount"].get<int>()
+          : 0;
+        {
+          std::lock_guard lg {st.mutex};
+          if (scan_id == st.active_close_scan_id) {
+            st.close_window_count = closed;
+            st.close_reported = true;
+          }
+        }
+        st.close_cv.notify_all();
+      }
+      return "ok";
+    }
+
     void on_dbus_method_call(
       GDBusConnection * /*conn*/,
       const gchar * /*sender*/,
@@ -1465,6 +1777,10 @@ namespace sunbeam::window_placement {
         reply = handle_report_existing(payload_str);
       } else if (std::string_view(method_name) == "EvaluateWindow") {
         reply = handle_evaluate_window(payload_str);
+      } else if (std::string_view(method_name) == "EvaluateClose") {
+        reply = handle_evaluate_close(payload_str);
+      } else if (std::string_view(method_name) == "ReportCloseResult") {
+        reply = handle_report_close(payload_str);
       } else {
         g_dbus_method_invocation_return_error(invocation, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_METHOD, "Unknown method");
         return;
@@ -1572,7 +1888,7 @@ namespace sunbeam::window_placement {
       return st.dbus_conn;
     }
 
-    void kwin_unload_script(GDBusConnection *conn) {
+    void kwin_unload_script(GDBusConnection *conn, const char *plugin_name = KWIN_PLUGIN_NAME) {
       if (!conn) {
         return;
       }
@@ -1583,7 +1899,7 @@ namespace sunbeam::window_placement {
         "/Scripting",
         "org.kde.kwin.Scripting",
         "unloadScript",
-        g_variant_new("(s)", KWIN_PLUGIN_NAME),
+        g_variant_new("(s)", plugin_name),
         G_VARIANT_TYPE("(b)"),
         G_DBUS_CALL_FLAGS_NONE,
         500,
@@ -1625,7 +1941,7 @@ namespace sunbeam::window_placement {
       }
     }
 
-    int kwin_load_script(GDBusConnection *conn, const std::string &script_path) {
+    int kwin_load_script(GDBusConnection *conn, const std::string &script_path, const char *plugin_name = KWIN_PLUGIN_NAME) {
       if (!conn) {
         return -1;
       }
@@ -1636,7 +1952,7 @@ namespace sunbeam::window_placement {
         "/Scripting",
         "org.kde.kwin.Scripting",
         "loadScript",
-        g_variant_new("(ss)", script_path.c_str(), KWIN_PLUGIN_NAME),
+        g_variant_new("(ss)", script_path.c_str(), plugin_name),
         G_VARIANT_TYPE("(i)"),
         G_DBUS_CALL_FLAGS_NONE,
         1000,
@@ -1686,10 +2002,10 @@ namespace sunbeam::window_placement {
       return true;
     }
 
-    std::string write_temp_script(const std::string &content) {
+    std::string write_temp_script(const std::string &content, const char *prefix = "sunbeam-window-placement-") {
       const char *runtime_dir = std::getenv("XDG_RUNTIME_DIR");
       const fs::path dir = (runtime_dir && runtime_dir[0] != '\0') ? fs::path(runtime_dir) : fs::temp_directory_path();
-      const fs::path path = dir / ("sunbeam-window-placement-" + std::to_string(getpid()) + ".js");
+      const fs::path path = dir / (std::string(prefix) + std::to_string(getpid()) + ".js");
       const int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
       if (fd < 0) {
         return {};
@@ -1859,6 +2175,138 @@ namespace sunbeam::window_placement {
     }
   }
 
+  close_app_result_t close_app(const proc::ctx_t &app) {
+    close_app_result_t result;
+    if (is_desktop_app(app)) {
+      return result;
+    }
+    if (const char *disabled = std::getenv("SUNBEAM_DISABLE_WINDOW_PLACEMENT"); disabled && std::string_view(disabled) == "1") {
+      return result;
+    }
+
+    auto &st = rt();
+    launch_spec_t spec;
+    {
+      std::lock_guard lg {st.mutex};
+      if (st.has_active_spec) {
+        spec = st.active_spec;
+      } else {
+        spec = build_launch_spec(app, "");
+      }
+    }
+
+    // Unload placement script first so it doesn't fight window closing.
+    stop();
+
+    if (spec.kind == app_kind_t::desktop) {
+      return result;
+    }
+
+    std::vector<int> matched_pids;
+    std::string bus_name;
+    if (ensure_dbus_started(bus_name)) {
+      std::string scan_id;
+      {
+        std::lock_guard lg {st.mutex};
+        ++st.scan_counter;
+        scan_id = "close-" + std::to_string(st.scan_counter);
+        st.active_close_scan_id = scan_id;
+        st.active_close_spec = spec;
+        st.has_active_close_spec = true;
+        st.close_reported = false;
+        st.close_window_count = 0;
+        st.close_matched_pids.clear();
+      }
+
+      close_kwin_script_params_t params;
+      params.dbus_service = bus_name;
+      params.dbus_path = DBUS_PATH;
+      params.dbus_interface = DBUS_INTERFACE;
+      params.scan_id = scan_id;
+
+      const std::string script_path = write_temp_script(generate_close_kwin_script(params), "sunbeam-window-close-");
+      GDBusConnection *conn = get_dbus_conn();
+      int script_id = -1;
+      if (!script_path.empty() && conn) {
+        kwin_unload_script(conn, KWIN_CLOSE_PLUGIN_NAME);
+        script_id = kwin_load_script(conn, script_path, KWIN_CLOSE_PLUGIN_NAME);
+        if (script_id >= 0 && kwin_run_script(conn, script_id)) {
+          std::unique_lock lk {st.mutex};
+          st.close_cv.wait_for(lk, 1000ms, [&]() {
+            return st.close_reported || st.active_close_scan_id != scan_id;
+          });
+          if (st.close_reported && st.active_close_scan_id == scan_id) {
+            result.windows_closed = st.close_window_count;
+            matched_pids = st.close_matched_pids;
+          }
+        }
+      }
+
+      {
+        std::lock_guard lg {st.mutex};
+        if (st.active_close_scan_id == scan_id) {
+          st.has_active_close_spec = false;
+          st.active_close_scan_id.clear();
+          st.active_close_spec = {};
+          st.close_reported = false;
+          st.close_window_count = 0;
+          st.close_matched_pids.clear();
+        }
+      }
+      if (conn) {
+        if (script_id >= 0) {
+          kwin_stop_script(conn, script_id);
+        }
+        kwin_unload_script(conn, KWIN_CLOSE_PLUGIN_NAME);
+      }
+      if (!script_path.empty()) {
+        std::error_code ec;
+        fs::remove(script_path, ec);
+      }
+    }
+
+    if (spec.kind != app_kind_t::steam_big_picture) {
+      const int self_pid = static_cast<int>(getpid());
+      const std::vector<int> target_pids = collect_close_target_pids(spec, matched_pids, capture_proc_snapshot(), self_pid);
+      auto any_alive = [](const std::vector<int> &pids) {
+        for (int pid : pids) {
+          if (pid > 1 && kill(pid, 0) == 0) {
+            return true;
+          }
+        }
+        return false;
+      };
+
+      if (result.windows_closed > 0 && !target_pids.empty()) {
+        const auto deadline = std::chrono::steady_clock::now() + 2000ms;
+        while (std::chrono::steady_clock::now() < deadline && any_alive(target_pids)) {
+          std::this_thread::sleep_for(100ms);
+        }
+      }
+
+      const std::vector<int> remaining = collect_close_target_pids(spec, matched_pids, capture_proc_snapshot(), self_pid);
+      std::vector<int> signaled;
+      for (int pid : remaining) {
+        if (pid > 1 && kill(pid, SIGTERM) == 0) {
+          ++result.pids_signaled;
+          signaled.push_back(pid);
+          BOOST_LOG(info) << "Sunbeam close app: sent SIGTERM to pid=" << pid;
+        }
+      }
+
+      if (!signaled.empty()) {
+        const auto deadline = std::chrono::steady_clock::now() + 1000ms;
+        while (std::chrono::steady_clock::now() < deadline && any_alive(signaled)) {
+          std::this_thread::sleep_for(100ms);
+        }
+      }
+    }
+
+    BOOST_LOG(info) << "Sunbeam close app: [" << app.name << "] windows_closed=" << result.windows_closed
+                    << " pids_signaled=" << result.pids_signaled;
+    return result;
+  }
+
   void shutdown() {
     stop();
     auto &st = rt();
@@ -1927,6 +2375,10 @@ namespace sunbeam::window_placement {
   }
 
   void stop() {
+  }
+
+  close_app_result_t close_app(const proc::ctx_t & /*app*/) {
+    return {};
   }
 
   void shutdown() {

@@ -388,19 +388,37 @@ namespace proc {
     return 0;
   }
 
-  void proc_t::terminate() {
+  void proc_t::terminate(terminate_mode_t mode) {
+    if (mode == terminate_mode_t::close_app && !sunbeam::window_placement::is_desktop_app(_app)) {
+      sunbeam::window_placement::close_app(_app);
+    }
     sunbeam::window_placement::stop();
     input::terminate_gamepads();
     std::error_code ec;
     placebo = false;
-    terminate_process_group(_process, _process_group, _app.exit_timeout);
+    if (mode == terminate_mode_t::keep_app) {
+      if (_process_group.valid()) {
+        _process_group.detach();
+      }
+      if (_process.valid()) {
+        _process.detach();
+      }
+    } else {
+      terminate_process_group(_process, _process_group, _app.exit_timeout);
+    }
     _process = boost::process::v1::child();
     _process_group = boost::process::v1::group();
 
     for (; _app_prep_it != _app_prep_begin; --_app_prep_it) {
       auto &cmd = *(_app_prep_it - 1);
+      const std::size_t prep_idx = static_cast<std::size_t>((_app_prep_it - 1) - _app_prep_begin);
 
       if (cmd.undo_cmd.empty()) {
+        continue;
+      }
+
+      if (mode == terminate_mode_t::keep_app && prep_idx >= _app.global_prep_count && cmd.do_cmd.empty()) {
+        BOOST_LOG(info) << "Skipping app undo-only cmd (keeping app open): ["sv << cmd.undo_cmd << ']';
         continue;
       }
 
@@ -799,6 +817,7 @@ namespace proc {
             );
           }
         }
+        const std::size_t global_prep_count = prep_cmds.size();
 
         if (prep_nodes_opt) {
           auto &prep_nodes = *prep_nodes_opt;
@@ -867,6 +886,7 @@ namespace proc {
         ctx.name = std::move(name);
         ctx.prep_cmds = std::move(prep_cmds);
         ctx.detached = std::move(detached);
+        ctx.global_prep_count = global_prep_count;
 
         apps.emplace_back(std::move(ctx));
       }

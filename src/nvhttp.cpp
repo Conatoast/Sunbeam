@@ -1612,8 +1612,19 @@ namespace nvhttp {
 
     rtsp_stream::terminate_sessions();
 
+    auto args = request->parse_query_string();
+    auto term_mode = proc::terminate_mode_t::default_mode;
+    if (auto close_it = args.find("close_app"s); close_it != std::end(args)) {
+      const std::string_view val = close_it->second;
+      if (val == "1"sv || val == "true"sv) {
+        term_mode = proc::terminate_mode_t::close_app;
+      } else if (val == "0"sv || val == "false"sv) {
+        term_mode = proc::terminate_mode_t::keep_app;
+      }
+    }
+
     if (proc::proc.running() > 0) {
-      proc::proc.terminate();
+      proc::proc.terminate(term_mode);
     }
 
     // The config needs to be reverted regardless of whether "proc::proc.terminate()" was called or not.

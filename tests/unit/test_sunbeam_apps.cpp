@@ -83,6 +83,7 @@ TEST(SunbeamAppsTests, ListNormalizesLegacyTypesAndAddsIndexes) {
   EXPECT_TRUE(json.at("sunbeam").get<bool>());
   EXPECT_TRUE(json.at("canDiscover").get<bool>());
   EXPECT_TRUE(json.at("canWrite").get<bool>());
+  EXPECT_TRUE(json.at("canCloseAppOnQuit").get<bool>());
   ASSERT_EQ(json.at("apps").size(), 1u);
 
   const auto &app = json.at("apps")[0];

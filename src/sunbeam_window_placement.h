@@ -96,6 +96,18 @@ namespace sunbeam::window_placement {
     bool watch_existing_transitions = false;
   };
 
+  struct close_kwin_script_params_t {
+    std::string dbus_service;
+    std::string dbus_path;
+    std::string dbus_interface;
+    std::string scan_id;
+  };
+
+  struct close_app_result_t {
+    int windows_closed = 0;
+    int pids_signaled = 0;
+  };
+
   /**
    * @brief Return true for Desktop-only entries (no cmd and no detached commands).
    */
@@ -123,6 +135,26 @@ namespace sunbeam::window_placement {
    * @brief Generate the KWin 6.8 JS script that scans existing windows and routes newly spawned ones.
    */
   std::string generate_kwin_script(const kwin_script_params_t &params);
+
+  /**
+   * @brief Generate a one-shot KWin JS script that asks the host which windows to close and calls closeWindow().
+   */
+  std::string generate_close_kwin_script(const close_kwin_script_params_t &params);
+
+  /**
+   * @brief Collect non-protected PIDs to SIGTERM when closing an app after window close requests.
+   */
+  std::vector<int> collect_close_target_pids(
+    const launch_spec_t &spec,
+    const std::vector<int> &matched_window_pids,
+    const proc_snapshot_t &procs,
+    int self_pid = 0
+  );
+
+  /**
+   * @brief Close matching windows and remaining processes for a non-Desktop app without killing Steam or system services.
+   */
+  close_app_result_t close_app(const proc::ctx_t &app);
 
   /**
    * @brief Load the KWin placement script for app, route any already-running windows to target_output,

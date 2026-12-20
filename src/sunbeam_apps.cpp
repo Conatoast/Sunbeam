@@ -902,6 +902,7 @@ namespace sunbeam::apps {
       {"schemaVersion", 1},
       {"canDiscover", true},
       {"canWrite", true},
+      {"canCloseAppOnQuit", true},
       {"runningAppId", is_live ? proc::proc.running() : 0},
       {"apps", std::move(out_apps)},
     };

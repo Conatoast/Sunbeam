@@ -40,6 +40,12 @@ namespace proc {
    */
   using cmd_t = config::prep_cmd_t;
 
+  enum class terminate_mode_t {
+    default_mode,
+    keep_app,
+    close_app,
+  };
+
   /**
    * pre_cmds -- guaranteed to be executed unless any of the commands fail.
    * detached -- commands detached from Sunshine
@@ -79,6 +85,7 @@ namespace proc {
     bool auto_detach;  ///< Whether the process should detach automatically.
     bool wait_all;  ///< Whether Sunshine waits for all child processes.
     std::chrono::seconds exit_timeout;  ///< Exit timeout.
+    std::size_t global_prep_count = 0;  ///< Number of leading prep_cmds sourced from global_prep_cmd.
   };
 
   /**
@@ -146,8 +153,10 @@ namespace proc {
     std::string get_last_run_app_name();
     /**
      * @brief Terminate the launched application process.
+     *
+     * @param mode Controls whether non-Desktop apps are closed, kept open, or handled with default behavior.
      */
-    void terminate();
+    void terminate(terminate_mode_t mode = terminate_mode_t::default_mode);
 
     /**
      * @brief Update the cached app list and environment without disturbing running process state.
