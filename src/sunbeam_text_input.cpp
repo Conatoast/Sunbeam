@@ -1012,6 +1012,15 @@ namespace sunbeam::text_input {
         return;
       }
 
+      // atspi_init() attaches the bus to g_main_context_default() (Qt's main thread).
+      // Call it before atspi_set_main_context(ctx) so libatspi migrates all bus sources
+      // and deferred-message handling onto this listener thread before registering events.
+      int init_rc = atspi_init();
+      if ((init_rc != 0 && init_rc != 1) || !atspi_is_initialized() || !atspi_get_a11y_bus()) {
+        BOOST_LOG(info) << "Sunbeam AT-SPI2 unavailable (init code " << init_rc << "); falling back to KWin D-Bus";
+        return;
+      }
+
       GMainContext *ctx = g_main_context_new();
       GMainLoop *loop = g_main_loop_new(ctx, FALSE);
       g_main_context_push_thread_default(ctx);
@@ -1027,20 +1036,6 @@ namespace sunbeam::text_input {
         }
         st.atspi_ctx = ctx;
         st.atspi_loop = loop;
-      }
-
-      int init_rc = atspi_init();
-      if (!atspi_is_initialized() && init_rc != 0) {
-        BOOST_LOG(info) << "Sunbeam AT-SPI2 unavailable (init code " << init_rc << "); falling back to KWin D-Bus";
-        {
-          std::lock_guard lg {st.loop_mutex};
-          st.atspi_loop = nullptr;
-          st.atspi_ctx = nullptr;
-        }
-        g_main_context_pop_thread_default(ctx);
-        g_main_loop_unref(loop);
-        g_main_context_unref(ctx);
-        return;
       }
 
       AtspiEventListener *listener = atspi_event_listener_new(on_atspi_event, &st, nullptr);
