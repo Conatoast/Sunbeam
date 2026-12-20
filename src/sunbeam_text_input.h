@@ -54,6 +54,7 @@ namespace sunbeam::text_input {
     bool atspi_document_editor = false;
     bool atspi_focus_hop = false;
     bool atspi_woke_sleeping_pid = false;
+    bool atspi_pid_no_editable_focus = false;
     bool atspi_has_y = false;
     int atspi_y = 0;
     int atspi_pid = 0;

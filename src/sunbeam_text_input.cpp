@@ -19,6 +19,7 @@
 #include <string_view>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 
 // local includes
 #include "logging.h"
@@ -48,7 +49,7 @@ namespace sunbeam::text_input {
     constexpr auto DEFAULT_DEBOUNCE = 80ms;
 #ifdef __linux__
     constexpr auto ATSPI_FRESH_WINDOW = 300ms;
-    constexpr auto ATSPI_WAKE_COOLDOWN = 2000ms;
+    constexpr auto ATSPI_WAKE_COOLDOWN = 5000ms;
     constexpr auto ATSPI_WAKE_WAIT = 60ms;
     constexpr std::size_t ATSPI_PID_CACHE_LIMIT = 64;
 #endif
@@ -314,7 +315,7 @@ namespace sunbeam::text_input {
       }
     }
 
-    bool wake_atspi_frame_if_needed(AtspiAccessible *frame) {
+    bool is_atspi_frame_sleeping(AtspiAccessible *frame) {
       if (!frame) {
         return false;
       }
@@ -357,10 +358,15 @@ namespace sunbeam::text_input {
         }
       }
 
-      if (!needs_wake) {
+      return needs_wake;
+    }
+
+    bool wake_atspi_frame_if_needed(AtspiAccessible *frame) {
+      if (!is_atspi_frame_sleeping(frame)) {
         return false;
       }
 
+      GError *err = nullptr;
       if (GHashTable *attrs = atspi_accessible_get_attributes(frame, &err)) {
         g_hash_table_unref(attrs);
       }
@@ -421,183 +427,6 @@ namespace sunbeam::text_input {
       if (woken > 0) {
         BOOST_LOG(info) << "Sunbeam woke " << woken << " sleeping AT-SPI2 window tree(s)";
       }
-    }
-
-    struct wake_pid_result_t {
-      bool found_app = false;
-      bool woke_any = false;
-    };
-
-    wake_pid_result_t wake_atspi_frames_for_pid(int target_pid) {
-      wake_pid_result_t res;
-      if (target_pid <= 0) {
-        return res;
-      }
-      AtspiAccessible *desktop = atspi_get_desktop(0);
-      if (!desktop) {
-        return res;
-      }
-      GError *err = nullptr;
-      const gint app_count = std::min<gint>(256, atspi_accessible_get_child_count(desktop, &err));
-      if (err) {
-        g_error_free(err);
-        err = nullptr;
-        g_object_unref(desktop);
-        return res;
-      }
-
-      int woken = 0;
-      for (gint i = 0; i < app_count; ++i) {
-        AtspiAccessible *app = atspi_accessible_get_child_at_index(desktop, i, &err);
-        if (err) {
-          g_error_free(err);
-          err = nullptr;
-        }
-        if (!app) {
-          continue;
-        }
-        guint raw_app_pid = atspi_accessible_get_process_id(app, &err);
-        if (err) {
-          g_error_free(err);
-          err = nullptr;
-          raw_app_pid = 0;
-        }
-        const int app_pid = static_cast<int>(raw_app_pid);
-        if (app_pid == target_pid || app_pid <= 0) {
-          const gint win_count = std::min<gint>(16, atspi_accessible_get_child_count(app, &err));
-          if (err) {
-            g_error_free(err);
-            err = nullptr;
-          } else {
-            if (app_pid == target_pid) {
-              res.found_app = true;
-            }
-            for (gint j = 0; j < win_count; ++j) {
-              AtspiAccessible *win = atspi_accessible_get_child_at_index(app, j, &err);
-              if (err) {
-                g_error_free(err);
-                err = nullptr;
-              }
-              if (!win) {
-                continue;
-              }
-              bool win_matches = (app_pid == target_pid);
-              if (!win_matches) {
-                guint raw_win_pid = atspi_accessible_get_process_id(win, &err);
-                if (err) {
-                  g_error_free(err);
-                  err = nullptr;
-                  raw_win_pid = 0;
-                }
-                win_matches = (static_cast<int>(raw_win_pid) == target_pid);
-              }
-              if (win_matches) {
-                res.found_app = true;
-                if (wake_atspi_frame_if_needed(win)) {
-                  ++woken;
-                }
-              }
-              g_object_unref(win);
-            }
-            if (app_pid == target_pid && win_count == 0) {
-              if (GHashTable *attrs = atspi_accessible_get_attributes(app, &err)) {
-                g_hash_table_unref(attrs);
-              }
-              if (err) {
-                g_error_free(err);
-                err = nullptr;
-              }
-              ++woken;
-            }
-          }
-        }
-        g_object_unref(app);
-      }
-      g_object_unref(desktop);
-
-      if (woken > 0) {
-        BOOST_LOG(info) << "Sunbeam lazily woke " << woken << " sleeping AT-SPI2 window tree(s) for pid " << target_pid;
-      }
-      res.woke_any = (woken > 0);
-      return res;
-    }
-
-    wake_pid_result_t request_wake_atspi_pid(worker_state_t &st, int target_pid) {
-      if (target_pid <= 0) {
-        return {};
-      }
-      const auto now = std::chrono::steady_clock::now();
-      {
-        std::lock_guard lg {st.mutex};
-        if (auto it = st.atspi_wake_attempted_at.find(target_pid); it != st.atspi_wake_attempted_at.end()) {
-          if (now - it->second < ATSPI_WAKE_COOLDOWN) {
-            return {};
-          }
-        }
-        st.atspi_wake_attempted_at[target_pid] = now;
-        while (st.atspi_wake_attempted_at.size() > ATSPI_PID_CACHE_LIMIT) {
-          auto oldest = st.atspi_wake_attempted_at.begin();
-          for (auto it = st.atspi_wake_attempted_at.begin(); it != st.atspi_wake_attempted_at.end(); ++it) {
-            if (it->second < oldest->second) {
-              oldest = it;
-            }
-          }
-          st.atspi_wake_attempted_at.erase(oldest);
-        }
-      }
-
-      struct wake_request_t {
-        int target_pid = 0;
-        std::mutex mtx;
-        std::condition_variable cv;
-        bool done = false;
-        wake_pid_result_t result {};
-      };
-
-      auto req = std::make_shared<wake_request_t>();
-      req->target_pid = target_pid;
-
-      {
-        std::lock_guard lg {st.loop_mutex};
-        if (!st.atspi_ctx || !st.atspi_loop || st.atspi_stop_requested) {
-          return {};
-        }
-        g_main_context_invoke_full(
-          st.atspi_ctx,
-          G_PRIORITY_HIGH,
-          [](gpointer data) -> gboolean {
-            auto &r = **static_cast<std::shared_ptr<wake_request_t> *>(data);
-            const wake_pid_result_t wake_res = wake_atspi_frames_for_pid(r.target_pid);
-            {
-              std::lock_guard rl {r.mtx};
-              r.result = wake_res;
-              r.done = true;
-            }
-            r.cv.notify_all();
-            return G_SOURCE_REMOVE;
-          },
-          new std::shared_ptr<wake_request_t>(req),
-          [](gpointer data) {
-            auto *ptr = static_cast<std::shared_ptr<wake_request_t> *>(data);
-            if (ptr && *ptr) {
-              {
-                std::lock_guard rl {(*ptr)->mtx};
-                (*ptr)->done = true;
-              }
-              (*ptr)->cv.notify_all();
-            }
-            delete ptr;
-          }
-        );
-      }
-
-      std::unique_lock ul {req->mtx};
-      if (!req->cv.wait_for(ul, 100ms, [&req] {
-            return req->done;
-          })) {
-        return {};
-      }
-      return req->result;
     }
 
     atspi_info_t inspect_atspi_accessible(
@@ -748,6 +577,289 @@ namespace sunbeam::text_input {
         display_height
       );
       return info;
+    }
+
+    struct pid_atspi_query_result_t {
+      bool found_app = false;
+      bool woke_any = false;
+      bool has_awake_collection = false;
+      bool found_focused_editable = false;
+      bool found_focused_non_editable = false;
+      atspi_info_t editable_info {};
+    };
+
+    pid_atspi_query_result_t query_atspi_frames_for_pid(
+      int target_pid,
+      bool allow_wake,
+      int display_width,
+      int display_height,
+      double display_scale
+    ) {
+      pid_atspi_query_result_t res;
+      if (target_pid <= 0) {
+        return res;
+      }
+      AtspiAccessible *desktop = atspi_get_desktop(0);
+      if (!desktop) {
+        return res;
+      }
+
+      GError *err = nullptr;
+      const gint app_count = std::min<gint>(256, atspi_accessible_get_child_count(desktop, &err));
+      if (err) {
+        g_error_free(err);
+        err = nullptr;
+        g_object_unref(desktop);
+        return res;
+      }
+
+      AtspiStateSet *focused_states = atspi_state_set_new(nullptr);
+      atspi_state_set_add(focused_states, ATSPI_STATE_FOCUSED);
+      AtspiMatchRule *focused_rule = atspi_match_rule_new(
+        focused_states,
+        ATSPI_Collection_MATCH_ALL,
+        nullptr,
+        ATSPI_Collection_MATCH_ALL,
+        nullptr,
+        ATSPI_Collection_MATCH_ALL,
+        nullptr,
+        ATSPI_Collection_MATCH_ALL,
+        FALSE
+      );
+      g_object_unref(focused_states);
+
+      bool best_editable_on_screen = false;
+      std::vector<AtspiAccessible *> sleeping_targets;
+
+      for (gint i = 0; i < app_count; ++i) {
+        AtspiAccessible *app = atspi_accessible_get_child_at_index(desktop, i, &err);
+        if (err) {
+          g_error_free(err);
+          err = nullptr;
+        }
+        if (!app) {
+          continue;
+        }
+        guint raw_app_pid = atspi_accessible_get_process_id(app, &err);
+        if (err) {
+          g_error_free(err);
+          err = nullptr;
+          raw_app_pid = 0;
+        }
+        const int app_pid = static_cast<int>(raw_app_pid);
+        if (app_pid == target_pid || app_pid <= 0) {
+          const gint win_count = std::min<gint>(16, atspi_accessible_get_child_count(app, &err));
+          if (err) {
+            g_error_free(err);
+            err = nullptr;
+          } else {
+            if (app_pid == target_pid) {
+              res.found_app = true;
+            }
+            for (gint j = 0; j < win_count; ++j) {
+              AtspiAccessible *win = atspi_accessible_get_child_at_index(app, j, &err);
+              if (err) {
+                g_error_free(err);
+                err = nullptr;
+              }
+              if (!win) {
+                continue;
+              }
+              bool win_matches = (app_pid == target_pid);
+              if (!win_matches) {
+                guint raw_win_pid = atspi_accessible_get_process_id(win, &err);
+                if (err) {
+                  g_error_free(err);
+                  err = nullptr;
+                  raw_win_pid = 0;
+                }
+                win_matches = (static_cast<int>(raw_win_pid) == target_pid);
+              }
+              if (win_matches) {
+                res.found_app = true;
+                if (!is_atspi_frame_sleeping(win)) {
+                  if (AtspiCollection *col = atspi_accessible_get_collection_iface(win)) {
+                    res.has_awake_collection = true;
+                    GArray *matches = atspi_collection_get_matches(
+                      col,
+                      focused_rule,
+                      ATSPI_Collection_SORT_ORDER_CANONICAL,
+                      16,
+                      TRUE,
+                      &err
+                    );
+                    if (err) {
+                      g_error_free(err);
+                      err = nullptr;
+                    }
+                    if (matches) {
+                      for (guint k = 0; k < matches->len; ++k) {
+                        AtspiAccessible *match = g_array_index(matches, AtspiAccessible *, k);
+                        if (!match) {
+                          continue;
+                        }
+                        atspi_info_t info = inspect_atspi_accessible(match, -1, display_width, display_height, display_scale);
+                        if (info.editable) {
+                          if (info.pid <= 0) {
+                            info.pid = target_pid;
+                          }
+                          const rect_t &local_check = info.local_elem_rect.valid() ? info.local_elem_rect : info.local_caret_rect;
+                          const bool on_screen =
+                            !local_check.valid() || is_rect_within_frame(local_check, info.frame_rect.width, info.frame_rect.height);
+                          if (!res.found_focused_editable || (on_screen && !best_editable_on_screen)) {
+                            res.editable_info = info;
+                            res.found_focused_editable = true;
+                            best_editable_on_screen = on_screen;
+                          }
+                        } else {
+                          res.found_focused_non_editable = true;
+                        }
+                        g_object_unref(match);
+                      }
+                      g_array_free(matches, TRUE);
+                    }
+                    g_object_unref(col);
+                  }
+                } else if (allow_wake) {
+                  sleeping_targets.push_back(static_cast<AtspiAccessible *>(g_object_ref(win)));
+                }
+              }
+              g_object_unref(win);
+            }
+            if (app_pid == target_pid && win_count == 0 && allow_wake) {
+              sleeping_targets.push_back(static_cast<AtspiAccessible *>(g_object_ref(app)));
+            }
+          }
+        }
+        g_object_unref(app);
+      }
+
+      int woken = 0;
+      if (!res.found_focused_editable && !res.has_awake_collection && allow_wake) {
+        for (AtspiAccessible *target : sleeping_targets) {
+          if (GHashTable *attrs = atspi_accessible_get_attributes(target, &err)) {
+            g_hash_table_unref(attrs);
+          }
+          if (err) {
+            g_error_free(err);
+            err = nullptr;
+          }
+          ++woken;
+        }
+      }
+      for (AtspiAccessible *target : sleeping_targets) {
+        g_object_unref(target);
+      }
+      g_object_unref(focused_rule);
+      g_object_unref(desktop);
+
+      if (woken > 0) {
+        BOOST_LOG(info) << "Sunbeam lazily woke " << woken << " sleeping AT-SPI2 window tree(s) for pid " << target_pid;
+        res.woke_any = true;
+      }
+      return res;
+    }
+
+    pid_atspi_query_result_t request_query_atspi_pid(worker_state_t &st, int target_pid) {
+      if (target_pid <= 0) {
+        return {};
+      }
+      const auto now = std::chrono::steady_clock::now();
+      int display_w = 0;
+      int display_h = 0;
+      double display_scale = 1.0;
+      bool allow_wake = true;
+      {
+        std::lock_guard lg {st.mutex};
+        display_w = st.display_width;
+        display_h = st.display_height;
+        display_scale = st.display_scale;
+        if (auto it = st.atspi_wake_attempted_at.find(target_pid); it != st.atspi_wake_attempted_at.end()) {
+          if (now - it->second < ATSPI_WAKE_COOLDOWN) {
+            allow_wake = false;
+          }
+        }
+      }
+
+      struct query_request_t {
+        int target_pid = 0;
+        bool allow_wake = true;
+        int display_width = 0;
+        int display_height = 0;
+        double display_scale = 1.0;
+        std::mutex mtx;
+        std::condition_variable cv;
+        bool done = false;
+        pid_atspi_query_result_t result {};
+      };
+
+      auto req = std::make_shared<query_request_t>();
+      req->target_pid = target_pid;
+      req->allow_wake = allow_wake;
+      req->display_width = display_w;
+      req->display_height = display_h;
+      req->display_scale = display_scale;
+
+      {
+        std::lock_guard lg {st.loop_mutex};
+        if (!st.atspi_ctx || !st.atspi_loop || st.atspi_stop_requested) {
+          return {};
+        }
+        g_main_context_invoke_full(
+          st.atspi_ctx,
+          G_PRIORITY_HIGH,
+          [](gpointer data) -> gboolean {
+            auto &r = **static_cast<std::shared_ptr<query_request_t> *>(data);
+            const pid_atspi_query_result_t query_res = query_atspi_frames_for_pid(
+              r.target_pid,
+              r.allow_wake,
+              r.display_width,
+              r.display_height,
+              r.display_scale
+            );
+            {
+              std::lock_guard rl {r.mtx};
+              r.result = query_res;
+              r.done = true;
+            }
+            r.cv.notify_all();
+            return G_SOURCE_REMOVE;
+          },
+          new std::shared_ptr<query_request_t>(req),
+          [](gpointer data) {
+            auto *ptr = static_cast<std::shared_ptr<query_request_t> *>(data);
+            if (ptr && *ptr) {
+              {
+                std::lock_guard rl {(*ptr)->mtx};
+                (*ptr)->done = true;
+              }
+              (*ptr)->cv.notify_all();
+            }
+            delete ptr;
+          }
+        );
+      }
+
+      std::unique_lock ul {req->mtx};
+      if (!req->cv.wait_for(ul, 120ms, [&req] {
+            return req->done;
+          })) {
+        return {};
+      }
+      if (req->result.woke_any) {
+        std::lock_guard lg {st.mutex};
+        st.atspi_wake_attempted_at[target_pid] = std::chrono::steady_clock::now();
+        while (st.atspi_wake_attempted_at.size() > ATSPI_PID_CACHE_LIMIT) {
+          auto oldest = st.atspi_wake_attempted_at.begin();
+          for (auto it = st.atspi_wake_attempted_at.begin(); it != st.atspi_wake_attempted_at.end(); ++it) {
+            if (it->second < oldest->second) {
+              oldest = it;
+            }
+          }
+          st.atspi_wake_attempted_at.erase(oldest);
+        }
+      }
+      return req->result;
     }
 
     void on_atspi_event(AtspiEvent *event, void *user_data) {
@@ -1095,6 +1207,7 @@ namespace sunbeam::text_input {
       in.atspi_editable = false;
       in.atspi_document_editor = false;
       in.atspi_focus_hop = false;
+      in.atspi_pid_no_editable_focus = false;
       in.atspi_has_y = false;
       in.atspi_y = 0;
       in.atspi_pid = 0;
@@ -1178,8 +1291,53 @@ namespace sunbeam::text_input {
       if (!has_fresh_for_pointer && in.kwin_text_input && in.has_kwin_pointer && in.kwin_pointer_pid > 0) {
   #ifdef SUNBEAM_HAS_ATSPI
         const auto wake_started_at = std::chrono::steady_clock::now();
-        const wake_pid_result_t wake_res = request_wake_atspi_pid(st, in.kwin_pointer_pid);
-        if (wake_res.woke_any) {
+        const pid_atspi_query_result_t query_res = request_query_atspi_pid(st, in.kwin_pointer_pid);
+        if (query_res.found_focused_editable) {
+          const auto &info = query_res.editable_info;
+          in.atspi_valid = true;
+          in.atspi_fresh = false;
+          in.atspi_editable = true;
+          in.atspi_document_editor = info.document_editor;
+          in.atspi_focus_hop = false;
+          in.atspi_has_y = info.has_y;
+          in.atspi_y = info.y;
+          in.atspi_pid = (info.pid > 0 ? info.pid : in.kwin_pointer_pid);
+          in.elem_rect = info.elem_rect;
+          in.caret_rect = info.caret_rect;
+          in.local_elem_rect = info.local_elem_rect;
+          in.local_caret_rect = info.local_caret_rect;
+          in.coords_screen_space = info.coords_screen_space;
+          in.window_local_y = info.window_local_y;
+
+          const rect_t &local_check = info.local_elem_rect.valid() ? info.local_elem_rect : info.local_caret_rect;
+          const bool local_on_screen =
+            !local_check.valid() || is_rect_within_frame(local_check, info.frame_rect.width, info.frame_rect.height);
+          if (local_on_screen && (info.local_elem_rect.valid() || info.elem_rect.valid() || info.local_caret_rect.valid() || info.caret_rect.valid())) {
+            const auto now = std::chrono::steady_clock::now();
+            std::lock_guard lg {st.mutex};
+            st.atspi_by_pid[in.kwin_pointer_pid] = {
+              info.document_editor,
+              info.has_y,
+              info.y,
+              info.elem_rect,
+              info.caret_rect,
+              info.local_elem_rect,
+              info.local_caret_rect,
+              info.coords_screen_space,
+              info.window_local_y,
+              now,
+            };
+            while (st.atspi_by_pid.size() > ATSPI_PID_CACHE_LIMIT) {
+              auto oldest = st.atspi_by_pid.begin();
+              for (auto it = st.atspi_by_pid.begin(); it != st.atspi_by_pid.end(); ++it) {
+                if (it->second.updated_at < oldest->second.updated_at) {
+                  oldest = it;
+                }
+              }
+              st.atspi_by_pid.erase(oldest);
+            }
+          }
+        } else if (query_res.woke_any) {
           {
             std::unique_lock ul {st.mutex};
             st.atspi_cv.wait_for(ul, ATSPI_WAKE_WAIT, [&st, &in, wake_started_at] {
@@ -1195,9 +1353,16 @@ namespace sunbeam::text_input {
             in.atspi_fresh = false;
             in.atspi_editable = false;
           }
+        } else if (query_res.has_awake_collection) {
+          in.atspi_pid_no_editable_focus = true;
+          in.atspi_valid = false;
+          in.atspi_fresh = false;
+          in.atspi_editable = false;
+          std::lock_guard lg {st.mutex};
+          st.atspi_by_pid.erase(in.kwin_pointer_pid);
         }
   #endif
-        if (!has_fresh_for_pointer && !in.atspi_woke_sleeping_pid) {
+        if (!has_fresh_for_pointer && !in.atspi_woke_sleeping_pid && !in.atspi_pid_no_editable_focus) {
           const bool current_matches = in.atspi_valid && in.atspi_editable && in.atspi_pid == in.kwin_pointer_pid;
           if (!current_matches) {
             std::lock_guard lg {st.mutex};
@@ -1231,6 +1396,7 @@ namespace sunbeam::text_input {
                         << " atspi_pid=" << in.atspi_pid
                         << " focus_hop=" << in.atspi_focus_hop
                         << " woke_pid=" << in.atspi_woke_sleeping_pid
+                        << " no_ed_focus=" << in.atspi_pid_no_editable_focus
                         << " coords_screen=" << in.coords_screen_space
                         << " display_h=" << in.display_height
                         << " kwin_ptr=" << in.has_kwin_pointer
@@ -1255,6 +1421,7 @@ namespace sunbeam::text_input {
                          << " atspi_pid=" << in.atspi_pid
                          << " focus_hop=" << in.atspi_focus_hop
                          << " woke_pid=" << in.atspi_woke_sleeping_pid
+                         << " no_ed_focus=" << in.atspi_pid_no_editable_focus
                          << " coords_screen=" << in.coords_screen_space
                          << " display_h=" << in.display_height
                          << " kwin_ptr=" << in.has_kwin_pointer
@@ -1745,7 +1912,7 @@ namespace sunbeam::text_input {
     const bool have_atspi_meta = (use_fresh_atspi && in.atspi_editable) || cached_matches;
 
     if (!have_atspi_meta) {
-      if (in.atspi_woke_sleeping_pid) {
+      if (in.atspi_woke_sleeping_pid || in.atspi_pid_no_editable_focus) {
         result.indirect_focus = true;
       }
       return result;
@@ -1758,7 +1925,7 @@ namespace sunbeam::text_input {
       if (use_fresh_atspi && in.kwin_pointer_pid > 0 && in.atspi_pid > 0 && in.kwin_pointer_pid != in.atspi_pid) {
         hit_miss = true;
       } else if (is_normal_sized_rect(in.local_elem_rect)) {
-        hit_miss = !is_point_near_rect(in.kwin_pointer_x, in.kwin_pointer_y, in.local_elem_rect, 4);
+        hit_miss = !is_point_near_rect(in.kwin_pointer_x, in.kwin_pointer_y, in.local_elem_rect, 2);
       } else if (in.local_elem_rect.valid() || in.local_caret_rect.valid()) {
         const bool near_elem = in.local_elem_rect.valid() &&
                                is_point_near_rect(in.kwin_pointer_x, in.kwin_pointer_y, in.local_elem_rect, 32);

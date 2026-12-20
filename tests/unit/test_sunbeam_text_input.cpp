@@ -587,3 +587,91 @@ TEST(SunbeamTextInputTests, RejectsOffscreenWindowLocalRectsForPidCache) {
   // Invalid rect is rejected
   EXPECT_FALSE(sunbeam::text_input::is_rect_within_frame({}, 1208, 1407));
 }
+
+TEST(SunbeamTextInputTests, RejectsNoEditableFocusAndTightensAntigravityComposerPad) {
+  // 1. Awake AT-SPI2 tree confirmed no focused editable node while KWin still reports text input active
+  {
+    sunbeam::text_input::linux_probe_input_t in;
+    in.kwin_text_input = true;
+    in.atspi_valid = false;
+    in.atspi_pid_no_editable_focus = true;
+
+    const auto res = sunbeam::text_input::evaluate_linux_probe(in);
+    EXPECT_TRUE(res.active);
+    EXPECT_TRUE(res.indirect_focus);
+  }
+
+  // 2. Tightened pad=2 rejects upper-edge Send button click 3px below composer while allowing border and center clicks
+  {
+    sunbeam::text_input::linux_probe_input_t in;
+    in.atspi_valid = true;
+    in.atspi_fresh = false;
+    in.atspi_editable = true;
+    in.atspi_pid = 1519208;
+    in.local_elem_rect = {278, 1306, 601, 41};  // bottom = 1347
+    in.kwin_text_input = true;
+    in.has_kwin_pointer = true;
+    in.kwin_pointer_pid = 1519208;
+
+    // Upper edge of Send/toolbar row at y=1350 (3px below composer bottom 1347)
+    in.kwin_pointer_x = 863;
+    in.kwin_pointer_y = 1350;
+    auto res = sunbeam::text_input::evaluate_linux_probe(in);
+    EXPECT_TRUE(res.active);
+    EXPECT_TRUE(res.indirect_focus);
+
+    // Border click at y=1348 (within 2px pad)
+    in.kwin_pointer_x = 500;
+    in.kwin_pointer_y = 1348;
+    res = sunbeam::text_input::evaluate_linux_probe(in);
+    EXPECT_TRUE(res.active);
+    EXPECT_FALSE(res.indirect_focus);
+
+    // Center click inside composer
+    in.kwin_pointer_x = 500;
+    in.kwin_pointer_y = 1326;
+    res = sunbeam::text_input::evaluate_linux_probe(in);
+    EXPECT_TRUE(res.active);
+    EXPECT_FALSE(res.indirect_focus);
+  }
+
+  // 3. Live-queried Antigravity Message input rejects session-window and Send clicks, accepts direct composer click
+  {
+    sunbeam::text_input::linux_probe_input_t in;
+    in.atspi_valid = true;
+    in.atspi_fresh = false;
+    in.atspi_editable = true;
+    in.atspi_pid = 1519208;
+    in.atspi_has_y = true;
+    in.atspi_y = 1326;
+    in.local_elem_rect = {278, 1306, 601, 41};
+    in.window_local_y = true;
+    in.kwin_text_input = true;
+    in.has_kwin_pointer = true;
+    in.kwin_pointer_pid = 1519208;
+    in.display_height = 1451;
+
+    // Session window click
+    in.kwin_pointer_x = 500;
+    in.kwin_pointer_y = 600;
+    auto res = sunbeam::text_input::evaluate_linux_probe(in);
+    EXPECT_TRUE(res.active);
+    EXPECT_TRUE(res.indirect_focus);
+
+    // Send button click
+    in.kwin_pointer_x = 863;
+    in.kwin_pointer_y = 1362;
+    res = sunbeam::text_input::evaluate_linux_probe(in);
+    EXPECT_TRUE(res.active);
+    EXPECT_TRUE(res.indirect_focus);
+
+    // Direct composer click
+    in.kwin_pointer_x = 500;
+    in.kwin_pointer_y = 1326;
+    res = sunbeam::text_input::evaluate_linux_probe(in);
+    EXPECT_TRUE(res.active);
+    EXPECT_FALSE(res.indirect_focus);
+    EXPECT_TRUE(res.has_caret_y);
+    EXPECT_EQ(res.caret_y, 1326);
+  }
+}
