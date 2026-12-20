@@ -72,6 +72,20 @@ if command -v systemctl >/dev/null 2>&1; then
     systemctl --user daemon-reload >/dev/null 2>&1 || true
 fi
 
+# Ensure KWin Wayland permission file grants screencast and fake_input.
+kwin_desktop="${XDG_DATA_HOME:-$HOME/.local/share}/applications/dev.lizardbyte.app.Sunshine.kwin.desktop"
+mkdir -p "$(dirname "$kwin_desktop")"
+cat > "$kwin_desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Sunbeam KWin Screencast Permission
+Comment=Allows Sunbeam to capture displays, create KDE virtual outputs, and warp cursor for Dual Cursor Memory
+Exec=$TARGET
+NoDisplay=true
+X-KDE-Wayland-Interfaces=zkde_screencast_unstable_v1,org_kde_kwin_fake_input
+EOF
+echo "Wrote KWin permission desktop file: $kwin_desktop"
+
 # Configure capture = kwin on KDE Wayland when capture is not already set.
 conf_dir="${XDG_CONFIG_HOME:-$HOME/.config}/sunshine"
 conf_file="$conf_dir/sunshine.conf"

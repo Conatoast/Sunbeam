@@ -86,6 +86,7 @@ namespace proc {
     bool wait_all;  ///< Whether Sunshine waits for all child processes.
     std::chrono::seconds exit_timeout;  ///< Exit timeout.
     std::size_t global_prep_count = 0;  ///< Number of leading prep_cmds sourced from global_prep_cmd.
+    bool sunbeam_isolated = false;  ///< Sunbeam: launch inside isolated headless KWin session.
   };
 
   /**
@@ -123,6 +124,16 @@ namespace proc {
      * @return `_app_id` if a process is running, otherwise returns `0`
      */
     int running();
+
+    /**
+     * @brief Sunbeam: return true if the configured app with @p app_id uses an isolated session.
+     */
+    bool is_isolated_app(int app_id) const;
+
+    /**
+     * @brief Sunbeam: return true if the currently running app uses an isolated session.
+     */
+    bool is_running_isolated() const;
 
     ~proc_t();
 

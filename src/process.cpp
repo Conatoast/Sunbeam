@@ -33,6 +33,7 @@
 #include "logging.h"
 #include "platform/common.h"
 #include "process.h"
+#include "sunbeam_isolated_session.h"
 #include "sunbeam_virtual_display.h"
 #include "sunbeam_window_placement.h"
 #include "system_tray.h"
@@ -287,8 +288,12 @@ namespace proc {
         continue;
       }
 
-      if (sunbeam::virtual_display::is_supported() && sunbeam::virtual_display::is_legacy_stream_screen_cmd(cmd.do_cmd)) {
+      if (!_app.sunbeam_isolated && sunbeam::virtual_display::is_supported() && sunbeam::virtual_display::is_legacy_stream_screen_cmd(cmd.do_cmd)) {
         BOOST_LOG(info) << "Skipping legacy StreamScreen Do Cmd (handled natively): ["sv << cmd.do_cmd << ']';
+        continue;
+      }
+      if (_app.sunbeam_isolated && sunbeam::virtual_display::is_legacy_stream_screen_cmd(cmd.do_cmd)) {
+        BOOST_LOG(info) << "Skipping legacy StreamScreen Do Cmd for isolated session: ["sv << cmd.do_cmd << ']';
         continue;
       }
 
@@ -304,7 +309,7 @@ namespace proc {
       }
     }
 
-    if (!sunbeam::window_placement::is_desktop_app(_app)) {
+    if (!_app.sunbeam_isolated && !sunbeam::window_placement::is_desktop_app(_app)) {
       const auto target_output = sunbeam::virtual_display::effective_output_name(display_device::map_output_name(config::video.output_name));
       const auto existing = sunbeam::window_placement::prepare_and_route_existing(_app, target_output);
       if (existing.matched_existing_count() > 0) {
@@ -488,6 +493,18 @@ namespace proc {
     auto app_image_path = iter == _apps.end() ? std::string() : iter->image_path;
 
     return validate_app_image_path(app_image_path);
+  }
+
+  bool proc_t::is_isolated_app(int app_id) const {
+    const std::string target_id = std::to_string(app_id);
+    auto iter = std::find_if(_apps.begin(), _apps.end(), [&target_id](const auto &app) {
+      return app.id == target_id;
+    });
+    return iter != _apps.end() && iter->sunbeam_isolated;
+  }
+
+  bool proc_t::is_running_isolated() const {
+    return _app_id > 0 && _app.sunbeam_isolated;
   }
 
   std::string proc_t::get_last_run_app_name() {
@@ -813,6 +830,7 @@ namespace proc {
         auto auto_detach = app_node.get_optional<bool>("auto-detach"s);
         auto wait_all = app_node.get_optional<bool>("wait-all"s);
         auto exit_timeout = app_node.get_optional<int>("exit-timeout"s);
+        auto sunbeam_isolated = app_node.get_optional<bool>("sunbeam-isolated"s);
 
         std::vector<proc::cmd_t> prep_cmds;
         if (!exclude_global_prep.value_or(false)) {
@@ -883,6 +901,7 @@ namespace proc {
         ctx.auto_detach = auto_detach.value_or(true);
         ctx.wait_all = wait_all.value_or(true);
         ctx.exit_timeout = std::chrono::seconds {exit_timeout.value_or(5)};
+        ctx.sunbeam_isolated = sunbeam_isolated.value_or(false);
 
         auto possible_ids = calculate_app_id(name, ctx.image_path, i++);
         if (ids.count(std::get<0>(possible_ids)) == 0) {

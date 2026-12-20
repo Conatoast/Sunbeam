@@ -176,6 +176,8 @@ set(SUNSHINE_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/sunbeam_apps.h"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_cursor_fx.cpp"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_cursor_fx.h"
+        "${CMAKE_SOURCE_DIR}/src/sunbeam_isolated_session.cpp"
+        "${CMAKE_SOURCE_DIR}/src/sunbeam_isolated_session.h"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_settings.cpp"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_settings.h"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_text_input.cpp"

@@ -303,3 +303,52 @@ TEST(SunbeamSettingsTests, PatchesVirtualDisplayPersistsAndNotifies) {
   std::filesystem::remove(tmp_path, ec);
   sunbeam::settings::testing::reset();
 }
+
+TEST(SunbeamSettingsTests, PatchesDualCursorMemoryAndIsolatedDesktopAndPersists) {
+  sunbeam::settings::testing::reset();
+  sunbeam::isolated_session::testing::set_supported_override(true);
+  sunbeam::isolated_session::testing::set_running_override(true);
+
+  const std::filesystem::path tmp_path = std::filesystem::temp_directory_path() / "sunbeam_iso_settings_test.json";
+  std::error_code ec;
+  std::filesystem::remove(tmp_path, ec);
+  sunbeam::settings::testing::set_settings_path_override(tmp_path);
+
+  std::string out;
+  std::string err;
+  ASSERT_TRUE(sunbeam::settings::apply_patch_json(
+    R"({"effects":{"dualCursorMemory":false},"isolatedDesktop":{"graceSeconds":300,"clipboardSync":false,"separateBrowserProfile":false,"scaleMode":"150"}})",
+    out,
+    err
+  )) << err;
+
+  const auto json = nlohmann::json::parse(out);
+  EXPECT_FALSE(json.at("effects").at("dualCursorMemory").get<bool>());
+  EXPECT_FALSE(sunbeam::cursor_fx::is_dual_cursor_enabled());
+  EXPECT_TRUE(json.at("isolatedDesktop").at("supported").get<bool>());
+  EXPECT_TRUE(json.at("isolatedDesktop").at("running").get<bool>());
+  EXPECT_EQ(json.at("isolatedDesktop").at("graceSeconds").get<int>(), 300);
+  EXPECT_FALSE(json.at("isolatedDesktop").at("clipboardSync").get<bool>());
+  EXPECT_FALSE(json.at("isolatedDesktop").at("separateBrowserProfile").get<bool>());
+  EXPECT_EQ(json.at("isolatedDesktop").at("scaleMode").get<std::string>(), "150");
+
+  // Validation rejects bad types
+  EXPECT_FALSE(sunbeam::settings::apply_patch_json(R"({"effects":{"dualCursorMemory":"nope"}})", out, err));
+  EXPECT_FALSE(sunbeam::settings::apply_patch_json(R"({"isolatedDesktop":{"clipboardSync":1}})", out, err));
+  EXPECT_FALSE(sunbeam::settings::apply_patch_json(R"({"isolatedDesktop":{"scaleMode":"bad"}})", out, err));
+
+  // Persistence round-trip
+  sunbeam::settings::testing::reset();
+  sunbeam::settings::testing::set_settings_path_override(tmp_path);
+  sunbeam::settings::init();
+  EXPECT_FALSE(sunbeam::settings::dual_cursor_memory_enabled());
+  EXPECT_FALSE(sunbeam::cursor_fx::is_dual_cursor_enabled());
+  const auto cfg = sunbeam::settings::isolated_desktop_config();
+  EXPECT_EQ(cfg.grace_seconds, 300);
+  EXPECT_FALSE(cfg.clipboard_sync);
+  EXPECT_FALSE(cfg.separate_browser_profile);
+  EXPECT_EQ(cfg.scale_mode, sunbeam::virtual_display::scale_mode_t::s150);
+
+  std::filesystem::remove(tmp_path, ec);
+  sunbeam::settings::testing::reset();
+}

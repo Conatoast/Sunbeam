@@ -43,6 +43,7 @@
 #include "platform/permissions.h"
 #include "process.h"
 #include "sunbeam_cursor_fx.h"  // Sunbeam
+#include "sunbeam_isolated_session.h"  // Sunbeam
 #include "sunbeam_settings.h"  // Sunbeam
 #include "sunbeam_text_input.h"  // Sunbeam
 #include "sunbeam_update.h"  // Sunbeam
@@ -466,11 +467,13 @@ int main(int argc, char *argv[]) {
   sunbeam::update::init();
   sunbeam::settings::init();
   sunbeam::virtual_display::start();
+  sunbeam::isolated_session::start();
   sunbeam::text_input::start();
   sunbeam::cursor_fx::start();
   auto sunbeam_text_input_guard = util::fail_guard([]() {
     sunbeam::cursor_fx::stop();
     sunbeam::text_input::stop();
+    sunbeam::isolated_session::stop();
     sunbeam::virtual_display::stop();
   });
 

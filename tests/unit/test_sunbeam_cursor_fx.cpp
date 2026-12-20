@@ -63,7 +63,7 @@ TEST(SunbeamCursorFxTests, IgnoresContinuousPhysicalEdgeCrossing) {
   EXPECT_FALSE(sunbeam::cursor_fx::should_trigger_teleport_fx(s));
 }
 
-TEST(SunbeamCursorFxTests, IgnoresSameMonitorTapAndDepartureFromStreamMonitor) {
+TEST(SunbeamCursorFxTests, IgnoresSameMonitorTapAndTriggersBidirectionalDeparture) {
   sunbeam::cursor_fx::transition_sample_t same;
   same.prev_screen = "Virtual-Stream";
   same.curr_screen = "Virtual-Stream";
@@ -75,6 +75,7 @@ TEST(SunbeamCursorFxTests, IgnoresSameMonitorTapAndDepartureFromStreamMonitor) {
   same.ms_since_last_trigger = 1000.0;
   EXPECT_FALSE(sunbeam::cursor_fx::should_trigger_teleport_fx(same));
 
+  // Bidirectional jump from Virtual-Stream back to DP-2 triggers from_stream poof.
   sunbeam::cursor_fx::transition_sample_t leaving;
   leaving.prev_screen = "Virtual-Stream";
   leaving.curr_screen = "DP-2";
@@ -84,7 +85,27 @@ TEST(SunbeamCursorFxTests, IgnoresSameMonitorTapAndDepartureFromStreamMonitor) {
   leaving.target_rect = virtual_stream_rect();
   leaving.dt_since_prev_move_ms = 500.0;
   leaving.ms_since_last_trigger = 1000.0;
-  EXPECT_FALSE(sunbeam::cursor_fx::should_trigger_teleport_fx(leaving));
+  EXPECT_EQ(
+    sunbeam::cursor_fx::evaluate_cursor_teleport_fx(leaving),
+    sunbeam::cursor_fx::cursor_direction_t::from_stream
+  );
+  EXPECT_TRUE(sunbeam::cursor_fx::should_trigger_teleport_fx(leaving));
+
+  // Continuous physical edge crossing leaving Virtual-Stream is ignored.
+  sunbeam::cursor_fx::transition_sample_t leaving_edge;
+  leaving_edge.prev_screen = "Virtual-Stream";
+  leaving_edge.curr_screen = "DP-1";
+  leaving_edge.target_output = "Virtual-Stream";
+  leaving_edge.prev_pos = {5132.0, 700.0};
+  leaving_edge.curr_pos = {5110.0, 700.0};
+  leaving_edge.target_rect = virtual_stream_rect();
+  leaving_edge.dt_since_prev_move_ms = 8.0;
+  leaving_edge.ms_since_last_trigger = 1000.0;
+  EXPECT_EQ(
+    sunbeam::cursor_fx::evaluate_cursor_teleport_fx(leaving_edge),
+    sunbeam::cursor_fx::cursor_direction_t::none
+  );
+  EXPECT_FALSE(sunbeam::cursor_fx::should_trigger_teleport_fx(leaving_edge));
 }
 
 TEST(SunbeamCursorFxTests, RespectsCooldownAndEmptyOutput) {
@@ -293,6 +314,12 @@ TEST(SunbeamCursorFxTests, GeneratesWindowTeleportOverlayAndFeatureFlags) {
   EXPECT_NE(qml.find("w.minimizedChanged.connect"), std::string::npos);
   EXPECT_NE(qml.find("w.outputChanged.connect"), std::string::npos);
   EXPECT_NE(qml.find("useSunPalette"), std::string::npos);
+  EXPECT_NE(qml.find("sunPlumeSvg"), std::string::npos);
+  EXPECT_NE(qml.find("moonPlumeSvg"), std::string::npos);
+  EXPECT_NE(qml.find("sunStreamerSvg"), std::string::npos);
+  EXPECT_NE(qml.find("moonStreamerSvg"), std::string::npos);
+  EXPECT_NE(qml.find("departAngle"), std::string::npos);
+  EXPECT_NE(qml.find("clip: true"), std::string::npos);
   EXPECT_NE(qml.find("untrackAllWindows()"), std::string::npos);
   EXPECT_EQ(qml.find("var wins = Workspace.windowList();"), std::string::npos);
   EXPECT_EQ(qml.find("__CURSOR_ENABLED__"), std::string::npos);
@@ -301,4 +328,56 @@ TEST(SunbeamCursorFxTests, GeneratesWindowTeleportOverlayAndFeatureFlags) {
   EXPECT_EQ(qml.find("__WINDOW_ARRIVAL_DELAY_MS__"), std::string::npos);
   EXPECT_EQ(qml.find("__WINDOW_ARRIVAL_MS__"), std::string::npos);
   EXPECT_EQ(qml.find("__WINDOW_COOLDOWN_MS__"), std::string::npos);
+  EXPECT_NE(qml.find("function playCursorPoof("), std::string::npos);
+  EXPECT_NE(qml.find("dualCursorEnabled:"), std::string::npos);
+  EXPECT_NE(qml.find("ReportCursor"), std::string::npos);
+  EXPECT_EQ(qml.find("__DUAL_CURSOR_ENABLED__"), std::string::npos);
+  EXPECT_EQ(qml.find("__DBUS_SERVICE__"), std::string::npos);
+}
+
+TEST(SunbeamCursorFxTests, DualCursorStateSnapsDeskAndStreamWithoutBreakingEdgeDrag) {
+  sunbeam::cursor_fx::dual_cursor_state_t dc;
+  dc.reset_session("Virtual-Stream");
+  const sunbeam::cursor_fx::rect_t target = virtual_stream_rect();
+  const sunbeam::cursor_fx::rect_t desktop {0.0, 0.0, 6328.0, 1451.0};
+
+  // User moves physical mouse on DP-1.
+  auto s1 = dc.on_kwin_cursor_moved(1000, "DP-1", {1200.0, 700.0}, false, target, desktop);
+  EXPECT_FALSE(s1.snap_to_desk);
+
+  // Moonbeam taps inside Virtual-Stream.
+  EXPECT_FALSE(dc.on_stream_input(1100, sunbeam::cursor_fx::point_t {5600.0, 400.0}).has_value());
+  auto s2 = dc.on_kwin_cursor_moved(1120, "Virtual-Stream", {5600.0, 400.0}, false, target, desktop);
+  EXPECT_FALSE(s2.snap_to_desk);
+
+  // Motion within STREAM_INPUT_HOLD_MS does not snap back.
+  auto s3 = dc.on_kwin_cursor_moved(1200, "Virtual-Stream", {5650.0, 400.0}, false, target, desktop);
+  EXPECT_FALSE(s3.snap_to_desk);
+
+  // After hold expires, physical desk mouse moves >= 12px -> snaps back to DP-1!
+  auto s4 = dc.on_kwin_cursor_moved(1500, "Virtual-Stream", {5680.0, 400.0}, false, target, desktop);
+  EXPECT_TRUE(s4.snap_to_desk);
+  EXPECT_DOUBLE_EQ(s4.to.x, 1200.0);
+  EXPECT_DOUBLE_EQ(s4.to.y, 700.0);
+  EXPECT_DOUBLE_EQ(s4.from.x, 5650.0);
+
+  // Inside suppress window, echo moves do not re-trigger.
+  auto s5 = dc.on_kwin_cursor_moved(1550, "Virtual-Stream", {5700.0, 400.0}, false, target, desktop);
+  EXPECT_FALSE(s5.snap_to_desk);
+
+  // After suppress window, cursor on DP-1 updates desk position, then Moonbeam relative activity snaps to saved stream pos.
+  auto s6 = dc.on_kwin_cursor_moved(1800, "DP-1", {1300.0, 750.0}, false, target, desktop);
+  EXPECT_FALSE(s6.snap_to_desk);
+  auto back = dc.on_stream_input(1900, std::nullopt);
+  ASSERT_TRUE(back.has_value());
+  EXPECT_DOUBLE_EQ(back->x, 5650.0);
+  EXPECT_DOUBLE_EQ(back->y, 400.0);
+
+  // Intentional physical edge crossing onto Virtual-Stream must NOT snap back.
+  auto s7 = dc.on_kwin_cursor_moved(2200, "DP-1", {5110.0, 700.0}, false, target, desktop);
+  EXPECT_FALSE(s7.snap_to_desk);
+  auto s8 = dc.on_kwin_cursor_moved(2210, "Virtual-Stream", {5130.0, 700.0}, true, target, desktop);
+  EXPECT_FALSE(s8.snap_to_desk);
+  auto s9 = dc.on_kwin_cursor_moved(2500, "Virtual-Stream", {5300.0, 700.0}, false, target, desktop);
+  EXPECT_FALSE(s9.snap_to_desk);
 }

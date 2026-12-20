@@ -303,3 +303,36 @@ Icon=coolapp
   EXPECT_TRUE(proc::check_valid_png(saved_img));
   EXPECT_FALSE(parsed.at("apps")[0].contains("discover-key"));
 }
+
+TEST(SunbeamAppsTests, PreservesIsolatedFlagAndIncludesIsolatedPreset) {
+  sunbeam::apps::testing::clear_discover_cache();
+  temp_dir_t tmp("isolated");
+  const fs::path apps_file = tmp.path / "apps.json";
+
+  std::string out_json;
+  std::string err;
+  ASSERT_TRUE(sunbeam::apps::save_app_json(
+    R"({"name":"Isolated Desktop","index":-1,"image-path":"desktop.png","sunbeam-isolated":true})",
+    out_json,
+    err,
+    apps_file.string(),
+    false
+  )) << err;
+  const auto parsed = nlohmann::json::parse(out_json);
+  ASSERT_EQ(parsed.at("apps").size(), 1u);
+  EXPECT_TRUE(parsed.at("apps")[0].at("sunbeam-isolated").get<bool>());
+
+  sunbeam::apps::discover_options_t opts;
+  opts.desktop_dirs = {tmp.path / "none_d"};
+  opts.icon_dirs = {tmp.path / "none_i"};
+  opts.steam_roots = {tmp.path / "none_s"};
+  opts.include_presets = true;
+  const auto disc = nlohmann::json::parse(sunbeam::apps::discover_apps_json(opts));
+  bool found_isolated = false;
+  for (const auto &item : disc.at("items")) {
+    if (item.at("key").get<std::string>() == "preset:isolated-desktop") {
+      found_isolated = item.value("sunbeam-isolated", false);
+    }
+  }
+  EXPECT_TRUE(found_isolated);
+}

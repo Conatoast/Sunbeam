@@ -24,6 +24,7 @@
 // local includes
 #include "logging.h"
 #include "sunbeam_cursor_fx.h"
+#include "sunbeam_isolated_session.h"
 #include "sunbeam_settings.h"
 #include "sunbeam_virtual_display.h"
 
@@ -41,9 +42,12 @@ namespace sunbeam::settings {
       std::atomic<bool> fast_cursor_teleport_fx {true};
       bool window_teleport_fx = true;
       std::atomic<bool> fast_window_teleport_fx {true};
+      bool dual_cursor_memory = true;
+      std::atomic<bool> fast_dual_cursor_memory {true};
       sunbeam::cursor_fx::style_t cursor_teleport_style = sunbeam::cursor_fx::style_t::sun_to_moon;
       std::atomic<int> fast_cursor_teleport_style {static_cast<int>(sunbeam::cursor_fx::style_t::sun_to_moon)};
       sunbeam::virtual_display::config_t virtual_display_cfg {};
+      sunbeam::isolated_session::config_t isolated_desktop_cfg {};
       std::function<void()> on_change_cb;
 #ifdef SUNSHINE_TESTS
       testing::clock_fn clock_override = nullptr;
@@ -87,6 +91,7 @@ namespace sunbeam::settings {
         {"effects", {
                       {"cursorTeleport", st.cursor_teleport_fx},
                       {"windowTeleport", st.window_teleport_fx},
+                      {"dualCursorMemory", st.dual_cursor_memory},
                       {"cursorTeleportStyle", sunbeam::cursor_fx::style_to_string(st.cursor_teleport_style)},
                     }},
         {"virtualDisplay", {
@@ -94,6 +99,12 @@ namespace sunbeam::settings {
                              {"scaleMode", sunbeam::virtual_display::scale_mode_to_string(st.virtual_display_cfg.scale_mode)},
                              {"graceSeconds", st.virtual_display_cfg.grace_seconds},
                            }},
+        {"isolatedDesktop", {
+                              {"graceSeconds", st.isolated_desktop_cfg.grace_seconds},
+                              {"clipboardSync", st.isolated_desktop_cfg.clipboard_sync},
+                              {"separateBrowserProfile", st.isolated_desktop_cfg.separate_browser_profile},
+                              {"scaleMode", sunbeam::virtual_display::scale_mode_to_string(st.isolated_desktop_cfg.scale_mode)},
+                            }},
       };
       const fs::path tmp = path.string() + ".tmp." + std::to_string(
 #ifdef __linux__
@@ -211,8 +222,10 @@ namespace sunbeam::settings {
     auto &st = state();
     bool loaded_enabled = true;
     bool loaded_window_enabled = true;
+    bool loaded_dual_cursor = true;
     sunbeam::cursor_fx::style_t loaded_style = sunbeam::cursor_fx::style_t::sun_to_moon;
     sunbeam::virtual_display::config_t loaded_vd_cfg {};
+    sunbeam::isolated_session::config_t loaded_iso_cfg {};
     fs::path path;
     {
       std::lock_guard lg {st.mutex};
@@ -232,6 +245,10 @@ namespace sunbeam::settings {
               if (effects.contains("windowTeleport") && effects["windowTeleport"].is_boolean()) {
                 st.window_teleport_fx = effects["windowTeleport"].get<bool>();
                 st.fast_window_teleport_fx.store(st.window_teleport_fx, std::memory_order_release);
+              }
+              if (effects.contains("dualCursorMemory") && effects["dualCursorMemory"].is_boolean()) {
+                st.dual_cursor_memory = effects["dualCursorMemory"].get<bool>();
+                st.fast_dual_cursor_memory.store(st.dual_cursor_memory, std::memory_order_release);
               }
               if (effects.contains("cursorTeleportStyle") && effects["cursorTeleportStyle"].is_string()) {
                 sunbeam::cursor_fx::style_t parsed = sunbeam::cursor_fx::style_t::sun_to_moon;
@@ -257,18 +274,41 @@ namespace sunbeam::settings {
                   sunbeam::virtual_display::clamp_grace_seconds(vd["graceSeconds"].get<int>());
               }
             }
+            if (doc.contains("isolatedDesktop") && doc["isolatedDesktop"].is_object()) {
+              const auto &iso = doc["isolatedDesktop"];
+              if (iso.contains("graceSeconds") && iso["graceSeconds"].is_number_integer()) {
+                st.isolated_desktop_cfg.grace_seconds =
+                  sunbeam::isolated_session::clamp_grace_seconds(iso["graceSeconds"].get<int>());
+              }
+              if (iso.contains("clipboardSync") && iso["clipboardSync"].is_boolean()) {
+                st.isolated_desktop_cfg.clipboard_sync = iso["clipboardSync"].get<bool>();
+              }
+              if (iso.contains("separateBrowserProfile") && iso["separateBrowserProfile"].is_boolean()) {
+                st.isolated_desktop_cfg.separate_browser_profile = iso["separateBrowserProfile"].get<bool>();
+              }
+              if (iso.contains("scaleMode") && iso["scaleMode"].is_string()) {
+                sunbeam::virtual_display::scale_mode_t parsed = sunbeam::virtual_display::scale_mode_t::auto_scale;
+                if (sunbeam::virtual_display::parse_scale_mode(iso["scaleMode"].get<std::string>(), parsed)) {
+                  st.isolated_desktop_cfg.scale_mode = parsed;
+                }
+              }
+            }
           }
         }
       }
       loaded_enabled = st.cursor_teleport_fx;
       loaded_window_enabled = st.window_teleport_fx;
+      loaded_dual_cursor = st.dual_cursor_memory;
       loaded_style = st.cursor_teleport_style;
       loaded_vd_cfg = st.virtual_display_cfg;
+      loaded_iso_cfg = st.isolated_desktop_cfg;
     }
     sunbeam::cursor_fx::set_enabled(loaded_enabled);
     sunbeam::cursor_fx::set_window_enabled(loaded_window_enabled);
+    sunbeam::cursor_fx::set_dual_cursor_enabled(loaded_dual_cursor);
     sunbeam::cursor_fx::set_style(loaded_style);
     sunbeam::virtual_display::set_config(loaded_vd_cfg);
+    sunbeam::isolated_session::set_config(loaded_iso_cfg);
     if (!path.empty()) {
       BOOST_LOG(info) << "Sunbeam settings: cursorTeleport=" << (loaded_enabled ? "ON" : "OFF")
                       << " windowTeleport=" << (loaded_window_enabled ? "ON" : "OFF")
@@ -310,6 +350,23 @@ namespace sunbeam::settings {
     }
     sunbeam::cursor_fx::set_window_enabled(enabled);
     BOOST_LOG(info) << "Sunbeam effects: windowTeleport=" << (enabled ? "ON" : "OFF");
+    notify_changed();
+  }
+
+  bool dual_cursor_memory_enabled() {
+    return state().fast_dual_cursor_memory.load(std::memory_order_acquire);
+  }
+
+  void set_dual_cursor_memory(bool enabled) {
+    auto &st = state();
+    {
+      std::lock_guard lg {st.mutex};
+      st.dual_cursor_memory = enabled;
+      st.fast_dual_cursor_memory.store(enabled, std::memory_order_release);
+      persist_effects_locked(st);
+    }
+    sunbeam::cursor_fx::set_dual_cursor_enabled(enabled);
+    BOOST_LOG(info) << "Sunbeam effects: dualCursorMemory=" << (enabled ? "ON" : "OFF");
     notify_changed();
   }
 
@@ -390,6 +447,28 @@ namespace sunbeam::settings {
     notify_changed();
   }
 
+  sunbeam::isolated_session::config_t isolated_desktop_config() {
+    std::lock_guard lg {state().mutex};
+    return state().isolated_desktop_cfg;
+  }
+
+  void set_isolated_desktop_config(const sunbeam::isolated_session::config_t &cfg) {
+    sunbeam::isolated_session::config_t normalized = cfg;
+    normalized.grace_seconds = sunbeam::isolated_session::clamp_grace_seconds(cfg.grace_seconds);
+    {
+      auto &st = state();
+      std::lock_guard lg {st.mutex};
+      st.isolated_desktop_cfg = normalized;
+      persist_effects_locked(st);
+    }
+    sunbeam::isolated_session::set_config(normalized);
+    BOOST_LOG(info) << "Sunbeam isolated desktop: grace=" << normalized.grace_seconds
+                    << " clipboardSync=" << (normalized.clipboard_sync ? "ON" : "OFF")
+                    << " separateBrowserProfile=" << (normalized.separate_browser_profile ? "ON" : "OFF")
+                    << " scale=" << sunbeam::virtual_display::scale_mode_to_string(normalized.scale_mode);
+    notify_changed();
+  }
+
   void set_on_change_callback(std::function<void()> cb) {
     std::lock_guard lg {state().mutex};
     state().on_change_cb = std::move(cb);
@@ -398,6 +477,7 @@ namespace sunbeam::settings {
   std::string status_json() {
     const diagnostics_state_t diag = get_diagnostics_state();
     const auto vd_status = sunbeam::virtual_display::get_status();
+    const auto iso_status = sunbeam::isolated_session::get_status();
     nlohmann::json body = {
       {"sunbeam", true},
       {"schemaVersion", 1},
@@ -409,6 +489,7 @@ namespace sunbeam::settings {
       {"effects", {
                     {"cursorTeleport", cursor_teleport_fx_enabled()},
                     {"windowTeleport", window_teleport_fx_enabled()},
+                    {"dualCursorMemory", dual_cursor_memory_enabled()},
                     {"cursorTeleportStyle", sunbeam::cursor_fx::style_to_string(cursor_teleport_style())},
                   }},
       {"virtualDisplay", {
@@ -420,6 +501,17 @@ namespace sunbeam::settings {
                            {"effectiveScale", vd_status.effective_scale},
                            {"graceSeconds", vd_status.grace_seconds},
                          }},
+      {"isolatedDesktop", {
+                            {"supported", iso_status.supported},
+                            {"running", iso_status.running},
+                            {"activeStream", iso_status.active_stream},
+                            {"socketName", iso_status.socket_name},
+                            {"graceSeconds", iso_status.grace_seconds},
+                            {"clipboardSync", iso_status.clipboard_sync},
+                            {"separateBrowserProfile", iso_status.separate_browser_profile},
+                            {"scaleMode", sunbeam::virtual_display::scale_mode_to_string(iso_status.scale_mode)},
+                            {"effectiveScale", iso_status.effective_scale},
+                          }},
     };
     return body.dump();
   }
@@ -465,6 +557,8 @@ namespace sunbeam::settings {
     bool new_cursor_fx = true;
     bool has_window_fx_update = false;
     bool new_window_fx = true;
+    bool has_dual_cursor_update = false;
+    bool new_dual_cursor = true;
     bool has_cursor_style_update = false;
     sunbeam::cursor_fx::style_t new_cursor_style = sunbeam::cursor_fx::style_t::sun_to_moon;
 
@@ -489,6 +583,14 @@ namespace sunbeam::settings {
         }
         has_window_fx_update = true;
         new_window_fx = effects["windowTeleport"].get<bool>();
+      }
+      if (effects.contains("dualCursorMemory")) {
+        if (!effects["dualCursorMemory"].is_boolean()) {
+          out_error = "Field 'effects.dualCursorMemory' must be a boolean";
+          return false;
+        }
+        has_dual_cursor_update = true;
+        new_dual_cursor = effects["dualCursorMemory"].get<bool>();
       }
       if (effects.contains("cursorTeleportStyle")) {
         if (!effects["cursorTeleportStyle"].is_string()) {
@@ -547,6 +649,67 @@ namespace sunbeam::settings {
       }
     }
 
+    bool has_iso_grace_update = false;
+    int new_iso_grace = sunbeam::isolated_session::DEFAULT_GRACE_SECONDS;
+    bool has_iso_clip_update = false;
+    bool new_iso_clip = true;
+    bool has_iso_browser_update = false;
+    bool new_iso_browser = true;
+    bool has_iso_scale_update = false;
+    sunbeam::virtual_display::scale_mode_t new_iso_scale = sunbeam::virtual_display::scale_mode_t::auto_scale;
+    bool do_iso_stop = false;
+
+    if (doc.contains("isolatedDesktop")) {
+      const auto &iso = doc["isolatedDesktop"];
+      if (!iso.is_object()) {
+        out_error = "Field 'isolatedDesktop' must be an object";
+        return false;
+      }
+      if (iso.contains("graceSeconds")) {
+        if (!iso["graceSeconds"].is_number_integer()) {
+          out_error = "Field 'isolatedDesktop.graceSeconds' must be an integer";
+          return false;
+        }
+        has_iso_grace_update = true;
+        new_iso_grace = sunbeam::isolated_session::clamp_grace_seconds(iso["graceSeconds"].get<int>());
+      }
+      if (iso.contains("clipboardSync")) {
+        if (!iso["clipboardSync"].is_boolean()) {
+          out_error = "Field 'isolatedDesktop.clipboardSync' must be a boolean";
+          return false;
+        }
+        has_iso_clip_update = true;
+        new_iso_clip = iso["clipboardSync"].get<bool>();
+      }
+      if (iso.contains("separateBrowserProfile")) {
+        if (!iso["separateBrowserProfile"].is_boolean()) {
+          out_error = "Field 'isolatedDesktop.separateBrowserProfile' must be a boolean";
+          return false;
+        }
+        has_iso_browser_update = true;
+        new_iso_browser = iso["separateBrowserProfile"].get<bool>();
+      }
+      if (iso.contains("scaleMode")) {
+        if (!iso["scaleMode"].is_string()) {
+          out_error = "Field 'isolatedDesktop.scaleMode' must be a string";
+          return false;
+        }
+        const std::string raw_scale = iso["scaleMode"].get<std::string>();
+        if (!sunbeam::virtual_display::parse_scale_mode(raw_scale, new_iso_scale)) {
+          out_error = "Field 'isolatedDesktop.scaleMode' must be one of 'auto', '100', '125', '150', '175', '200'";
+          return false;
+        }
+        has_iso_scale_update = true;
+      }
+      if (iso.contains("stopSession")) {
+        if (!iso["stopSession"].is_boolean()) {
+          out_error = "Field 'isolatedDesktop.stopSession' must be a boolean";
+          return false;
+        }
+        do_iso_stop = iso["stopSession"].get<bool>();
+      }
+    }
+
     if (has_diag_update) {
       set_text_input_diagnostics(new_enabled, timeout_minutes);
     }
@@ -555,6 +718,9 @@ namespace sunbeam::settings {
     }
     if (has_window_fx_update) {
       set_window_teleport_fx(new_window_fx);
+    }
+    if (has_dual_cursor_update) {
+      set_dual_cursor_memory(new_dual_cursor);
     }
     if (has_cursor_style_update) {
       set_cursor_teleport_style(new_cursor_style);
@@ -577,6 +743,33 @@ namespace sunbeam::settings {
         persist_effects_locked(st);
       }
       sunbeam::virtual_display::set_config(cfg_copy);
+      notify_changed();
+    }
+    if (has_iso_grace_update || has_iso_clip_update || has_iso_browser_update || has_iso_scale_update) {
+      sunbeam::isolated_session::config_t cfg_copy;
+      {
+        auto &st = state();
+        std::lock_guard lg {st.mutex};
+        if (has_iso_grace_update) {
+          st.isolated_desktop_cfg.grace_seconds = new_iso_grace;
+        }
+        if (has_iso_clip_update) {
+          st.isolated_desktop_cfg.clipboard_sync = new_iso_clip;
+        }
+        if (has_iso_browser_update) {
+          st.isolated_desktop_cfg.separate_browser_profile = new_iso_browser;
+        }
+        if (has_iso_scale_update) {
+          st.isolated_desktop_cfg.scale_mode = new_iso_scale;
+        }
+        cfg_copy = st.isolated_desktop_cfg;
+        persist_effects_locked(st);
+      }
+      sunbeam::isolated_session::set_config(cfg_copy);
+      notify_changed();
+    }
+    if (do_iso_stop) {
+      sunbeam::isolated_session::stop_session_now();
       notify_changed();
     }
 
@@ -610,17 +803,22 @@ namespace sunbeam::settings {
         st.fast_cursor_teleport_fx.store(true, std::memory_order_release);
         st.window_teleport_fx = true;
         st.fast_window_teleport_fx.store(true, std::memory_order_release);
+        st.dual_cursor_memory = true;
+        st.fast_dual_cursor_memory.store(true, std::memory_order_release);
         st.cursor_teleport_style = sunbeam::cursor_fx::style_t::sun_to_moon;
         st.fast_cursor_teleport_style.store(static_cast<int>(sunbeam::cursor_fx::style_t::sun_to_moon), std::memory_order_release);
         st.virtual_display_cfg = sunbeam::virtual_display::config_t {};
+        st.isolated_desktop_cfg = sunbeam::isolated_session::config_t {};
         st.on_change_cb = nullptr;
         st.clock_override = nullptr;
         st.settings_path_override.clear();
       }
       sunbeam::cursor_fx::set_enabled(true);
       sunbeam::cursor_fx::set_window_enabled(true);
+      sunbeam::cursor_fx::set_dual_cursor_enabled(true);
       sunbeam::cursor_fx::set_style(sunbeam::cursor_fx::style_t::sun_to_moon);
       sunbeam::virtual_display::testing::reset();
+      sunbeam::isolated_session::testing::reset();
     }
   }  // namespace testing
 #endif

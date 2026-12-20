@@ -64,6 +64,8 @@ namespace platf::virtualhid {
     std::unique_ptr<lvh::Runtime> runtime;  ///< libvirtualhid runtime.
     std::unique_ptr<lvh::Keyboard> keyboard;  ///< Shared virtual keyboard.
     std::unique_ptr<lvh::Mouse> mouse;  ///< Shared virtual mouse.
+    std::unique_ptr<lvh::Mouse> desk_warp_mouse;  ///< Sunbeam: lazy full-desktop mouse for Dual Cursor Memory warps.
+    lvh::PointerViewport desk_warp_bounds;  ///< Sunbeam: full-desktop bounds used for desk_warp_mouse.
     lvh::PointerViewport mouse_desktop;  ///< Virtual-desktop bounds used to create the shared mouse.
     lvh::PointerViewport mouse_viewport;  ///< Streamed display bounds used to create the shared mouse.
     std::vector<std::shared_ptr<struct gamepad_context_t>> gamepads {static_cast<std::size_t>(MAX_GAMEPADS)};  ///< Virtual gamepad slots.
@@ -290,6 +292,15 @@ namespace platf::virtualhid {
    * @param y Absolute Y coordinate.
    */
   void abs_mouse(input_context_t &context, const touch_port_t &touch_port, float x, float y);
+  void warp_desktop_cursor(
+    input_context_t &context,
+    float global_x,
+    float global_y,
+    int env_offset_x,
+    int env_offset_y,
+    int env_width,
+    int env_height
+  );
 
   /**
    * @brief Submit a mouse button event.

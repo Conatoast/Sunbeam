@@ -5,6 +5,9 @@
 #pragma once
 
 // standard includes
+#include <cstdint>
+#include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -23,6 +26,12 @@ namespace sunbeam::cursor_fx {
    * @brief Parse a canonical style string ("sun_to_moon" or "moon_to_sun").
    */
   bool parse_style(std::string_view value, style_t &out_style);
+
+  enum class cursor_direction_t {
+    none,
+    to_stream,    ///< Cursor moved from a PC monitor onto target_output
+    from_stream,  ///< Cursor moved from target_output onto a PC monitor
+  };
 
   enum class window_direction_t {
     none,
@@ -78,9 +87,11 @@ namespace sunbeam::cursor_fx {
     style_t style = style_t::sun_to_moon;
     bool cursor_enabled = true;
     bool window_enabled = true;
-    int window_departure_duration_ms = 680;
-    int window_arrival_delay_ms = 35;
-    int window_arrival_duration_ms = 640;
+    bool dual_cursor_enabled = true;
+    std::string dbus_service;
+    int window_departure_duration_ms = 740;
+    int window_arrival_delay_ms = 25;
+    int window_arrival_duration_ms = 720;
     int window_cooldown_ms = 320;
   };
 
@@ -88,6 +99,15 @@ namespace sunbeam::cursor_fx {
    * @brief Return true when the given side (stream vs PC) should render with the Sunbeam gold palette.
    */
   bool use_sun_palette(style_t style, bool is_stream_side);
+
+  /**
+   * @brief Classify a cursor's screen transition relative to target_output.
+   */
+  cursor_direction_t classify_cursor_direction(
+    std::string_view prev_screen,
+    std::string_view curr_screen,
+    std::string_view target_output
+  );
 
   /**
    * @brief Classify a window's screen transition relative to target_output.
@@ -109,10 +129,64 @@ namespace sunbeam::cursor_fx {
   double distance_inside_rect_edge(const point_t &p, const rect_t &r);
 
   /**
-   * @brief Return true when a cursor transition represents a teleport onto target_output
-   *        rather than a continuous physical drag across the shared monitor border.
+   * @brief Evaluate a cursor transition for bidirectional teleport poof VFX.
+   */
+  cursor_direction_t evaluate_cursor_teleport_fx(const transition_sample_t &sample);
+
+  /**
+   * @brief Return true when a cursor transition represents a teleport between a PC monitor
+   *        and target_output (either direction) rather than a continuous physical drag across
+   *        the shared monitor border.
    */
   bool should_trigger_teleport_fx(const transition_sample_t &sample);
+
+  /**
+   * @brief Pure testable Dual Cursor Memory state machine for normal shared-desktop mode.
+   */
+  struct dual_cursor_state_t {
+    static constexpr std::int64_t STREAM_INPUT_HOLD_MS = 150;
+    static constexpr std::int64_t WARP_SUPPRESS_MS = 180;
+    static constexpr double DESK_SNAP_THRESHOLD_PX = 12.0;
+
+    enum class owner_t {
+      unknown,
+      desk,
+      stream,
+      desk_on_stream,
+    };
+
+    struct snap_event_t {
+      bool snap_to_desk = false;
+      point_t from {};
+      point_t to {};
+    };
+
+    bool enabled = true;
+    std::string target_output;
+    rect_t target_rect {};
+    rect_t desktop_rect {};
+    std::optional<point_t> last_desk_pos;
+    std::optional<point_t> last_stream_pos;
+    std::optional<point_t> stream_anchor_pos;
+    std::optional<point_t> last_stream_seen_pos;
+    owner_t owner = owner_t::unknown;
+    std::int64_t last_stream_input_ms = 0;
+    std::int64_t suppress_until_ms = 0;
+    double desk_accum_dist = 0.0;
+
+    void reset_session(std::string_view output_name);
+    std::optional<point_t> on_stream_input(std::int64_t now_ms, std::optional<point_t> abs_pos);
+    snap_event_t on_kwin_cursor_moved(
+      std::int64_t now_ms,
+      std::string_view screen_name,
+      point_t pos,
+      bool was_edge_crossing_to_stream,
+      const rect_t &target_r,
+      const rect_t &desktop_r
+    );
+  };
+
+  using desk_warp_callback_t = std::function<void(point_t to, rect_t desktop_rect)>;
 
   /**
    * @brief Return true when a window transition represents a non-drag jump between target_output
@@ -165,6 +239,32 @@ namespace sunbeam::cursor_fx {
    * @brief Return whether window teleport VFX is currently enabled.
    */
   bool is_window_enabled();
+
+  /**
+   * @brief Enable or disable Dual Cursor Memory (instant Desk <-> Stream snapback with poof FX).
+   */
+  void set_dual_cursor_enabled(bool enabled);
+
+  /**
+   * @brief Return whether Dual Cursor Memory is currently enabled.
+   */
+  bool is_dual_cursor_enabled();
+
+  /**
+   * @brief Register fallback callback used to warp the desk cursor when desk fake_input is unavailable.
+   */
+  void set_desk_warp_callback(desk_warp_callback_t cb);
+
+  /**
+   * @brief Record absolute Moonbeam pointer motion in global desktop coordinates (normal Desktop mode).
+   */
+  void notify_stream_pointer_abs(double global_x, double global_y);
+
+  /**
+   * @brief Record non-absolute Moonbeam pointer activity (relative move, click, scroll).
+   *        Returns a saved stream coordinate to warp back to when the cursor was left on a desk monitor.
+   */
+  std::optional<point_t> notify_stream_pointer_activity();
 
   /**
    * @brief Set the active cursor teleport visual style (non-blocking; reloads KWin script if active).

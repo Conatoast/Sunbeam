@@ -32,6 +32,7 @@
 #include "process.h"
 #include "stream.h"
 #include "sunbeam_cursor_fx.h"  // Sunbeam
+#include "sunbeam_isolated_session.h"  // Sunbeam
 #include "sunbeam_text_input.h"  // Sunbeam
 #include "sunbeam_virtual_display.h"  // Sunbeam
 #include "sync.h"
@@ -1402,8 +1403,12 @@ namespace stream {
     });
     auto sunbeam_sender_guard = util::fail_guard([]() {
       sunbeam::text_input::set_sender({});
-      sunbeam::cursor_fx::clear_session();
-      sunbeam::virtual_display::on_session_stop();
+      if (sunbeam::isolated_session::is_active_stream()) {
+        sunbeam::isolated_session::on_session_stop(false);
+      } else {
+        sunbeam::cursor_fx::clear_session();
+        sunbeam::virtual_display::on_session_stop();
+      }
     });
 
     // Check for both the full shutdown event and the shutdown event for this

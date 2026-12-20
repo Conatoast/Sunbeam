@@ -36,6 +36,7 @@ extern "C" {
 #include "nvenc/nvenc_encoder.h"
 #include "platform/common.h"
 #include "sunbeam_cursor_fx.h"  // Sunbeam
+#include "sunbeam_isolated_session.h"  // Sunbeam
 #include "sunbeam_virtual_display.h"  // Sunbeam
 #include "sync.h"
 #include "video.h"
@@ -1739,7 +1740,11 @@ namespace video {
    */
   void refresh_displays(platf::mem_type_e dev_type, std::vector<std::string> &display_names, int &current_display_index) {
     // It is possible that the output name may be empty even if it wasn't before (device disconnected) or vice-versa
-    const auto output_name {sunbeam::virtual_display::effective_output_name(display_device::map_output_name(config::video.output_name))};
+    const auto output_name {
+      sunbeam::isolated_session::is_active_stream()
+        ? std::string {}
+        : sunbeam::virtual_display::effective_output_name(display_device::map_output_name(config::video.output_name))
+    };
     std::string current_display_name;
 
     // If we have a current display index, let's start with that
@@ -3423,7 +3428,14 @@ namespace video {
 
     config_t config {1920, 1080, 60, 6000, 1000, 1, 1, 1, video_format, 0, 0, 0};
     std::shared_ptr<platf::display_t> display;
-    reset_display(display, encoder.platform_formats->dev_type, sunbeam::virtual_display::effective_output_name(display_device::map_output_name(config::video.output_name)), config);
+    reset_display(
+      display,
+      encoder.platform_formats->dev_type,
+      sunbeam::isolated_session::is_active_stream()
+        ? std::string {}
+        : sunbeam::virtual_display::effective_output_name(display_device::map_output_name(config::video.output_name)),
+      config
+    );
     if (!display || !display->is_codec_supported(codec.name, config)) {
       return false;
     }
@@ -3455,7 +3467,11 @@ namespace video {
    * @brief Validate encoder before it is used.
    */
   bool validate_encoder(encoder_t &encoder, bool expect_failure) {
-    const auto output_name {sunbeam::virtual_display::effective_output_name(display_device::map_output_name(config::video.output_name))};
+    const auto output_name {
+      sunbeam::isolated_session::is_active_stream()
+        ? std::string {}
+        : sunbeam::virtual_display::effective_output_name(display_device::map_output_name(config::video.output_name))
+    };
     std::shared_ptr<platf::display_t> disp;
 
     BOOST_LOG(info) << "Trying encoder ["sv << encoder.name << ']';
@@ -3889,7 +3905,11 @@ namespace video {
     }
 
     if (!chosen_encoder && !codec_encoders[format_mpeg2] && !codec_encoders[format_h263p]) {
-      const auto output_name {sunbeam::virtual_display::effective_output_name(display_device::map_output_name(config::video.output_name))};
+      const auto output_name {
+        sunbeam::isolated_session::is_active_stream()
+          ? std::string {}
+          : sunbeam::virtual_display::effective_output_name(display_device::map_output_name(config::video.output_name))
+      };
       BOOST_LOG(fatal) << "Unable to find display or encoder during startup."sv;
       if (!config::video.adapter_name.empty() || !output_name.empty()) {
         BOOST_LOG(fatal) << "Please ensure your manually chosen GPU and monitor are connected and powered on."sv;

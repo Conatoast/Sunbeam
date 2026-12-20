@@ -37,6 +37,7 @@
 #include "graphics.h"
 #include "pipewire.cpp"
 #include "src/platform/common.h"
+#include "src/sunbeam_isolated_session.h"  // Sunbeam
 #include "src/video.h"
 
 using namespace std::literals;
@@ -132,7 +133,7 @@ namespace kwin {
         if (filestream.is_open()) {
           filestream << "[Desktop Entry]" << std::endl
                      << "Exec=" << executablepath << std::endl
-                     << "X-KDE-Wayland-Interfaces=zkde_screencast_unstable_v1" << std::endl
+                     << "X-KDE-Wayland-Interfaces=zkde_screencast_unstable_v1,org_kde_kwin_fake_input" << std::endl
                      << "Type=Application" << std::endl
                      << "Name="sv << PROJECT_FQDN << "-kwin-wayland-permission" << std::endl
                      << "Comment=Sunshine KWin screencast permission" << std::endl
@@ -319,13 +320,17 @@ namespace kwin {
      *         output width/height/x/y are populated.
      */
     int init(const bool setup_permissions = true) {
-      if (setup_permissions) {
+      const std::string iso_wl = sunbeam::isolated_session::active_wayland_display();
+      if (setup_permissions && iso_wl.empty()) {
         // Try to set up permissions for zkde_screencast_unstable_v1
         screencast_permission_helper_t::setup();
       }
 
       std::string wl_name;
-      if (!lizardbyte::common::get_env("WAYLAND_DISPLAY", wl_name)) {
+      if (!iso_wl.empty()) {
+        wl_name = iso_wl;
+        BOOST_LOG(info) << "[kwingrab] Connecting to isolated Wayland display: "sv << wl_name;
+      } else if (!lizardbyte::common::get_env("WAYLAND_DISPLAY", wl_name)) {
         BOOST_LOG(error) << "[kwingrab] WAYLAND_DISPLAY not set"sv;
         return -1;
       }

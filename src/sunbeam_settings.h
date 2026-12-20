@@ -14,6 +14,7 @@
 
 // local includes
 #include "sunbeam_cursor_fx.h"
+#include "sunbeam_isolated_session.h"
 #include "sunbeam_virtual_display.h"
 
 namespace sunbeam::settings {
@@ -68,6 +69,16 @@ namespace sunbeam::settings {
   void set_window_teleport_fx(bool enabled);
 
   /**
+   * @brief Return whether Dual Cursor Memory (instant Desk <-> Stream snapback) is enabled.
+   */
+  bool dual_cursor_memory_enabled();
+
+  /**
+   * @brief Enable or disable Dual Cursor Memory (persisted).
+   */
+  void set_dual_cursor_memory(bool enabled);
+
+  /**
    * @brief Return the active cursor-teleport visual style.
    */
   sunbeam::cursor_fx::style_t cursor_teleport_style();
@@ -106,6 +117,16 @@ namespace sunbeam::settings {
    * @brief Set and persist the virtual display keep-alive grace period in seconds (-1 = keep).
    */
   void set_virtual_display_grace_seconds(int seconds);
+
+  /**
+   * @brief Return the configured Isolated Desktop session config.
+   */
+  sunbeam::isolated_session::config_t isolated_desktop_config();
+
+  /**
+   * @brief Persist and apply updated Isolated Desktop session config.
+   */
+  void set_isolated_desktop_config(const sunbeam::isolated_session::config_t &cfg);
 
   /**
    * @brief Register a callback invoked (outside internal locks) when any setting changes.

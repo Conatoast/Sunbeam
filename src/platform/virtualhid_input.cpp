@@ -24,6 +24,7 @@
 // local includes
 #include "src/config.h"
 #include "src/logging.h"
+#include "src/sunbeam_isolated_session.h"  // Sunbeam
 #include "virtualhid_input.h"
 
 using namespace std::literals;
@@ -949,6 +950,52 @@ namespace platf::virtualhid {
     );
   }
 
+  void warp_desktop_cursor(
+    input_context_t &context,
+    float global_x,
+    float global_y,
+    int env_offset_x,
+    int env_offset_y,
+    int env_width,
+    int env_height
+  ) {
+    if (env_width <= 0 || env_height <= 0 || !context.runtime || !context.runtime->capabilities().supports_mouse) {
+      return;
+    }
+    const lvh::PointerViewport full {
+      .offset_x = env_offset_x,
+      .offset_y = env_offset_y,
+      .width = env_width,
+      .height = env_height,
+    };
+    if (!context.desk_warp_mouse || !pointer_viewports_equal(context.desk_warp_bounds, full)) {
+      context.desk_warp_mouse.reset();
+      context.desk_warp_bounds = full;
+      lvh::CreateMouseOptions options;
+      options.profile = lvh::profiles::mouse();
+      apply_target_seat(options.profile);
+      options.stable_id = "sunbeam-desk-warp-mouse";
+      options.desktop = full;
+      options.viewport = full;
+      auto created = context.runtime->create_mouse(options);
+      if (created) {
+        context.desk_warp_mouse = std::move(created.mouse);
+      } else {
+        log_failure("create libvirtualhid desk warp mouse"sv, created.status);
+        return;
+      }
+    }
+    log_failure(
+      "submit libvirtualhid desk warp"sv,
+      context.desk_warp_mouse->move_absolute(
+        global_x - static_cast<float>(full.offset_x),
+        global_y - static_cast<float>(full.offset_y),
+        full.width,
+        full.height
+      )
+    );
+  }
+
   void button_mouse(input_context_t &context, int button, bool release) {
     if (context.mouse) {
       const auto converted = mouse_button(button);
@@ -1198,38 +1245,112 @@ namespace platf {
 #endif
 
   void move_mouse(input_t &input, int deltaX, int deltaY) {
+#ifdef SUNSHINE_BUILD_KWIN
+    if (sunbeam::isolated_session::is_active_stream()) {
+      sunbeam::isolated_session::move_mouse(deltaX, deltaY);
+      return;
+    }
+#endif
     virtualhid::move_mouse(virtualhid::get_input_context(input), deltaX, deltaY);
   }
 
   void move_mouse(input_t &input, const touch_port_t &touch_port, int deltaX, int deltaY) {
+#ifdef SUNSHINE_BUILD_KWIN
+    if (sunbeam::isolated_session::is_active_stream()) {
+      sunbeam::isolated_session::move_mouse(deltaX, deltaY);
+      return;
+    }
+#endif
     virtualhid::move_mouse(virtualhid::get_input_context(input), touch_port, deltaX, deltaY);
   }
 
   void abs_mouse(input_t &input, const touch_port_t &touch_port, float x, float y) {
+#ifdef SUNSHINE_BUILD_KWIN
+    if (sunbeam::isolated_session::is_active_stream()) {
+      sunbeam::isolated_session::abs_mouse(touch_port, x, y);
+      return;
+    }
+#endif
     virtualhid::abs_mouse(virtualhid::get_input_context(input), touch_port, x, y);
   }
 
+  void warp_desktop_cursor(
+    input_t &input,
+    float global_x,
+    float global_y,
+    int env_offset_x,
+    int env_offset_y,
+    int env_width,
+    int env_height
+  ) {
+    virtualhid::warp_desktop_cursor(
+      virtualhid::get_input_context(input),
+      global_x,
+      global_y,
+      env_offset_x,
+      env_offset_y,
+      env_width,
+      env_height
+    );
+  }
+
   void button_mouse(input_t &input, int button, bool release) {
+#ifdef SUNSHINE_BUILD_KWIN
+    if (sunbeam::isolated_session::is_active_stream()) {
+      sunbeam::isolated_session::button_mouse(button, release);
+      return;
+    }
+#endif
     virtualhid::button_mouse(virtualhid::get_input_context(input), button, release);
   }
 
   void scroll(input_t &input, int high_res_distance) {
+#ifdef SUNSHINE_BUILD_KWIN
+    if (sunbeam::isolated_session::is_active_stream()) {
+      sunbeam::isolated_session::scroll(high_res_distance);
+      return;
+    }
+#endif
     virtualhid::scroll(virtualhid::get_input_context(input), high_res_distance);
   }
 
   void hscroll(input_t &input, int high_res_distance) {
+#ifdef SUNSHINE_BUILD_KWIN
+    if (sunbeam::isolated_session::is_active_stream()) {
+      sunbeam::isolated_session::hscroll(high_res_distance);
+      return;
+    }
+#endif
     virtualhid::hscroll(virtualhid::get_input_context(input), high_res_distance);
   }
 
   void keyboard_update(input_t &input, uint16_t modcode, bool release, uint8_t flags, bool extended) {
+#ifdef SUNSHINE_BUILD_KWIN
+    if (sunbeam::isolated_session::is_active_stream()) {
+      sunbeam::isolated_session::keyboard_update(modcode, release, flags, extended);
+      return;
+    }
+#endif
     virtualhid::keyboard_update(virtualhid::get_input_context(input), modcode, release, flags, extended);
   }
 
   void unicode(input_t &input, const char *utf8, int size) {
+#ifdef SUNSHINE_BUILD_KWIN
+    if (sunbeam::isolated_session::is_active_stream()) {
+      sunbeam::isolated_session::unicode(utf8, size);
+      return;
+    }
+#endif
     virtualhid::unicode(virtualhid::get_input_context(input), utf8, size);
   }
 
   void touch_update(client_input_t *input, const touch_port_t &touch_port, const touch_input_t &touch) {
+#ifdef SUNSHINE_BUILD_KWIN
+    if (sunbeam::isolated_session::is_active_stream()) {
+      sunbeam::isolated_session::touch_update(touch_port, touch);
+      return;
+    }
+#endif
     virtualhid::touch_update(virtualhid::get_client_context(input), touch_port, touch);
   }
 

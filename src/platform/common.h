@@ -1295,6 +1295,18 @@ namespace platf {
    */
   void abs_mouse(input_t &input, const touch_port_t &touch_port, float x, float y);
   /**
+   * @brief Sunbeam: warp the pointer to an exact global desktop coordinate (Dual Cursor Memory).
+   */
+  void warp_desktop_cursor(
+    input_t &input,
+    float global_x,
+    float global_y,
+    int env_offset_x,
+    int env_offset_y,
+    int env_width,
+    int env_height
+  );
+  /**
    * @brief Press or release a virtual mouse button.
    *
    * @param input Platform input backend that receives the event.

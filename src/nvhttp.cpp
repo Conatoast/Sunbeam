@@ -38,6 +38,8 @@
 #include "rtsp.h"
 #include "string_hash.h"
 #include "sunbeam_apps.h"  // Sunbeam
+#include "sunbeam_cursor_fx.h"  // Sunbeam
+#include "sunbeam_isolated_session.h"  // Sunbeam
 #include "sunbeam_settings.h"  // Sunbeam
 #include "sunbeam_update.h"  // Sunbeam
 #include "sunbeam_virtual_display.h"  // Sunbeam
@@ -1438,7 +1440,14 @@ namespace nvhttp {
       // We want to prepare display only if there are no active sessions at
       // the moment. This should be done before probing encoders as it could
       // change the active displays.
-      sunbeam::virtual_display::on_session_start(launch_session->width, launch_session->height);
+      const bool isolated = appid > 0 && proc::proc.is_isolated_app((int) appid);
+      if (isolated) {
+        sunbeam::cursor_fx::clear_session();
+        sunbeam::isolated_session::on_session_start(launch_session->width, launch_session->height);
+      } else {
+        sunbeam::isolated_session::on_stream_detached();
+        sunbeam::virtual_display::on_session_start(launch_session->width, launch_session->height);
+      }
       display_device::configure_display(config::video, *launch_session);
 
       // Probe encoders again before streaming to ensure our chosen
@@ -1551,7 +1560,14 @@ namespace nvhttp {
       // We want to prepare display only if there are no active sessions at
       // the moment. This should be done before probing encoders as it could
       // change the active displays.
-      sunbeam::virtual_display::on_session_start(launch_session->width, launch_session->height);
+      const bool isolated = proc::proc.is_running_isolated();
+      if (isolated) {
+        sunbeam::cursor_fx::clear_session();
+        sunbeam::isolated_session::on_session_start(launch_session->width, launch_session->height);
+      } else {
+        sunbeam::isolated_session::on_stream_detached();
+        sunbeam::virtual_display::on_session_start(launch_session->width, launch_session->height);
+      }
       display_device::configure_display(config::video, *launch_session);
 
       // Probe encoders again before streaming to ensure our chosen
@@ -1627,13 +1643,19 @@ namespace nvhttp {
       }
     }
 
+    const bool was_isolated = proc::proc.is_running_isolated();
     if (proc::proc.running() > 0) {
       proc::proc.terminate(term_mode);
     }
 
     // The config needs to be reverted regardless of whether "proc::proc.terminate()" was called or not.
     display_device::revert_configuration();
-    sunbeam::virtual_display::on_session_stop();
+    if (was_isolated) {
+      sunbeam::cursor_fx::clear_session();
+      sunbeam::isolated_session::on_session_stop(term_mode == proc::terminate_mode_t::close_app);
+    } else {
+      sunbeam::virtual_display::on_session_stop();
+    }
   }
 
   /**

@@ -219,6 +219,7 @@ namespace sunbeam::apps {
         "elevated",
         "auto-detach",
         "wait-all",
+        "sunbeam-isolated",
       };
       for (const char *key : boolean_keys) {
         if (app.contains(key) && app[key].is_string()) {
@@ -254,6 +255,7 @@ namespace sunbeam::apps {
                                 "output",
                                 "working-dir",
                                 "image-path",
+                                "sunbeam-isolated",
                               });
 
       if (app.contains("prep-cmd")) {
@@ -555,6 +557,7 @@ namespace sunbeam::apps {
       std::string launch_mode;
       std::vector<std::string> detached;
       std::string image_path;
+      bool sunbeam_isolated = false;
       nlohmann::json prep_cmd = nlohmann::json::array();
       std::optional<fs::path> icon_source;
     };
@@ -760,6 +763,16 @@ namespace sunbeam::apps {
       });
       out_items.push_back(std::move(display_mode));
 
+      discovered_entry_t isolated;
+      isolated.key = "preset:isolated-desktop";
+      isolated.category = "preset";
+      isolated.name = "Isolated Desktop";
+      isolated.source = "Template · Independent co-op desktop";
+      isolated.launch_mode = "desktop";
+      isolated.image_path = "desktop.png";
+      isolated.sunbeam_isolated = true;
+      out_items.push_back(std::move(isolated));
+
       discovered_entry_t blank;
       blank.key = "preset:blank-desktop";
       blank.category = "preset";
@@ -962,6 +975,9 @@ namespace sunbeam::apps {
       }
       if (!it.image_path.empty()) {
         obj["image-path"] = it.image_path;
+      }
+      if (it.sunbeam_isolated) {
+        obj["sunbeam-isolated"] = true;
       }
       if (it.prep_cmd.is_array() && !it.prep_cmd.empty()) {
         obj["prep-cmd"] = it.prep_cmd;
