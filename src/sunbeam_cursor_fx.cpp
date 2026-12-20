@@ -354,9 +354,9 @@ namespace sunbeam::cursor_fx {
     const int arr_delay_ms = std::clamp(params.arrival_delay_ms, 0, 500);
     const int arr_ms = std::clamp(params.arrival_duration_ms, 150, 2500);
     const int cooldown_ms = std::clamp(params.cooldown_ms, 50, 2000);
-    const int win_dep_ms = std::clamp(params.window_departure_duration_ms, 200, 2500);
+    const int win_dep_ms = std::clamp(params.window_departure_duration_ms, 200, 4000);
     const int win_arr_delay_ms = std::clamp(params.window_arrival_delay_ms, 0, 500);
-    const int win_arr_ms = std::clamp(params.window_arrival_duration_ms, 200, 2500);
+    const int win_arr_ms = std::clamp(params.window_arrival_duration_ms, 200, 4000);
     const int win_cooldown_ms = std::clamp(params.window_cooldown_ms, 50, 2000);
 
     static constexpr const char *tmpl = R"QML(
@@ -395,8 +395,9 @@ QtObject {
     readonly property string sunShadowCoreSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><radialGradient id='ss' cx='64' cy='64' r='56' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(30,18,6)' stop-opacity='0.68'/><stop offset='0.45' stop-color='rgb(78,48,14)' stop-opacity='0.34'/><stop offset='0.78' stop-color='rgb(78,48,14)' stop-opacity='0.10'/><stop offset='1' stop-color='rgb(78,48,14)' stop-opacity='0'/></radialGradient></defs><circle cx='64' cy='64' r='56' fill='url(%23ss)'/></svg>"
     readonly property string sunTendrilSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><linearGradient id='stm' x1='16' y1='102' x2='112' y2='22' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(252,222,126)' stop-opacity='0'/><stop offset='0.22' stop-color='rgb(252,222,126)' stop-opacity='0.28'/><stop offset='0.65' stop-color='rgb(232,170,58)' stop-opacity='0.18'/><stop offset='1' stop-color='rgb(232,170,58)' stop-opacity='0'/></linearGradient><linearGradient id='std' x1='20' y1='98' x2='106' y2='26' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(74,44,12)' stop-opacity='0'/><stop offset='0.26' stop-color='rgb(74,44,12)' stop-opacity='0.34'/><stop offset='0.68' stop-color='rgb(112,68,18)' stop-opacity='0.16'/><stop offset='1' stop-color='rgb(112,68,18)' stop-opacity='0'/></linearGradient></defs><path d='M16 102 C 30 74, 54 54, 80 38 C 94 30, 106 24, 112 22' fill='none' stroke='url(%23stm)' stroke-width='26' stroke-linecap='round'/><path d='M16 102 C 30 74, 54 54, 80 38 C 94 30, 106 24, 112 22' fill='none' stroke='url(%23stm)' stroke-width='14' stroke-linecap='round'/><path d='M18 100 C 32 74, 56 54, 80 38 C 94 30, 104 26, 108 24' fill='none' stroke='url(%23std)' stroke-width='7' stroke-linecap='round'/></svg>"
     readonly property string sunGlowCoreSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><radialGradient id='sg' cx='64' cy='64' r='60' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(255,250,224)' stop-opacity='0.90'/><stop offset='0.28' stop-color='rgb(246,198,86)' stop-opacity='0.56'/><stop offset='0.64' stop-color='rgb(156,96,24)' stop-opacity='0.22'/><stop offset='1' stop-color='rgb(78,48,14)' stop-opacity='0'/></radialGradient></defs><circle cx='64' cy='64' r='60' fill='url(%23sg)'/></svg>"
-    readonly property string sunPlumeSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 160'><defs><radialGradient id='spl1' cx='92' cy='76' r='82' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(66,38,10)' stop-opacity='0.86'/><stop offset='0.42' stop-color='rgb(186,120,28)' stop-opacity='0.64'/><stop offset='0.78' stop-color='rgb(252,216,112)' stop-opacity='0.24'/><stop offset='1' stop-color='rgb(252,216,112)' stop-opacity='0'/></radialGradient><radialGradient id='spl2' cx='158' cy='70' r='76' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(255,232,148)' stop-opacity='0.82'/><stop offset='0.36' stop-color='rgb(232,166,52)' stop-opacity='0.56'/><stop offset='0.72' stop-color='rgb(148,90,22)' stop-opacity='0.22'/><stop offset='1' stop-color='rgb(92,54,12)' stop-opacity='0'/></radialGradient><radialGradient id='spl3' cx='126' cy='102' r='62' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(36,20,6)' stop-opacity='0.72'/><stop offset='0.50' stop-color='rgb(128,78,20)' stop-opacity='0.42'/><stop offset='1' stop-color='rgb(246,198,86)' stop-opacity='0'/></radialGradient><radialGradient id='spl4' cx='194' cy='90' r='54' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(255,244,196)' stop-opacity='0.68'/><stop offset='0.48' stop-color='rgb(236,174,62)' stop-opacity='0.34'/><stop offset='1' stop-color='rgb(196,132,36)' stop-opacity='0'/></radialGradient></defs><ellipse cx='92' cy='76' rx='82' ry='64' fill='url(%23spl1)'/><ellipse cx='158' cy='70' rx='76' ry='56' fill='url(%23spl2)'/><ellipse cx='126' cy='102' rx='62' ry='46' fill='url(%23spl3)'/><ellipse cx='194' cy='90' rx='54' ry='40' fill='url(%23spl4)'/></svg>"
-    readonly property string sunStreamerSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 96'><defs><linearGradient id='sst1' x1='8' y1='56' x2='248' y2='40' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(255,232,148)' stop-opacity='0'/><stop offset='0.22' stop-color='rgb(242,184,64)' stop-opacity='0.58'/><stop offset='0.62' stop-color='rgb(196,128,32)' stop-opacity='0.38'/><stop offset='1' stop-color='rgb(255,244,196)' stop-opacity='0'/></linearGradient><linearGradient id='sst2' x1='16' y1='52' x2='240' y2='44' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(255,250,224)' stop-opacity='0'/><stop offset='0.28' stop-color='rgb(255,246,204)' stop-opacity='0.88'/><stop offset='0.68' stop-color='rgb(246,198,86)' stop-opacity='0.44'/><stop offset='1' stop-color='rgb(246,198,86)' stop-opacity='0'/></linearGradient><linearGradient id='sst3' x1='12' y1='64' x2='244' y2='48' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(56,32,8)' stop-opacity='0'/><stop offset='0.26' stop-color='rgb(56,32,8)' stop-opacity='0.56'/><stop offset='0.68' stop-color='rgb(112,68,18)' stop-opacity='0.28'/><stop offset='1' stop-color='rgb(112,68,18)' stop-opacity='0'/></linearGradient></defs><path d='M8 58 C 68 22, 140 76, 248 38' fill='none' stroke='url(%23sst1)' stroke-width='34' stroke-linecap='round'/><path d='M12 64 C 74 34, 148 78, 244 48' fill='none' stroke='url(%23sst3)' stroke-width='16' stroke-linecap='round'/><path d='M16 54 C 72 24, 142 70, 240 40' fill='none' stroke='url(%23sst2)' stroke-width='6' stroke-linecap='round'/></svg>"
+    readonly property string sunDustMistSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'><defs><radialGradient id='sdm1' cx='106' cy='116' r='96' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(255,244,202)' stop-opacity='0.34'/><stop offset='0.44' stop-color='rgb(242,194,96)' stop-opacity='0.18'/><stop offset='0.78' stop-color='rgb(196,136,48)' stop-opacity='0.06'/><stop offset='1' stop-color='rgb(196,136,48)' stop-opacity='0'/></radialGradient><radialGradient id='sdm2' cx='158' cy='138' r='88' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(255,232,164)' stop-opacity='0.28'/><stop offset='0.48' stop-color='rgb(220,164,68)' stop-opacity='0.14'/><stop offset='0.82' stop-color='rgb(148,96,32)' stop-opacity='0.04'/><stop offset='1' stop-color='rgb(148,96,32)' stop-opacity='0'/></radialGradient><radialGradient id='sdm3' cx='128' cy='154' r='68' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(112,72,22)' stop-opacity='0.22'/><stop offset='0.58' stop-color='rgb(186,128,44)' stop-opacity='0.08'/><stop offset='1' stop-color='rgb(255,238,184)' stop-opacity='0'/></radialGradient></defs><circle cx='106' cy='116' r='96' fill='url(%23sdm1)'/><circle cx='158' cy='138' r='88' fill='url(%23sdm2)'/><circle cx='128' cy='154' r='68' fill='url(%23sdm3)'/><circle cx='78' cy='96' r='1.3' fill='rgb(255,248,220)' opacity='0.72'/><circle cx='116' cy='82' r='1.8' fill='rgb(255,240,188)' opacity='0.64'/><circle cx='164' cy='92' r='1.1' fill='rgb(255,250,228)' opacity='0.78'/><circle cx='192' cy='118' r='1.6' fill='rgb(252,228,156)' opacity='0.54'/><circle cx='144' cy='124' r='2.0' fill='rgb(255,246,214)' opacity='0.66'/><circle cx='96' cy='136' r='1.0' fill='rgb(255,250,228)' opacity='0.70'/><circle cx='66' cy='148' r='1.5' fill='rgb(252,226,148)' opacity='0.48'/><circle cx='128' cy='168' r='1.2' fill='rgb(255,244,204)' opacity='0.62'/><circle cx='178' cy='164' r='1.7' fill='rgb(255,236,172)' opacity='0.58'/><circle cx='152' cy='190' r='0.9' fill='rgb(255,250,232)' opacity='0.68'/><circle cx='104' cy='182' r='1.4' fill='rgb(252,224,144)' opacity='0.46'/><circle cx='138' cy='66' r='1.0' fill='rgb(255,248,220)' opacity='0.58'/><circle cx='88' cy='118' r='0.8' fill='rgb(255,252,236)' opacity='0.74'/><circle cx='176' cy='136' r='1.2' fill='rgb(255,242,196)' opacity='0.62'/></svg>"
+    readonly property string sunSilkWispSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 384 128'><defs><linearGradient id='sswv' x1='10' y1='64' x2='374' y2='64' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(255,238,176)' stop-opacity='0'/><stop offset='0.24' stop-color='rgb(246,204,108)' stop-opacity='0.18'/><stop offset='0.58' stop-color='rgb(232,178,78)' stop-opacity='0.14'/><stop offset='0.84' stop-color='rgb(255,244,204)' stop-opacity='0.08'/><stop offset='1' stop-color='rgb(255,248,224)' stop-opacity='0'/></linearGradient><linearGradient id='sswf1' x1='18' y1='64' x2='366' y2='64' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(255,246,208)' stop-opacity='0'/><stop offset='0.28' stop-color='rgb(255,238,176)' stop-opacity='0.46'/><stop offset='0.62' stop-color='rgb(242,194,92)' stop-opacity='0.34'/><stop offset='1' stop-color='rgb(255,248,224)' stop-opacity='0'/></linearGradient><linearGradient id='sswf2' x1='30' y1='64' x2='354' y2='64' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(255,252,236)' stop-opacity='0'/><stop offset='0.34' stop-color='rgb(255,250,224)' stop-opacity='0.78'/><stop offset='0.70' stop-color='rgb(255,230,152)' stop-opacity='0.38'/><stop offset='1' stop-color='rgb(255,250,224)' stop-opacity='0'/></linearGradient></defs><path d='M10 76 C 92 22, 198 108, 304 42 C 338 24, 358 36, 374 44' fill='none' stroke='url(%23sswv)' stroke-width='15' stroke-linecap='round'/><path d='M18 72 C 98 28, 192 98, 294 46 C 328 28, 352 40, 366 48' fill='none' stroke='url(%23sswf1)' stroke-width='4.8' stroke-linecap='round'/><path d='M28 82 C 118 46, 214 106, 316 54 C 336 44, 348 48, 358 54' fill='none' stroke='url(%23sswf1)' stroke-width='2.4' stroke-linecap='round'/><path d='M34 66 C 114 26, 206 88, 308 42 C 326 34, 342 36, 354 42' fill='none' stroke='url(%23sswf2)' stroke-width='1.3' stroke-linecap='round'/><circle cx='96' cy='48' r='1.6' fill='rgb(255,250,228)' opacity='0.76'/><circle cx='162' cy='70' r='1.2' fill='rgb(255,244,200)' opacity='0.68'/><circle cx='226' cy='82' r='1.8' fill='rgb(255,250,224)' opacity='0.74'/><circle cx='278' cy='58' r='1.1' fill='rgb(255,242,192)' opacity='0.70'/><circle cx='318' cy='40' r='1.4' fill='rgb(255,252,236)' opacity='0.64'/><circle cx='130' cy='56' r='0.9' fill='rgb(255,250,228)' opacity='0.62'/></svg>"
+    readonly property string sunHaloSpeckSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><radialGradient id='shs' cx='32' cy='32' r='26' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(255,252,238)' stop-opacity='0.92'/><stop offset='0.22' stop-color='rgb(255,232,158)' stop-opacity='0.42'/><stop offset='0.58' stop-color='rgb(232,176,72)' stop-opacity='0.14'/><stop offset='1' stop-color='rgb(232,176,72)' stop-opacity='0'/></radialGradient></defs><circle cx='32' cy='32' r='26' fill='url(%23shs)'/><ellipse cx='32' cy='32' rx='22' ry='2.0' fill='rgb(255,248,220)' opacity='0.24'/><circle cx='32' cy='32' r='3.5' fill='rgb(255,252,240)' opacity='0.94'/></svg>"
     readonly property string sunMoteColor: "#fff0b8"
 
     // Moonbeam darker shadow-purple palette
@@ -406,8 +407,9 @@ QtObject {
     readonly property string moonShadowCoreSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><radialGradient id='ms' cx='64' cy='64' r='56' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(6,4,12)' stop-opacity='0.90'/><stop offset='0.45' stop-color='rgb(22,14,38)' stop-opacity='0.56'/><stop offset='0.78' stop-color='rgb(22,14,38)' stop-opacity='0.16'/><stop offset='1' stop-color='rgb(22,14,38)' stop-opacity='0'/></radialGradient></defs><circle cx='64' cy='64' r='56' fill='url(%23ms)'/></svg>"
     readonly property string moonTendrilSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><linearGradient id='mtm' x1='16' y1='102' x2='112' y2='22' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(112,92,164)' stop-opacity='0'/><stop offset='0.22' stop-color='rgb(112,92,164)' stop-opacity='0.24'/><stop offset='0.65' stop-color='rgb(84,64,132)' stop-opacity='0.14'/><stop offset='1' stop-color='rgb(84,64,132)' stop-opacity='0'/></linearGradient><linearGradient id='mtd' x1='20' y1='98' x2='106' y2='26' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(10,7,20)' stop-opacity='0'/><stop offset='0.26' stop-color='rgb(10,7,20)' stop-opacity='0.52'/><stop offset='0.68' stop-color='rgb(20,14,36)' stop-opacity='0.24'/><stop offset='1' stop-color='rgb(20,14,36)' stop-opacity='0'/></linearGradient></defs><path d='M16 102 C 30 74, 54 54, 80 38 C 94 30, 106 24, 112 22' fill='none' stroke='url(%23mtm)' stroke-width='26' stroke-linecap='round'/><path d='M16 102 C 30 74, 54 54, 80 38 C 94 30, 106 24, 112 22' fill='none' stroke='url(%23mtm)' stroke-width='14' stroke-linecap='round'/><path d='M18 100 C 32 74, 56 54, 80 38 C 94 30, 104 26, 108 24' fill='none' stroke='url(%23mtd)' stroke-width='7' stroke-linecap='round'/></svg>"
     readonly property string moonGlowCoreSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><radialGradient id='mg' cx='64' cy='64' r='60' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(206,196,238)' stop-opacity='0.78'/><stop offset='0.28' stop-color='rgb(116,96,168)' stop-opacity='0.44'/><stop offset='0.64' stop-color='rgb(16,10,28)' stop-opacity='0.28'/><stop offset='1' stop-color='rgb(6,4,12)' stop-opacity='0'/></radialGradient></defs><circle cx='64' cy='64' r='60' fill='url(%23mg)'/></svg>"
-    readonly property string moonPlumeSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 160'><defs><radialGradient id='mpl1' cx='92' cy='76' r='82' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(10,7,20)' stop-opacity='0.92'/><stop offset='0.42' stop-color='rgb(56,38,96)' stop-opacity='0.72'/><stop offset='0.78' stop-color='rgb(138,116,196)' stop-opacity='0.26'/><stop offset='1' stop-color='rgb(138,116,196)' stop-opacity='0'/></radialGradient><radialGradient id='mpl2' cx='158' cy='70' r='76' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(186,170,232)' stop-opacity='0.74'/><stop offset='0.36' stop-color='rgb(92,70,148)' stop-opacity='0.58'/><stop offset='0.72' stop-color='rgb(30,20,54)' stop-opacity='0.34'/><stop offset='1' stop-color='rgb(12,8,22)' stop-opacity='0'/></radialGradient><radialGradient id='mpl3' cx='126' cy='102' r='62' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(6,4,14)' stop-opacity='0.88'/><stop offset='0.50' stop-color='rgb(38,26,68)' stop-opacity='0.52'/><stop offset='1' stop-color='rgb(112,92,164)' stop-opacity='0'/></radialGradient><radialGradient id='mpl4' cx='194' cy='90' r='54' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(214,204,242)' stop-opacity='0.64'/><stop offset='0.48' stop-color='rgb(116,96,168)' stop-opacity='0.34'/><stop offset='1' stop-color='rgb(68,50,108)' stop-opacity='0'/></radialGradient></defs><ellipse cx='92' cy='76' rx='82' ry='64' fill='url(%23mpl1)'/><ellipse cx='158' cy='70' rx='76' ry='56' fill='url(%23mpl2)'/><ellipse cx='126' cy='102' rx='62' ry='46' fill='url(%23mpl3)'/><ellipse cx='194' cy='90' rx='54' ry='40' fill='url(%23mpl4)'/></svg>"
-    readonly property string moonStreamerSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 96'><defs><linearGradient id='mst1' x1='8' y1='56' x2='248' y2='40' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(156,134,214)' stop-opacity='0'/><stop offset='0.22' stop-color='rgb(98,74,158)' stop-opacity='0.62'/><stop offset='0.62' stop-color='rgb(48,34,84)' stop-opacity='0.46'/><stop offset='1' stop-color='rgb(192,178,236)' stop-opacity='0'/></linearGradient><linearGradient id='mst2' x1='16' y1='52' x2='240' y2='44' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(228,220,250)' stop-opacity='0'/><stop offset='0.28' stop-color='rgb(212,202,244)' stop-opacity='0.86'/><stop offset='0.68' stop-color='rgb(122,102,174)' stop-opacity='0.44'/><stop offset='1' stop-color='rgb(122,102,174)' stop-opacity='0'/></linearGradient><linearGradient id='mst3' x1='12' y1='64' x2='244' y2='48' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(8,6,18)' stop-opacity='0'/><stop offset='0.26' stop-color='rgb(8,6,18)' stop-opacity='0.72'/><stop offset='0.68' stop-color='rgb(24,16,44)' stop-opacity='0.38'/><stop offset='1' stop-color='rgb(24,16,44)' stop-opacity='0'/></linearGradient></defs><path d='M8 58 C 68 22, 140 76, 248 38' fill='none' stroke='url(%23mst1)' stroke-width='34' stroke-linecap='round'/><path d='M12 64 C 74 34, 148 78, 244 48' fill='none' stroke='url(%23mst3)' stroke-width='16' stroke-linecap='round'/><path d='M16 54 C 72 24, 142 70, 240 40' fill='none' stroke='url(%23mst2)' stroke-width='6' stroke-linecap='round'/></svg>"
+    readonly property string moonDustMistSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'><defs><radialGradient id='mdm1' cx='106' cy='116' r='96' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(176,162,226)' stop-opacity='0.34'/><stop offset='0.44' stop-color='rgb(104,84,158)' stop-opacity='0.20'/><stop offset='0.78' stop-color='rgb(48,34,82)' stop-opacity='0.08'/><stop offset='1' stop-color='rgb(48,34,82)' stop-opacity='0'/></radialGradient><radialGradient id='mdm2' cx='158' cy='138' r='88' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(154,136,210)' stop-opacity='0.28'/><stop offset='0.48' stop-color='rgb(82,62,132)' stop-opacity='0.16'/><stop offset='0.82' stop-color='rgb(28,18,52)' stop-opacity='0.05'/><stop offset='1' stop-color='rgb(28,18,52)' stop-opacity='0'/></radialGradient><radialGradient id='mdm3' cx='128' cy='154' r='68' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(18,12,34)' stop-opacity='0.30'/><stop offset='0.58' stop-color='rgb(72,54,118)' stop-opacity='0.10'/><stop offset='1' stop-color='rgb(192,180,234)' stop-opacity='0'/></radialGradient></defs><circle cx='106' cy='116' r='96' fill='url(%23mdm1)'/><circle cx='158' cy='138' r='88' fill='url(%23mdm2)'/><circle cx='128' cy='154' r='68' fill='url(%23mdm3)'/><circle cx='78' cy='96' r='1.3' fill='rgb(228,220,250)' opacity='0.76'/><circle cx='116' cy='82' r='1.8' fill='rgb(206,194,242)' opacity='0.66'/><circle cx='164' cy='92' r='1.1' fill='rgb(236,230,255)' opacity='0.80'/><circle cx='192' cy='118' r='1.6' fill='rgb(192,176,236)' opacity='0.56'/><circle cx='144' cy='124' r='2.0' fill='rgb(224,216,250)' opacity='0.68'/><circle cx='96' cy='136' r='1.0' fill='rgb(236,230,255)' opacity='0.72'/><circle cx='66' cy='148' r='1.5' fill='rgb(188,172,232)' opacity='0.50'/><circle cx='128' cy='168' r='1.2' fill='rgb(218,208,248)' opacity='0.64'/><circle cx='178' cy='164' r='1.7' fill='rgb(202,188,240)' opacity='0.58'/><circle cx='152' cy='190' r='0.9' fill='rgb(236,230,255)' opacity='0.70'/><circle cx='104' cy='182' r='1.4' fill='rgb(184,168,230)' opacity='0.48'/><circle cx='138' cy='66' r='1.0' fill='rgb(228,220,250)' opacity='0.60'/><circle cx='88' cy='118' r='0.8' fill='rgb(240,236,255)' opacity='0.76'/><circle cx='176' cy='136' r='1.2' fill='rgb(214,204,246)' opacity='0.64'/></svg>"
+    readonly property string moonSilkWispSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 384 128'><defs><linearGradient id='mswv' x1='10' y1='64' x2='374' y2='64' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(176,162,226)' stop-opacity='0'/><stop offset='0.24' stop-color='rgb(118,96,174)' stop-opacity='0.20'/><stop offset='0.58' stop-color='rgb(74,56,124)' stop-opacity='0.16'/><stop offset='0.84' stop-color='rgb(206,196,242)' stop-opacity='0.09'/><stop offset='1' stop-color='rgb(226,218,250)' stop-opacity='0'/></linearGradient><linearGradient id='mswf1' x1='18' y1='64' x2='366' y2='64' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(214,204,244)' stop-opacity='0'/><stop offset='0.28' stop-color='rgb(188,174,234)' stop-opacity='0.48'/><stop offset='0.62' stop-color='rgb(122,100,180)' stop-opacity='0.36'/><stop offset='1' stop-color='rgb(226,218,250)' stop-opacity='0'/></linearGradient><linearGradient id='mswf2' x1='30' y1='64' x2='354' y2='64' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(240,236,255)' stop-opacity='0'/><stop offset='0.34' stop-color='rgb(232,226,255)' stop-opacity='0.78'/><stop offset='0.70' stop-color='rgb(178,162,228)' stop-opacity='0.40'/><stop offset='1' stop-color='rgb(236,230,255)' stop-opacity='0'/></linearGradient></defs><path d='M10 76 C 92 22, 198 108, 304 42 C 338 24, 358 36, 374 44' fill='none' stroke='url(%23mswv)' stroke-width='15' stroke-linecap='round'/><path d='M18 72 C 98 28, 192 98, 294 46 C 328 28, 352 40, 366 48' fill='none' stroke='url(%23mswf1)' stroke-width='4.8' stroke-linecap='round'/><path d='M28 82 C 118 46, 214 106, 316 54 C 336 44, 348 48, 358 54' fill='none' stroke='url(%23mswf1)' stroke-width='2.4' stroke-linecap='round'/><path d='M34 66 C 114 26, 206 88, 308 42 C 326 34, 342 36, 354 42' fill='none' stroke='url(%23mswf2)' stroke-width='1.3' stroke-linecap='round'/><circle cx='96' cy='48' r='1.6' fill='rgb(236,230,255)' opacity='0.78'/><circle cx='162' cy='70' r='1.2' fill='rgb(214,204,244)' opacity='0.68'/><circle cx='226' cy='82' r='1.8' fill='rgb(232,224,255)' opacity='0.74'/><circle cx='278' cy='58' r='1.1' fill='rgb(206,194,242)' opacity='0.70'/><circle cx='318' cy='40' r='1.4' fill='rgb(240,236,255)' opacity='0.66'/><circle cx='130' cy='56' r='0.9' fill='rgb(236,230,255)' opacity='0.64'/></svg>"
+    readonly property string moonHaloSpeckSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><radialGradient id='mhs' cx='32' cy='32' r='26' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(242,238,255)' stop-opacity='0.92'/><stop offset='0.22' stop-color='rgb(184,168,236)' stop-opacity='0.44'/><stop offset='0.58' stop-color='rgb(108,86,168)' stop-opacity='0.16'/><stop offset='1' stop-color='rgb(108,86,168)' stop-opacity='0'/></radialGradient></defs><circle cx='32' cy='32' r='26' fill='url(%23mhs)'/><ellipse cx='32' cy='32' rx='22' ry='2.0' fill='rgb(228,220,255)' opacity='0.24'/><circle cx='32' cy='32' r='3.5' fill='rgb(244,240,255)' opacity='0.94'/></svg>"
     readonly property string moonMoteColor: "#c8bce8"
 
     property point lastPos: Qt.point(0, 0)
@@ -814,6 +816,29 @@ QtObject {
         }
         var u = (x - peakAt) / rem;
         return Math.pow(1 - u, 1.75);
+    }
+
+    function easeOutQuart(t) {
+        var u = 1 - Math.max(0, Math.min(1, t));
+        return 1 - u * u * u * u;
+    }
+
+    function easeInOutSine(t) {
+        var x = Math.max(0, Math.min(1, t));
+        return 0.5 * (1 - Math.cos(Math.PI * x));
+    }
+
+    function softFade(t, peakAt) {
+        var x = Math.max(0, Math.min(1, t));
+        if (x < peakAt) {
+            return peakAt > 0 ? root.easeInOutSine(x / peakAt) : 1;
+        }
+        var rem = 1 - peakAt;
+        if (rem <= 0) {
+            return 0;
+        }
+        var u = (x - peakAt) / rem;
+        return Math.pow(1 - u, 2.2);
     }
 
     property QuickWindow.Window departureOverlay: QuickWindow.Window {
@@ -1337,7 +1362,7 @@ QtObject {
         height: 400
         visible: false
 
-        readonly property int pad: 140
+        readonly property int pad: 160
         property real progress: 0
         property real winX: pad
         property real winY: pad
@@ -1350,88 +1375,98 @@ QtObject {
         property real seedB: 0
         property bool useSun: true
         property bool loggedFrame: false
-        readonly property real wipe: root.easeInOutCubic(Math.min(1, progress / 0.44))
-        readonly property real riftX: sweepRight ? (winX + winW * wipe) : (winX + winW * (1 - wipe))
 
-        // Layer 2: 6 massive contiguous billows forming a rolling smoke veil across the full window.
+        // Layer 1: 10 sheer dusty-mist veils blooming lazily across the window (0.00 -> 0.88).
         readonly property var veilDefs: [
-            { u: 0.14, v: 0.28, s0: 480, s1: 860, travel: 220, lift: 44, jit: 0.00, end: 0.80, tilt: -6,  op: 0.72 },
-            { u: 0.18, v: 0.74, s0: 500, s1: 900, travel: 240, lift: 32, jit: 0.02, end: 0.82, tilt:  5,  op: 0.70 },
-            { u: 0.48, v: 0.34, s0: 520, s1: 920, travel: 280, lift: 48, jit: 0.01, end: 0.84, tilt:  4,  op: 0.74 },
-            { u: 0.52, v: 0.72, s0: 460, s1: 840, travel: 260, lift: 36, jit: 0.03, end: 0.82, tilt: -5,  op: 0.70 },
-            { u: 0.82, v: 0.30, s0: 470, s1: 850, travel: 340, lift: 52, jit: 0.02, end: 0.84, tilt: -4,  op: 0.72 },
-            { u: 0.84, v: 0.74, s0: 450, s1: 820, travel: 360, lift: 34, jit: 0.04, end: 0.84, tilt:  7,  op: 0.68 }
+            { u: 0.12, v: 0.24, s0: 360, s1: 600, drift:  76, lift: 42, jit: 0.00, end: 0.84, rot: -10, op: 0.34 },
+            { u: 0.16, v: 0.68, s0: 380, s1: 640, drift:  84, lift: 36, jit: 0.03, end: 0.86, rot:   8, op: 0.30 },
+            { u: 0.32, v: 0.18, s0: 340, s1: 580, drift:  96, lift: 52, jit: 0.02, end: 0.85, rot:  12, op: 0.32 },
+            { u: 0.36, v: 0.56, s0: 480, s1: 820, drift: 112, lift: 44, jit: 0.01, end: 0.88, rot:  -6, op: 0.38 },
+            { u: 0.38, v: 0.84, s0: 360, s1: 610, drift:  92, lift: 35, jit: 0.04, end: 0.86, rot: -12, op: 0.28 },
+            { u: 0.56, v: 0.30, s0: 520, s1: 880, drift: 128, lift: 56, jit: 0.02, end: 0.88, rot:   7, op: 0.40 },
+            { u: 0.60, v: 0.72, s0: 440, s1: 760, drift: 118, lift: 40, jit: 0.03, end: 0.87, rot:  -9, op: 0.34 },
+            { u: 0.76, v: 0.20, s0: 360, s1: 620, drift: 142, lift: 62, jit: 0.04, end: 0.86, rot:  14, op: 0.30 },
+            { u: 0.82, v: 0.54, s0: 420, s1: 720, drift: 158, lift: 48, jit: 0.01, end: 0.88, rot:  -8, op: 0.34 },
+            { u: 0.88, v: 0.82, s0: 340, s1: 560, drift: 148, lift: 38, jit: 0.05, end: 0.86, rot:  11, op: 0.26 }
         ]
 
-        // Layer 3: 22 staggered directional billowing plumes ignited as the dissolve rift hits each column.
-        readonly property var plumeDefs: [
-            { u: 0.04, v: 0.08, s0: 250, s1: 500, travel: 240, cross: -48, lift: 64, jit: 0.01, dur: 0.64, tilt: -14, op: 0.78 },
-            { u: 0.08, v: 0.40, s0: 280, s1: 540, travel: 280, cross: -22, lift: 42, jit: 0.03, dur: 0.66, tilt:  10, op: 0.82 },
-            { u: 0.06, v: 0.72, s0: 260, s1: 510, travel: 260, cross:  34, lift: 32, jit: 0.02, dur: 0.64, tilt:  -8, op: 0.78 },
-            { u: 0.14, v: 0.94, s0: 240, s1: 480, travel: 250, cross:  44, lift: 28, jit: 0.05, dur: 0.62, tilt:  12, op: 0.74 },
-            { u: 0.24, v: 0.16, s0: 270, s1: 520, travel: 320, cross: -54, lift: 58, jit: 0.00, dur: 0.66, tilt: -10, op: 0.80 },
-            { u: 0.28, v: 0.52, s0: 290, s1: 540, travel: 360, cross:  14, lift: 40, jit: 0.04, dur: 0.68, tilt:   6, op: 0.82 },
-            { u: 0.26, v: 0.84, s0: 260, s1: 500, travel: 300, cross:  42, lift: 30, jit: 0.02, dur: 0.65, tilt: -12, op: 0.76 },
-            { u: 0.38, v: 0.05, s0: 250, s1: 490, travel: 340, cross: -60, lift: 68, jit: 0.03, dur: 0.66, tilt:  16, op: 0.76 },
-            { u: 0.42, v: 0.36, s0: 290, s1: 530, travel: 390, cross: -18, lift: 44, jit: 0.01, dur: 0.68, tilt:  -6, op: 0.84 },
-            { u: 0.44, v: 0.68, s0: 280, s1: 520, travel: 380, cross:  26, lift: 34, jit: 0.05, dur: 0.66, tilt:   9, op: 0.80 },
-            { u: 0.48, v: 0.96, s0: 245, s1: 480, travel: 330, cross:  52, lift: 24, jit: 0.04, dur: 0.62, tilt: -14, op: 0.74 },
-            { u: 0.58, v: 0.14, s0: 270, s1: 520, travel: 410, cross: -46, lift: 62, jit: 0.02, dur: 0.66, tilt:  12, op: 0.80 },
-            { u: 0.62, v: 0.48, s0: 300, s1: 540, travel: 440, cross:   8, lift: 42, jit: 0.00, dur: 0.70, tilt:  -9, op: 0.84 },
-            { u: 0.60, v: 0.82, s0: 265, s1: 500, travel: 390, cross:  38, lift: 32, jit: 0.03, dur: 0.64, tilt:  11, op: 0.78 },
-            { u: 0.72, v: 0.06, s0: 250, s1: 490, travel: 420, cross: -56, lift: 66, jit: 0.05, dur: 0.66, tilt: -16, op: 0.76 },
-            { u: 0.76, v: 0.34, s0: 285, s1: 530, travel: 460, cross: -24, lift: 46, jit: 0.02, dur: 0.68, tilt:   8, op: 0.82 },
-            { u: 0.74, v: 0.66, s0: 275, s1: 515, travel: 450, cross:  28, lift: 36, jit: 0.04, dur: 0.65, tilt: -10, op: 0.80 },
-            { u: 0.78, v: 0.94, s0: 240, s1: 470, travel: 400, cross:  48, lift: 26, jit: 0.01, dur: 0.62, tilt:  14, op: 0.74 },
-            { u: 0.88, v: 0.16, s0: 265, s1: 510, travel: 470, cross: -42, lift: 58, jit: 0.03, dur: 0.66, tilt:  10, op: 0.78 },
-            { u: 0.92, v: 0.46, s0: 295, s1: 540, travel: 480, cross: -10, lift: 40, jit: 0.00, dur: 0.68, tilt:  -8, op: 0.82 },
-            { u: 0.90, v: 0.76, s0: 260, s1: 500, travel: 460, cross:  36, lift: 30, jit: 0.04, dur: 0.64, tilt:  12, op: 0.76 },
-            { u: 0.96, v: 0.92, s0: 240, s1: 470, travel: 430, cross:  44, lift: 24, jit: 0.02, dur: 0.62, tilt: -12, op: 0.74 }
+        // Layer 3: 18 flowy gossamer silk wisps drifting upward and gently leaning along departAngle.
+        readonly property var wispDefs: [
+            { u: 0.08, v: 0.14, w0: 260, w1: 480, drift:  82, lift:  86, sway:  24, ph: 0.4, jit: 0.02, dur: 0.78, tilt: -18, rotD:  18, op: 0.56 },
+            { u: 0.14, v: 0.48, w0: 310, w1: 560, drift:  96, lift:  64, sway: -22, ph: 1.2, jit: 0.04, dur: 0.80, tilt:  12, rotD: -16, op: 0.60 },
+            { u: 0.12, v: 0.82, w0: 240, w1: 440, drift:  74, lift:  52, sway:  20, ph: 2.1, jit: 0.06, dur: 0.76, tilt: -22, rotD:  20, op: 0.46 },
+            { u: 0.24, v: 0.26, w0: 280, w1: 510, drift: 108, lift:  94, sway: -26, ph: 0.8, jit: 0.03, dur: 0.82, tilt:   8, rotD:  14, op: 0.58 },
+            { u: 0.28, v: 0.66, w0: 300, w1: 540, drift: 102, lift:  58, sway:  28, ph: 3.0, jit: 0.05, dur: 0.78, tilt: -14, rotD: -22, op: 0.52 },
+            { u: 0.36, v: 0.08, w0: 250, w1: 460, drift: 118, lift: 102, sway: -18, ph: 1.7, jit: 0.02, dur: 0.80, tilt:  20, rotD:  16, op: 0.48 },
+            { u: 0.42, v: 0.42, w0: 320, w1: 580, drift: 126, lift:  72, sway:  26, ph: 2.6, jit: 0.04, dur: 0.82, tilt:  -6, rotD: -18, op: 0.64 },
+            { u: 0.44, v: 0.78, w0: 270, w1: 490, drift: 114, lift:  48, sway: -24, ph: 0.2, jit: 0.07, dur: 0.76, tilt:  16, rotD:  22, op: 0.44 },
+            { u: 0.52, v: 0.18, w0: 310, w1: 560, drift: 138, lift:  98, sway:  22, ph: 3.4, jit: 0.03, dur: 0.82, tilt: -12, rotD: -14, op: 0.60 },
+            { u: 0.56, v: 0.54, w0: 300, w1: 550, drift: 146, lift:  68, sway: -28, ph: 1.0, jit: 0.05, dur: 0.80, tilt:  10, rotD:  19, op: 0.56 },
+            { u: 0.58, v: 0.90, w0: 240, w1: 430, drift: 122, lift:  42, sway:  20, ph: 2.2, jit: 0.08, dur: 0.74, tilt: -18, rotD: -16, op: 0.40 },
+            { u: 0.66, v: 0.32, w0: 290, w1: 520, drift: 152, lift:  84, sway: -22, ph: 0.6, jit: 0.02, dur: 0.80, tilt:  14, rotD:  20, op: 0.54 },
+            { u: 0.70, v: 0.68, w0: 280, w1: 510, drift: 144, lift:  54, sway:  26, ph: 2.9, jit: 0.06, dur: 0.78, tilt: -10, rotD: -20, op: 0.50 },
+            { u: 0.76, v: 0.12, w0: 260, w1: 470, drift: 162, lift: 105, sway: -20, ph: 1.5, jit: 0.04, dur: 0.80, tilt: -20, rotD:  15, op: 0.46 },
+            { u: 0.80, v: 0.44, w0: 310, w1: 560, drift: 168, lift:  74, sway:  24, ph: 3.1, jit: 0.03, dur: 0.82, tilt:   9, rotD: -18, op: 0.58 },
+            { u: 0.84, v: 0.78, w0: 250, w1: 460, drift: 154, lift:  46, sway: -24, ph: 0.9, jit: 0.07, dur: 0.76, tilt:  18, rotD:  22, op: 0.42 },
+            { u: 0.90, v: 0.26, w0: 270, w1: 490, drift: 170, lift:  88, sway:  22, ph: 2.4, jit: 0.05, dur: 0.78, tilt: -15, rotD: -17, op: 0.48 },
+            { u: 0.92, v: 0.62, w0: 245, w1: 440, drift: 164, lift:  58, sway: -20, ph: 1.8, jit: 0.06, dur: 0.76, tilt:  11, rotD:  14, op: 0.38 }
         ]
 
-        // Layer 4: 10 long wind-sheared smoke & light streamers whipping toward the destination monitor.
-        readonly property var streamerDefs: [
-            { u: 0.16, v: 0.10, w0: 360, w1: 720, h0: 110, h1: 180, travel: 300, cross: -36, jit: 0.02, dur: 0.68, tilt: -10, op: 0.80 },
-            { u: 0.30, v: 0.28, w0: 400, w1: 780, h0: 120, h1: 196, travel: 380, cross: -18, jit: 0.05, dur: 0.70, tilt:   6, op: 0.84 },
-            { u: 0.20, v: 0.56, w0: 350, w1: 690, h0: 108, h1: 174, travel: 340, cross:  16, jit: 0.01, dur: 0.66, tilt:  -8, op: 0.76 },
-            { u: 0.36, v: 0.84, w0: 370, w1: 730, h0: 112, h1: 182, travel: 360, cross:  32, jit: 0.06, dur: 0.68, tilt:  11, op: 0.78 },
-            { u: 0.50, v: 0.18, w0: 420, w1: 780, h0: 126, h1: 204, travel: 460, cross: -28, jit: 0.00, dur: 0.72, tilt:  -6, op: 0.86 },
-            { u: 0.56, v: 0.48, w0: 410, w1: 760, h0: 122, h1: 198, travel: 500, cross:   6, jit: 0.04, dur: 0.70, tilt:   8, op: 0.84 },
-            { u: 0.62, v: 0.78, w0: 360, w1: 710, h0: 110, h1: 178, travel: 440, cross:  26, jit: 0.03, dur: 0.68, tilt: -12, op: 0.78 },
-            { u: 0.76, v: 0.22, w0: 390, w1: 750, h0: 118, h1: 192, travel: 520, cross: -22, jit: 0.05, dur: 0.70, tilt:   9, op: 0.82 },
-            { u: 0.82, v: 0.58, w0: 400, w1: 770, h0: 120, h1: 196, travel: 540, cross:  14, jit: 0.02, dur: 0.70, tilt:  -7, op: 0.84 },
-            { u: 0.88, v: 0.88, w0: 340, w1: 680, h0: 104, h1: 168, travel: 480, cross:  28, jit: 0.06, dur: 0.66, tilt:  12, op: 0.74 }
+        // Layer 4: 12 shimmering bokeh light specks slowly rising and twinkling to the very end.
+        readonly property var speckDefs: [
+            { u: 0.10, v: 0.20, sz: 28, drift:  72, lift:  84, sway:  20, ph: 0.3, lag: 0.04, dur: 0.92 },
+            { u: 0.18, v: 0.64, sz: 22, drift:  86, lift:  66, sway: -18, ph: 1.4, lag: 0.08, dur: 0.90 },
+            { u: 0.28, v: 0.36, sz: 38, drift: 104, lift:  92, sway:  24, ph: 2.5, lag: 0.05, dur: 0.94 },
+            { u: 0.34, v: 0.80, sz: 20, drift:  90, lift:  58, sway: -16, ph: 0.9, lag: 0.10, dur: 0.88 },
+            { u: 0.46, v: 0.16, sz: 34, drift: 122, lift: 106, sway:  22, ph: 3.1, lag: 0.04, dur: 0.95 },
+            { u: 0.50, v: 0.52, sz: 42, drift: 132, lift:  78, sway: -24, ph: 1.8, lag: 0.06, dur: 0.94 },
+            { u: 0.56, v: 0.84, sz: 24, drift: 116, lift:  62, sway:  18, ph: 2.9, lag: 0.11, dur: 0.89 },
+            { u: 0.66, v: 0.28, sz: 30, drift: 140, lift:  96, sway: -20, ph: 0.5, lag: 0.07, dur: 0.92 },
+            { u: 0.72, v: 0.62, sz: 26, drift: 136, lift:  72, sway:  22, ph: 2.1, lag: 0.09, dur: 0.90 },
+            { u: 0.80, v: 0.18, sz: 18, drift: 148, lift: 110, sway: -18, ph: 3.6, lag: 0.12, dur: 0.88 },
+            { u: 0.86, v: 0.50, sz: 36, drift: 156, lift:  82, sway:  20, ph: 1.1, lag: 0.06, dur: 0.93 },
+            { u: 0.90, v: 0.78, sz: 22, drift: 144, lift:  64, sway: -16, ph: 2.7, lag: 0.10, dur: 0.90 }
         ]
 
-        // Layer 5: 24 fast embers & directional streak sparks erupting from the dissolve front.
-        readonly property var sparkDefs: [
-            { u: 0.08, v: 0.08, len: 24, th: 3.0, travel: 340, cross: -48, jit: 0.02, dur: 0.58, streak: true },
-            { u: 0.14, v: 0.24, len: 5,  th: 5.0, travel: 280, cross: -26, jit: 0.05, dur: 0.62, streak: false },
-            { u: 0.12, v: 0.44, len: 30, th: 3.2, travel: 420, cross: -10, jit: 0.01, dur: 0.60, streak: true },
-            { u: 0.18, v: 0.62, len: 4,  th: 4.0, travel: 310, cross:  18, jit: 0.06, dur: 0.64, streak: false },
-            { u: 0.16, v: 0.82, len: 22, th: 2.8, travel: 360, cross:  42, jit: 0.03, dur: 0.58, streak: true },
-            { u: 0.26, v: 0.14, len: 28, th: 3.4, travel: 400, cross: -38, jit: 0.04, dur: 0.60, streak: true },
-            { u: 0.32, v: 0.36, len: 6,  th: 6.0, travel: 320, cross: -14, jit: 0.00, dur: 0.64, streak: false },
-            { u: 0.34, v: 0.54, len: 32, th: 3.5, travel: 480, cross:  12, jit: 0.02, dur: 0.62, streak: true },
-            { u: 0.30, v: 0.74, len: 5,  th: 5.0, travel: 300, cross:  30, jit: 0.07, dur: 0.60, streak: false },
-            { u: 0.38, v: 0.90, len: 20, th: 2.6, travel: 380, cross:  48, jit: 0.03, dur: 0.58, streak: true },
-            { u: 0.46, v: 0.08, len: 26, th: 3.0, travel: 440, cross: -44, jit: 0.05, dur: 0.60, streak: true },
-            { u: 0.50, v: 0.30, len: 6,  th: 6.0, travel: 360, cross: -18, jit: 0.01, dur: 0.62, streak: false },
-            { u: 0.52, v: 0.50, len: 32, th: 4.0, travel: 520, cross:   4, jit: 0.04, dur: 0.64, streak: true },
-            { u: 0.48, v: 0.70, len: 5,  th: 5.0, travel: 340, cross:  24, jit: 0.06, dur: 0.60, streak: false },
-            { u: 0.56, v: 0.88, len: 24, th: 3.0, travel: 420, cross:  40, jit: 0.02, dur: 0.58, streak: true },
-            { u: 0.64, v: 0.16, len: 30, th: 3.2, travel: 480, cross: -34, jit: 0.03, dur: 0.62, streak: true },
-            { u: 0.68, v: 0.40, len: 4,  th: 4.0, travel: 350, cross:  -8, jit: 0.00, dur: 0.60, streak: false },
-            { u: 0.66, v: 0.64, len: 28, th: 3.4, travel: 460, cross:  20, jit: 0.05, dur: 0.62, streak: true },
-            { u: 0.72, v: 0.84, len: 5,  th: 5.0, travel: 330, cross:  36, jit: 0.04, dur: 0.58, streak: false },
-            { u: 0.80, v: 0.12, len: 22, th: 2.8, travel: 500, cross: -36, jit: 0.02, dur: 0.60, streak: true },
-            { u: 0.84, v: 0.34, len: 6,  th: 6.0, travel: 380, cross: -12, jit: 0.06, dur: 0.62, streak: false },
-            { u: 0.86, v: 0.56, len: 30, th: 3.6, travel: 540, cross:  14, jit: 0.01, dur: 0.64, streak: true },
-            { u: 0.88, v: 0.78, len: 18, th: 2.6, travel: 440, cross:  32, jit: 0.05, dur: 0.58, streak: true },
-            { u: 0.94, v: 0.48, len: 26, th: 3.0, travel: 520, cross:  -4, jit: 0.03, dur: 0.60, streak: true }
+        // Layer 5: 36 fine twinkling dust motes drifting across the entire window.
+        readonly property var moteDefs: [
+            { u: 0.05, v: 0.12, d: 2.2, drift:  58, lift:  78, sway:  18, ph: 0.2, lag: 0.02, dur: 0.92 },
+            { u: 0.09, v: 0.34, d: 3.4, drift:  66, lift:  92, sway: -22, ph: 1.1, lag: 0.06, dur: 0.90 },
+            { u: 0.07, v: 0.58, d: 1.8, drift:  54, lift:  64, sway:  16, ph: 2.3, lag: 0.10, dur: 0.88 },
+            { u: 0.11, v: 0.84, d: 2.8, drift:  72, lift:  52, sway: -20, ph: 0.7, lag: 0.04, dur: 0.94 },
+            { u: 0.16, v: 0.20, d: 3.8, drift:  80, lift: 104, sway:  24, ph: 1.9, lag: 0.08, dur: 0.91 },
+            { u: 0.19, v: 0.46, d: 1.6, drift:  74, lift:  70, sway: -15, ph: 3.2, lag: 0.03, dur: 0.95 },
+            { u: 0.22, v: 0.72, d: 2.6, drift:  88, lift:  58, sway:  21, ph: 0.5, lag: 0.11, dur: 0.87 },
+            { u: 0.25, v: 0.92, d: 3.0, drift:  64, lift:  48, sway: -19, ph: 2.8, lag: 0.05, dur: 0.92 },
+            { u: 0.29, v: 0.10, d: 2.0, drift:  92, lift: 112, sway:  17, ph: 1.4, lag: 0.07, dur: 0.90 },
+            { u: 0.31, v: 0.38, d: 3.6, drift:  98, lift:  86, sway: -23, ph: 3.0, lag: 0.02, dur: 0.96 },
+            { u: 0.34, v: 0.62, d: 1.9, drift:  86, lift:  68, sway:  19, ph: 0.9, lag: 0.09, dur: 0.89 },
+            { u: 0.37, v: 0.86, d: 2.5, drift:  94, lift:  54, sway: -17, ph: 2.1, lag: 0.12, dur: 0.86 },
+            { u: 0.41, v: 0.24, d: 3.2, drift: 108, lift:  98, sway:  25, ph: 0.4, lag: 0.04, dur: 0.94 },
+            { u: 0.43, v: 0.50, d: 1.7, drift: 102, lift:  76, sway: -16, ph: 1.7, lag: 0.08, dur: 0.91 },
+            { u: 0.46, v: 0.76, d: 4.0, drift: 112, lift:  60, sway:  22, ph: 2.6, lag: 0.06, dur: 0.92 },
+            { u: 0.49, v: 0.08, d: 2.4, drift: 118, lift: 116, sway: -20, ph: 3.5, lag: 0.03, dur: 0.95 },
+            { u: 0.52, v: 0.34, d: 2.9, drift: 114, lift:  90, sway:  18, ph: 1.2, lag: 0.10, dur: 0.88 },
+            { u: 0.54, v: 0.60, d: 1.8, drift: 122, lift:  72, sway: -21, ph: 2.4, lag: 0.05, dur: 0.93 },
+            { u: 0.57, v: 0.88, d: 3.1, drift: 106, lift:  50, sway:  16, ph: 0.8, lag: 0.13, dur: 0.85 },
+            { u: 0.60, v: 0.18, d: 2.1, drift: 126, lift: 106, sway: -24, ph: 1.6, lag: 0.04, dur: 0.94 },
+            { u: 0.63, v: 0.44, d: 3.5, drift: 130, lift:  82, sway:  20, ph: 2.9, lag: 0.07, dur: 0.90 },
+            { u: 0.65, v: 0.70, d: 2.0, drift: 120, lift:  62, sway: -18, ph: 0.3, lag: 0.11, dur: 0.88 },
+            { u: 0.68, v: 0.94, d: 2.7, drift: 116, lift:  46, sway:  22, ph: 3.3, lag: 0.06, dur: 0.91 },
+            { u: 0.71, v: 0.26, d: 3.9, drift: 136, lift:  96, sway: -19, ph: 1.0, lag: 0.02, dur: 0.96 },
+            { u: 0.74, v: 0.52, d: 1.6, drift: 132, lift:  74, sway:  17, ph: 2.2, lag: 0.08, dur: 0.90 },
+            { u: 0.77, v: 0.78, d: 2.8, drift: 128, lift:  56, sway: -23, ph: 3.7, lag: 0.05, dur: 0.93 },
+            { u: 0.80, v: 0.12, d: 2.3, drift: 142, lift: 118, sway:  21, ph: 0.6, lag: 0.09, dur: 0.89 },
+            { u: 0.82, v: 0.38, d: 3.3, drift: 138, lift:  88, sway: -16, ph: 1.8, lag: 0.03, dur: 0.95 },
+            { u: 0.85, v: 0.64, d: 1.9, drift: 146, lift:  66, sway:  20, ph: 2.7, lag: 0.10, dur: 0.88 },
+            { u: 0.88, v: 0.88, d: 2.6, drift: 134, lift:  49, sway: -22, ph: 1.3, lag: 0.07, dur: 0.91 },
+            { u: 0.91, v: 0.22, d: 3.7, drift: 150, lift: 102, sway:  18, ph: 3.1, lag: 0.04, dur: 0.94 },
+            { u: 0.93, v: 0.48, d: 2.0, drift: 144, lift:  76, sway: -20, ph: 0.1, lag: 0.12, dur: 0.86 },
+            { u: 0.95, v: 0.74, d: 2.9, drift: 148, lift:  58, sway:  15, ph: 2.5, lag: 0.06, dur: 0.92 },
+            { u: 0.27, v: 0.56, d: 2.4, drift:  90, lift:  78, sway:  26, ph: 1.5, lag: 0.05, dur: 0.93 },
+            { u: 0.48, v: 0.42, d: 3.1, drift: 110, lift:  88, sway: -25, ph: 2.0, lag: 0.03, dur: 0.95 },
+            { u: 0.72, v: 0.40, d: 2.2, drift: 134, lift:  90, sway:  23, ph: 3.4, lag: 0.07, dur: 0.90 }
         ]
-
-        readonly property var riftGlowYs: [0.18, 0.50, 0.82]
 
         function stopAnimation() {
             windowDepartureSeq.stop();
@@ -1450,7 +1485,7 @@ QtObject {
             windowDepartureWindow.winY = pad;
             windowDepartureWindow.winW = clampedW;
             windowDepartureWindow.winH = clampedH;
-            windowDepartureWindow.spanScale = Math.max(0.48, Math.min(1.38, Math.sqrt(clampedW * clampedH) / 1400));
+            windowDepartureWindow.spanScale = Math.max(0.50, Math.min(1.40, Math.sqrt(clampedW * clampedH) / 1380));
             windowDepartureWindow.departAngle = ang;
             windowDepartureWindow.sweepRight = Math.cos(ang) >= 0;
             windowDepartureWindow.useSun = !!depUseSun;
@@ -1498,188 +1533,168 @@ QtObject {
             }
         }
 
-        // Layer 1a: Clipped spectral window ghost wiping away along the travel direction (0.00 -> 0.48)
-        Item {
-            clip: true
-            visible: windowDepartureWindow.progress < 0.48
-            x: windowDepartureWindow.sweepRight ? windowDepartureWindow.riftX : windowDepartureWindow.winX
-            y: windowDepartureWindow.winY - 12
-            width: Math.max(0, windowDepartureWindow.sweepRight
-                ? (windowDepartureWindow.winX + windowDepartureWindow.winW - windowDepartureWindow.riftX)
-                : (windowDepartureWindow.riftX - windowDepartureWindow.winX))
-            height: windowDepartureWindow.winH + 24
-
-            Rectangle {
-                readonly property real p: Math.max(0, Math.min(1, windowDepartureWindow.progress / 0.48))
-                readonly property real e: root.easeInOutCubic(p)
-                readonly property real driftX: Math.cos(windowDepartureWindow.departAngle) * 28 * e
-                readonly property real driftY: Math.sin(windowDepartureWindow.departAngle) * 16 * e - 8 * e
-                x: (windowDepartureWindow.winX - parent.x) + driftX
-                y: 12 + driftY
-                width: windowDepartureWindow.winW
-                height: windowDepartureWindow.winH
-                radius: 10
-                border.color: windowDepartureWindow.useSun ? "#fff0b8" : "#d0c2f0"
-                border.width: 3
-                opacity: (1 - Math.pow(p, 1.45)) * 0.92
-                gradient: Gradient {
-                    orientation: Gradient.Horizontal
-                    GradientStop { position: 0.0; color: windowDepartureWindow.useSun ? "#48f2b846" : "#564a3282" }
-                    GradientStop { position: 0.5; color: windowDepartureWindow.useSun ? "#30e8aa38" : "#442c1c54" }
-                    GradientStop { position: 1.0; color: windowDepartureWindow.useSun ? "#54ffe89e" : "#5e7454b8" }
-                }
-
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: 3
-                    height: Math.min(34, Math.max(14, parent.height * 0.12))
-                    radius: 8
-                    color: windowDepartureWindow.useSun ? "#58fff0b8" : "#50c8bce8"
-                }
-            }
-        }
-
-        // Layer 1b: Tall luminous dissolve rift curtain riding directly on the wipe boundary (0.00 -> 0.48)
-        Rectangle {
-            readonly property real p: Math.max(0, Math.min(1, windowDepartureWindow.progress / 0.48))
-            readonly property real rw: 180 * windowDepartureWindow.spanScale
-            visible: windowDepartureWindow.progress < 0.48
-            x: windowDepartureWindow.riftX - rw * 0.5
-            y: windowDepartureWindow.winY - 26
-            width: rw
-            height: windowDepartureWindow.winH + 52
-            opacity: Math.sin(p * Math.PI) * 0.88
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0;  color: "transparent" }
-                GradientStop { position: 0.28; color: windowDepartureWindow.useSun ? "#66e8aa38" : "#705c3e9e" }
-                GradientStop { position: 0.50; color: windowDepartureWindow.useSun ? "#e8fff6d2" : "#e0dcd0ff" }
-                GradientStop { position: 0.72; color: windowDepartureWindow.useSun ? "#66e8aa38" : "#705c3e9e" }
-                GradientStop { position: 1.0;  color: "transparent" }
-            }
-        }
-
-        // Layer 1c: 3 overlapping glow hotspots riding along the dissolve rift edge
-        Repeater {
-            model: windowDepartureWindow.riftGlowYs
-            delegate: Image {
-                required property real modelData
-                readonly property real p: Math.max(0, Math.min(1, windowDepartureWindow.progress / 0.48))
-                readonly property real sz: 340 * windowDepartureWindow.spanScale * (0.85 + 0.35 * Math.sin(p * Math.PI))
-                source: windowDepartureWindow.useSun ? root.sunGlowCoreSvg : root.moonGlowCoreSvg
-                sourceSize: Qt.size(128, 128)
-                smooth: true
-                visible: windowDepartureWindow.progress < 0.48
-                width: sz
-                height: sz
-                x: windowDepartureWindow.riftX - width * 0.5
-                y: windowDepartureWindow.winY + windowDepartureWindow.winH * modelData - height * 0.5
-                opacity: Math.sin(p * Math.PI) * 0.76
-            }
-        }
-
-        // Layer 2: 6 massive contiguous smoke veil billows sweeping across the entire window (0.00 -> 0.84)
+        // Layer 1: 10 sheer dusty-mist veils blooming lazily across the window (0.00 -> 0.88)
         Repeater {
             model: windowDepartureWindow.veilDefs
             delegate: Image {
                 required property var modelData
                 readonly property real wavePos: windowDepartureWindow.sweepRight ? modelData.u : (1 - modelData.u)
-                readonly property real lag: wavePos * 0.20 + modelData.jit
-                readonly property real span: Math.max(0.20, modelData.end - lag)
+                readonly property real lag: wavePos * 0.14 + modelData.jit
+                readonly property real span: Math.max(0.24, modelData.end - lag)
                 readonly property real lt: Math.max(0, Math.min(1, (windowDepartureWindow.progress - lag) / span))
-                readonly property real e: root.easeOutCubic(lt)
-                readonly property real dist: modelData.travel * e * windowDepartureWindow.spanScale
-                readonly property real w: (modelData.s0 + (modelData.s1 - modelData.s0) * e) * windowDepartureWindow.spanScale
-                source: windowDepartureWindow.useSun ? root.sunPlumeSvg : root.moonPlumeSvg
-                sourceSize: Qt.size(256, 160)
+                readonly property real e: root.easeOutQuart(lt)
+                readonly property real dist: modelData.drift * e * windowDepartureWindow.spanScale
+                readonly property real sz: (modelData.s0 + (modelData.s1 - modelData.s0) * e) * windowDepartureWindow.spanScale
+                source: windowDepartureWindow.useSun ? root.sunDustMistSvg : root.moonDustMistSvg
+                sourceSize: Qt.size(256, 256)
                 smooth: true
                 visible: windowDepartureWindow.progress > lag && lt < 1
-                width: w
-                height: w * 0.64
+                width: sz
+                height: sz
                 x: windowDepartureWindow.winX + windowDepartureWindow.winW * modelData.u + Math.cos(windowDepartureWindow.departAngle) * dist - width * 0.5
-                y: windowDepartureWindow.winY + windowDepartureWindow.winH * modelData.v + Math.sin(windowDepartureWindow.departAngle) * dist - modelData.lift * e - height * 0.5
-                rotation: modelData.tilt + windowDepartureWindow.seedB * 0.5 + (windowDepartureWindow.sweepRight ? 1 : -1) * 10 * e
-                opacity: root.smoothFade(lt, 0.20) * modelData.op
+                y: windowDepartureWindow.winY + windowDepartureWindow.winH * modelData.v + Math.sin(windowDepartureWindow.departAngle) * dist * 0.45 - modelData.lift * e - height * 0.5
+                rotation: modelData.rot + windowDepartureWindow.seedB * 0.5 + (windowDepartureWindow.sweepRight ? 1 : -1) * 14 * e
+                opacity: root.softFade(lt, 0.24) * modelData.op
             }
         }
 
-        // Layer 3: 22 staggered directional billowing plumes ignited by the dissolve wavefront
+        // Layer 2: Whisper-thin unraveling window halo with diagonal light sheen (0.00 -> 0.56)
+        Item {
+            readonly property real p: Math.max(0, Math.min(1, windowDepartureWindow.progress / 0.56))
+            readonly property real e: root.easeOutQuart(p)
+            readonly property real dx: Math.cos(windowDepartureWindow.departAngle) * 20 * e
+            readonly property real dy: Math.sin(windowDepartureWindow.departAngle) * 10 * e - 12 * e
+            visible: windowDepartureWindow.progress < 0.56
+            x: windowDepartureWindow.winX + dx
+            y: windowDepartureWindow.winY + dy
+            width: windowDepartureWindow.winW
+            height: windowDepartureWindow.winH
+            scale: 1.0 + 0.016 * e
+            opacity: Math.pow(1 - p, 1.9)
+
+            // Soft 5px outer aura
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: -3
+                radius: 13
+                color: "transparent"
+                border.color: windowDepartureWindow.useSun ? "#f2c868" : "#9c82dc"
+                border.width: 5
+                opacity: 0.24
+            }
+
+            // Delicate 1.5px hairline silhouette + whisper-sheer interior breath
+            Rectangle {
+                anchors.fill: parent
+                radius: 10
+                color: windowDepartureWindow.useSun ? "#17f0be58" : "#177e62c4"
+                border.color: windowDepartureWindow.useSun ? "#fff4cc" : "#dcd2fa"
+                border.width: 1.5
+
+                // Subtle top hairline shimmer
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 2
+                    height: 1.5
+                    color: windowDepartureWindow.useSun ? "#68fff8dc" : "#68ece4ff"
+                }
+
+                // Diagonal light-sheen glint gliding softly across the window (0.00 -> 0.48)
+                Item {
+                    anchors.fill: parent
+                    clip: true
+
+                    Rectangle {
+                        readonly property real sp: Math.max(0, Math.min(1, windowDepartureWindow.progress / 0.48))
+                        readonly property real se: root.easeInOutSine(sp)
+                        readonly property real sw: Math.max(120, parent.width * 0.26)
+                        visible: windowDepartureWindow.progress < 0.48
+                        width: sw
+                        height: parent.height * 1.9
+                        x: windowDepartureWindow.sweepRight
+                            ? (-sw * 1.2 + (parent.width + sw * 2.4) * se)
+                            : (parent.width + sw * 0.2 - (parent.width + sw * 2.4) * se)
+                        y: -parent.height * 0.45
+                        rotation: 18
+                        opacity: Math.sin(sp * Math.PI) * 0.42
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0.0;  color: "transparent" }
+                            GradientStop { position: 0.34; color: windowDepartureWindow.useSun ? "#28ffe6a2" : "#2cb49ce8" }
+                            GradientStop { position: 0.50; color: windowDepartureWindow.useSun ? "#78fff8dc" : "#74e8e0ff" }
+                            GradientStop { position: 0.66; color: windowDepartureWindow.useSun ? "#28ffe6a2" : "#2cb49ce8" }
+                            GradientStop { position: 1.0;  color: "transparent" }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Layer 3: 18 flowy gossamer silk wisps drifting upward like incense smoke in sunlight
         Repeater {
-            model: windowDepartureWindow.plumeDefs
+            model: windowDepartureWindow.wispDefs
             delegate: Image {
                 required property var modelData
                 readonly property real wavePos: windowDepartureWindow.sweepRight ? modelData.u : (1 - modelData.u)
-                readonly property real lag: wavePos * 0.24 + modelData.jit
+                readonly property real lag: wavePos * 0.14 + modelData.jit
                 readonly property real lt: Math.max(0, Math.min(1, (windowDepartureWindow.progress - lag) / modelData.dur))
-                readonly property real e: root.easeOutCubic(lt)
-                readonly property real fwd: modelData.travel * e * windowDepartureWindow.spanScale
-                readonly property real lat: modelData.cross * e * windowDepartureWindow.spanScale
-                readonly property real c: Math.cos(windowDepartureWindow.departAngle)
-                readonly property real s: Math.sin(windowDepartureWindow.departAngle)
-                readonly property real w: (modelData.s0 + (modelData.s1 - modelData.s0) * e) * windowDepartureWindow.spanScale
-                source: windowDepartureWindow.useSun ? root.sunPlumeSvg : root.moonPlumeSvg
-                sourceSize: Qt.size(256, 160)
+                readonly property real e: root.easeOutQuart(lt)
+                readonly property real dist: modelData.drift * e * windowDepartureWindow.spanScale
+                readonly property real w: (modelData.w0 + (modelData.w1 - modelData.w0) * e) * windowDepartureWindow.spanScale
+                source: windowDepartureWindow.useSun ? root.sunSilkWispSvg : root.moonSilkWispSvg
+                sourceSize: Qt.size(384, 128)
                 smooth: true
                 visible: windowDepartureWindow.progress > lag && lt < 1
                 width: w
-                height: w * 0.625
-                x: windowDepartureWindow.winX + windowDepartureWindow.winW * modelData.u + c * fwd - s * lat - width * 0.5
-                y: windowDepartureWindow.winY + windowDepartureWindow.winH * modelData.v + s * fwd + c * lat - modelData.lift * e - height * 0.5
-                rotation: (windowDepartureWindow.departAngle * 57.2958) + modelData.tilt + windowDepartureWindow.seedB + 12 * e * (modelData.cross >= 0 ? 1 : -1)
-                opacity: root.smoothFade(lt, 0.16) * modelData.op
+                height: w * 0.34
+                x: windowDepartureWindow.winX + windowDepartureWindow.winW * modelData.u + Math.cos(windowDepartureWindow.departAngle) * dist + Math.sin(lt * Math.PI * 1.6 + modelData.ph) * modelData.sway * windowDepartureWindow.spanScale - width * 0.5
+                y: windowDepartureWindow.winY + windowDepartureWindow.winH * modelData.v + Math.sin(windowDepartureWindow.departAngle) * dist * 0.40 - modelData.lift * e + Math.cos(lt * Math.PI * 1.4 + modelData.ph) * 14 * windowDepartureWindow.spanScale - height * 0.5
+                rotation: modelData.tilt + windowDepartureWindow.seedB * 0.6 + (windowDepartureWindow.sweepRight ? 6 : -6) + modelData.rotD * e
+                opacity: root.softFade(lt, 0.22) * modelData.op
             }
         }
 
-        // Layer 4: 10 long wind-sheared smoke & light streamers whipping toward the destination monitor
+        // Layer 4: 12 shimmering bokeh light specks slowly rising and twinkling to the end
         Repeater {
-            model: windowDepartureWindow.streamerDefs
+            model: windowDepartureWindow.speckDefs
             delegate: Image {
                 required property var modelData
-                readonly property real wavePos: windowDepartureWindow.sweepRight ? modelData.u : (1 - modelData.u)
-                readonly property real lag: wavePos * 0.22 + modelData.jit
-                readonly property real lt: Math.max(0, Math.min(1, (windowDepartureWindow.progress - lag) / modelData.dur))
-                readonly property real e: root.easeOutCubic(lt)
-                readonly property real fwd: modelData.travel * e * windowDepartureWindow.spanScale
-                readonly property real lat: modelData.cross * e * windowDepartureWindow.spanScale
-                readonly property real c: Math.cos(windowDepartureWindow.departAngle)
-                readonly property real s: Math.sin(windowDepartureWindow.departAngle)
-                source: windowDepartureWindow.useSun ? root.sunStreamerSvg : root.moonStreamerSvg
-                sourceSize: Qt.size(256, 96)
+                readonly property real lt: Math.max(0, Math.min(1, (windowDepartureWindow.progress - modelData.lag) / modelData.dur))
+                readonly property real e: root.easeOutQuart(lt)
+                readonly property real dist: modelData.drift * e * windowDepartureWindow.spanScale
+                readonly property real twinkle: 0.55 + 0.45 * Math.sin(lt * Math.PI * 3.5 + modelData.ph)
+                readonly property real sz: modelData.sz * windowDepartureWindow.spanScale * (0.85 + 0.30 * Math.sin(lt * Math.PI))
+                source: windowDepartureWindow.useSun ? root.sunHaloSpeckSvg : root.moonHaloSpeckSvg
+                sourceSize: Qt.size(64, 64)
                 smooth: true
-                visible: windowDepartureWindow.progress > lag && lt < 1
-                width: (modelData.w0 + (modelData.w1 - modelData.w0) * e) * windowDepartureWindow.spanScale
-                height: (modelData.h0 + (modelData.h1 - modelData.h0) * e) * windowDepartureWindow.spanScale
-                x: windowDepartureWindow.winX + windowDepartureWindow.winW * modelData.u + c * fwd - s * lat - width * 0.5
-                y: windowDepartureWindow.winY + windowDepartureWindow.winH * modelData.v + s * fwd + c * lat - height * 0.5
-                rotation: (windowDepartureWindow.departAngle * 57.2958) + modelData.tilt + windowDepartureWindow.seedA * 25
-                opacity: root.smoothFade(lt, 0.18) * modelData.op
+                visible: windowDepartureWindow.progress > modelData.lag && lt < 1
+                width: sz
+                height: sz
+                x: windowDepartureWindow.winX + windowDepartureWindow.winW * modelData.u + Math.cos(windowDepartureWindow.departAngle) * dist + Math.sin(lt * Math.PI * 2.1 + modelData.ph) * modelData.sway * windowDepartureWindow.spanScale - width * 0.5
+                y: windowDepartureWindow.winY + windowDepartureWindow.winH * modelData.v + Math.sin(windowDepartureWindow.departAngle) * dist * 0.35 - modelData.lift * e - height * 0.5
+                opacity: root.softFade(lt, 0.18) * twinkle * 0.88
             }
         }
 
-        // Layer 5: 24 fast embers & directional streak sparks shooting off the dissolve front
+        // Layer 5: 36 fine twinkling dust motes lazily ascending across the whole window
         Repeater {
-            model: windowDepartureWindow.sparkDefs
+            model: windowDepartureWindow.moteDefs
             delegate: Rectangle {
                 required property var modelData
-                readonly property real wavePos: windowDepartureWindow.sweepRight ? modelData.u : (1 - modelData.u)
-                readonly property real lag: wavePos * 0.24 + modelData.jit
-                readonly property real lt: Math.max(0, Math.min(1, (windowDepartureWindow.progress - lag) / modelData.dur))
-                readonly property real e: root.easeOutCubic(lt)
-                readonly property real fwd: modelData.travel * e * windowDepartureWindow.spanScale
-                readonly property real lat: modelData.cross * e * windowDepartureWindow.spanScale
-                readonly property real c: Math.cos(windowDepartureWindow.departAngle)
-                readonly property real s: Math.sin(windowDepartureWindow.departAngle)
-                visible: windowDepartureWindow.progress > lag && lt < 1
-                width: modelData.streak ? (modelData.len * (0.65 + 0.75 * e)) : modelData.len
-                height: modelData.th
-                radius: height * 0.5
+                readonly property real lt: Math.max(0, Math.min(1, (windowDepartureWindow.progress - modelData.lag) / modelData.dur))
+                readonly property real e: root.easeOutQuart(lt)
+                readonly property real dist: modelData.drift * e * windowDepartureWindow.spanScale
+                readonly property real twinkle: 0.52 + 0.48 * Math.sin(lt * Math.PI * 3.6 + modelData.ph)
+                visible: windowDepartureWindow.progress > modelData.lag && lt < 1
+                width: modelData.d
+                height: modelData.d
+                radius: modelData.d * 0.5
                 color: windowDepartureWindow.useSun ? root.sunMoteColor : root.moonMoteColor
-                x: windowDepartureWindow.winX + windowDepartureWindow.winW * modelData.u + c * fwd - s * lat - width * 0.5
-                y: windowDepartureWindow.winY + windowDepartureWindow.winH * modelData.v + s * fwd + c * lat + Math.sin(lt * Math.PI * 2) * 8 - height * 0.5
-                rotation: modelData.streak ? (windowDepartureWindow.departAngle * 57.2958) : 0
-                opacity: root.smoothFade(lt, 0.16) * (modelData.streak ? 0.90 : 0.84)
+                x: windowDepartureWindow.winX + windowDepartureWindow.winW * modelData.u + Math.cos(windowDepartureWindow.departAngle) * dist + Math.sin(lt * Math.PI * 2.2 + modelData.ph) * modelData.sway * windowDepartureWindow.spanScale - width * 0.5
+                y: windowDepartureWindow.winY + windowDepartureWindow.winH * modelData.v + Math.sin(windowDepartureWindow.departAngle) * dist * 0.35 - modelData.lift * e - height * 0.5
+                opacity: root.softFade(lt, 0.20) * twinkle * 0.84
             }
         }
     }
@@ -1692,7 +1707,7 @@ QtObject {
         height: 400
         visible: false
 
-        readonly property int pad: 140
+        readonly property int pad: 160
         property real progress: 0
         property real winX: pad
         property real winY: pad
@@ -1706,94 +1721,113 @@ QtObject {
         property real seedB: 0
         property bool useSun: false
         property bool loggedFrame: false
-        readonly property real cryst: root.easeInOutCubic(Math.max(0, Math.min(1, (progress - 0.14) / 0.42)))
-        readonly property real riftX: sweepRight ? (winX + winW * cryst) : (winX + winW * (1 - cryst))
 
-        // Layer 1: 6 massive contiguous incoming smoke surge billows condensing into the window body.
-        readonly property var surgeDefs: [
-            { u: 0.14, v: 0.28, s0: 900, s1: 300, r0: 360, jit: 0.00, dur: 0.62, tilt: -6, op: 0.72 },
-            { u: 0.18, v: 0.74, s0: 940, s1: 320, r0: 390, jit: 0.02, dur: 0.64, tilt:  5, op: 0.70 },
-            { u: 0.48, v: 0.34, s0: 920, s1: 310, r0: 420, jit: 0.01, dur: 0.66, tilt:  4, op: 0.74 },
-            { u: 0.52, v: 0.72, s0: 880, s1: 290, r0: 400, jit: 0.03, dur: 0.64, tilt: -5, op: 0.70 },
-            { u: 0.82, v: 0.30, s0: 860, s1: 280, r0: 470, jit: 0.02, dur: 0.66, tilt: -4, op: 0.72 },
-            { u: 0.84, v: 0.74, s0: 840, s1: 270, r0: 490, jit: 0.04, dur: 0.66, tilt:  7, op: 0.68 }
+        // Layer 1: 10 sheer gathering dusty-mist veils drifting gently inward (0.00 -> 0.86).
+        readonly property var veilDefs: [
+            { u: 0.12, v: 0.24, s0: 620, s1: 360, r0: 110, jit: 0.00, dur: 0.72, rot: -10, op: 0.34 },
+            { u: 0.16, v: 0.68, s0: 640, s1: 380, r0: 124, jit: 0.03, dur: 0.74, rot:   8, op: 0.30 },
+            { u: 0.32, v: 0.18, s0: 590, s1: 340, r0: 138, jit: 0.02, dur: 0.72, rot:  12, op: 0.32 },
+            { u: 0.36, v: 0.56, s0: 800, s1: 460, r0: 146, jit: 0.01, dur: 0.76, rot:  -6, op: 0.38 },
+            { u: 0.38, v: 0.84, s0: 600, s1: 360, r0: 132, jit: 0.04, dur: 0.74, rot: -12, op: 0.28 },
+            { u: 0.56, v: 0.30, s0: 860, s1: 490, r0: 162, jit: 0.02, dur: 0.76, rot:   7, op: 0.40 },
+            { u: 0.60, v: 0.72, s0: 740, s1: 430, r0: 154, jit: 0.03, dur: 0.74, rot:  -9, op: 0.34 },
+            { u: 0.76, v: 0.20, s0: 610, s1: 350, r0: 174, jit: 0.04, dur: 0.72, rot:  14, op: 0.30 },
+            { u: 0.82, v: 0.54, s0: 700, s1: 400, r0: 186, jit: 0.01, dur: 0.74, rot:  -8, op: 0.34 },
+            { u: 0.88, v: 0.82, s0: 560, s1: 320, r0: 176, jit: 0.05, dur: 0.72, rot:  11, op: 0.26 }
         ]
 
-        // Layer 2: 22 directional inward-condensing billowing plumes rushing in from approachAngle.
-        readonly property var plumeDefs: [
-            { u: 0.04, v: 0.08, s0: 500, s1: 160, r0: 290, cross: -44, jit: 0.01, dur: 0.56, tilt: -14, op: 0.78 },
-            { u: 0.08, v: 0.40, s0: 540, s1: 175, r0: 320, cross: -18, jit: 0.03, dur: 0.58, tilt:  10, op: 0.82 },
-            { u: 0.06, v: 0.72, s0: 510, s1: 165, r0: 300, cross:  30, jit: 0.02, dur: 0.56, tilt:  -8, op: 0.78 },
-            { u: 0.14, v: 0.94, s0: 480, s1: 150, r0: 280, cross:  42, jit: 0.04, dur: 0.54, tilt:  12, op: 0.74 },
-            { u: 0.24, v: 0.16, s0: 520, s1: 168, r0: 340, cross: -50, jit: 0.00, dur: 0.58, tilt: -10, op: 0.80 },
-            { u: 0.28, v: 0.52, s0: 540, s1: 180, r0: 370, cross:  12, jit: 0.03, dur: 0.60, tilt:   6, op: 0.82 },
-            { u: 0.26, v: 0.84, s0: 500, s1: 162, r0: 330, cross:  38, jit: 0.02, dur: 0.56, tilt: -12, op: 0.76 },
-            { u: 0.38, v: 0.05, s0: 490, s1: 158, r0: 360, cross: -54, jit: 0.03, dur: 0.58, tilt:  16, op: 0.76 },
-            { u: 0.42, v: 0.36, s0: 530, s1: 176, r0: 400, cross: -16, jit: 0.01, dur: 0.60, tilt:  -6, op: 0.84 },
-            { u: 0.44, v: 0.68, s0: 520, s1: 170, r0: 390, cross:  24, jit: 0.04, dur: 0.58, tilt:   9, op: 0.80 },
-            { u: 0.48, v: 0.96, s0: 480, s1: 154, r0: 350, cross:  46, jit: 0.03, dur: 0.54, tilt: -14, op: 0.74 },
-            { u: 0.58, v: 0.14, s0: 520, s1: 168, r0: 420, cross: -44, jit: 0.02, dur: 0.58, tilt:  12, op: 0.80 },
-            { u: 0.62, v: 0.48, s0: 540, s1: 184, r0: 450, cross:   8, jit: 0.00, dur: 0.60, tilt:  -9, op: 0.84 },
-            { u: 0.60, v: 0.82, s0: 500, s1: 162, r0: 410, cross:  36, jit: 0.03, dur: 0.56, tilt:  11, op: 0.78 },
-            { u: 0.72, v: 0.06, s0: 490, s1: 158, r0: 430, cross: -52, jit: 0.04, dur: 0.58, tilt: -16, op: 0.76 },
-            { u: 0.76, v: 0.34, s0: 530, s1: 174, r0: 460, cross: -22, jit: 0.02, dur: 0.60, tilt:   8, op: 0.82 },
-            { u: 0.74, v: 0.66, s0: 515, s1: 168, r0: 440, cross:  26, jit: 0.04, dur: 0.56, tilt: -10, op: 0.80 },
-            { u: 0.78, v: 0.94, s0: 470, s1: 148, r0: 400, cross:  44, jit: 0.01, dur: 0.54, tilt:  14, op: 0.74 },
-            { u: 0.88, v: 0.16, s0: 510, s1: 164, r0: 470, cross: -40, jit: 0.03, dur: 0.58, tilt:  10, op: 0.78 },
-            { u: 0.92, v: 0.46, s0: 540, s1: 180, r0: 480, cross: -10, jit: 0.00, dur: 0.60, tilt:  -8, op: 0.82 },
-            { u: 0.90, v: 0.76, s0: 500, s1: 160, r0: 460, cross:  34, jit: 0.04, dur: 0.56, tilt:  12, op: 0.76 },
-            { u: 0.96, v: 0.92, s0: 470, s1: 148, r0: 430, cross:  40, jit: 0.02, dur: 0.54, tilt: -12, op: 0.74 }
+        // Layer 2a: 12 flowy gathering silk wisps curling softly inward (0.00 -> 0.72).
+        readonly property var gatherWispDefs: [
+            { u: 0.08, v: 0.16, w0: 500, w1: 240, r0: 156, cross: -48, ph: 0.3, jit: 0.01, dur: 0.64, tilt: -18, curl:  22, op: 0.56 },
+            { u: 0.14, v: 0.54, w0: 540, w1: 260, r0: 172, cross:  26, ph: 1.4, jit: 0.03, dur: 0.66, tilt:  12, curl: -18, op: 0.60 },
+            { u: 0.16, v: 0.86, w0: 460, w1: 220, r0: 138, cross:  52, ph: 2.2, jit: 0.04, dur: 0.62, tilt: -14, curl:  20, op: 0.48 },
+            { u: 0.30, v: 0.22, w0: 520, w1: 250, r0: 186, cross: -56, ph: 0.9, jit: 0.02, dur: 0.66, tilt:   9, curl: -22, op: 0.58 },
+            { u: 0.34, v: 0.68, w0: 510, w1: 245, r0: 178, cross:  38, ph: 2.8, jit: 0.05, dur: 0.64, tilt: -16, curl:  16, op: 0.52 },
+            { u: 0.46, v: 0.10, w0: 480, w1: 230, r0: 196, cross: -60, ph: 1.7, jit: 0.02, dur: 0.66, tilt:  20, curl: -20, op: 0.50 },
+            { u: 0.50, v: 0.46, w0: 580, w1: 280, r0: 210, cross: -14, ph: 3.1, jit: 0.00, dur: 0.68, tilt:  -8, curl:  18, op: 0.64 },
+            { u: 0.56, v: 0.82, w0: 490, w1: 235, r0: 192, cross:  48, ph: 0.5, jit: 0.04, dur: 0.64, tilt:  14, curl: -18, op: 0.48 },
+            { u: 0.68, v: 0.28, w0: 520, w1: 250, r0: 224, cross: -42, ph: 2.4, jit: 0.03, dur: 0.66, tilt: -12, curl:  22, op: 0.56 },
+            { u: 0.74, v: 0.64, w0: 500, w1: 240, r0: 218, cross:  34, ph: 1.1, jit: 0.05, dur: 0.64, tilt:  16, curl: -16, op: 0.52 },
+            { u: 0.84, v: 0.18, w0: 470, w1: 225, r0: 236, cross: -46, ph: 2.9, jit: 0.04, dur: 0.64, tilt: -20, curl:  20, op: 0.48 },
+            { u: 0.88, v: 0.58, w0: 510, w1: 245, r0: 232, cross:  28, ph: 0.7, jit: 0.02, dur: 0.66, tilt:  11, curl: -18, op: 0.54 }
         ]
 
-        // Layer 3: 10 fast incoming wind-sheared streamers collapsing into the coalescing wavefront.
-        readonly property var streamerDefs: [
-            { u: 0.16, v: 0.10, w0: 760, w1: 220, h0: 184, h1: 68, r0: 340, cross: -32, jit: 0.01, dur: 0.54, tilt: -10, op: 0.80 },
-            { u: 0.30, v: 0.28, w0: 820, w1: 240, h0: 198, h1: 72, r0: 390, cross: -16, jit: 0.03, dur: 0.56, tilt:   6, op: 0.84 },
-            { u: 0.20, v: 0.56, w0: 720, w1: 200, h0: 176, h1: 64, r0: 360, cross:  14, jit: 0.00, dur: 0.52, tilt:  -8, op: 0.76 },
-            { u: 0.36, v: 0.84, w0: 760, w1: 215, h0: 184, h1: 68, r0: 380, cross:  28, jit: 0.04, dur: 0.54, tilt:  11, op: 0.78 },
-            { u: 0.50, v: 0.18, w0: 820, w1: 240, h0: 202, h1: 74, r0: 450, cross: -24, jit: 0.00, dur: 0.58, tilt:  -6, op: 0.86 },
-            { u: 0.56, v: 0.48, w0: 800, w1: 230, h0: 196, h1: 72, r0: 470, cross:   6, jit: 0.03, dur: 0.56, tilt:   8, op: 0.84 },
-            { u: 0.62, v: 0.78, w0: 740, w1: 210, h0: 180, h1: 66, r0: 430, cross:  22, jit: 0.02, dur: 0.54, tilt: -12, op: 0.78 },
-            { u: 0.76, v: 0.22, w0: 780, w1: 225, h0: 190, h1: 70, r0: 490, cross: -20, jit: 0.04, dur: 0.56, tilt:   9, op: 0.82 },
-            { u: 0.82, v: 0.58, w0: 800, w1: 235, h0: 196, h1: 72, r0: 510, cross:  12, jit: 0.01, dur: 0.56, tilt:  -7, op: 0.84 },
-            { u: 0.88, v: 0.88, w0: 700, w1: 195, h0: 170, h1: 62, r0: 460, cross:  24, jit: 0.05, dur: 0.52, tilt:  12, op: 0.74 }
+        // Layer 2b: 6 lingering afterglow wisps gently peeling upward off the materialized frame (0.32 -> 0.98).
+        readonly property var lingerWispDefs: [
+            { u: 0.16, v: 0.20, w0: 260, w1: 480, dx: -38, lift: 76, sway:  22, ph: 0.6, lag: 0.32, dur: 0.64, tilt: -14, rotD:  16, op: 0.46 },
+            { u: 0.36, v: 0.74, w0: 280, w1: 500, dx:  28, lift: 64, sway: -20, ph: 1.9, lag: 0.36, dur: 0.62, tilt:  12, rotD: -18, op: 0.44 },
+            { u: 0.50, v: 0.30, w0: 300, w1: 540, dx:  22, lift: 84, sway:  24, ph: 2.7, lag: 0.34, dur: 0.64, tilt:  -8, rotD:  14, op: 0.50 },
+            { u: 0.64, v: 0.62, w0: 270, w1: 490, dx: -26, lift: 58, sway: -18, ph: 1.2, lag: 0.38, dur: 0.60, tilt:  16, rotD: -16, op: 0.42 },
+            { u: 0.80, v: 0.22, w0: 260, w1: 470, dx:  40, lift: 78, sway:  20, ph: 3.1, lag: 0.35, dur: 0.63, tilt: -18, rotD:  18, op: 0.44 },
+            { u: 0.86, v: 0.78, w0: 240, w1: 440, dx:  30, lift: 52, sway: -16, ph: 0.3, lag: 0.40, dur: 0.58, tilt:  10, rotD: -14, op: 0.38 }
         ]
 
-        // Layer 6: 24 fast incoming streak sparks & motes snapping into the coalescing border.
-        readonly property var sparkDefs: [
-            { u: 0.08, v: 0.08, len: 24, th: 3.0, r0: 340, cross: -44, jit: 0.02, dur: 0.52, streak: true },
-            { u: 0.14, v: 0.24, len: 5,  th: 5.0, r0: 290, cross: -24, jit: 0.04, dur: 0.54, streak: false },
-            { u: 0.12, v: 0.44, len: 30, th: 3.2, r0: 400, cross: -10, jit: 0.01, dur: 0.54, streak: true },
-            { u: 0.18, v: 0.62, len: 4,  th: 4.0, r0: 310, cross:  16, jit: 0.05, dur: 0.56, streak: false },
-            { u: 0.16, v: 0.82, len: 22, th: 2.8, r0: 350, cross:  38, jit: 0.03, dur: 0.52, streak: true },
-            { u: 0.26, v: 0.14, len: 28, th: 3.4, r0: 390, cross: -34, jit: 0.03, dur: 0.54, streak: true },
-            { u: 0.32, v: 0.36, len: 6,  th: 6.0, r0: 320, cross: -12, jit: 0.00, dur: 0.56, streak: false },
-            { u: 0.34, v: 0.54, len: 32, th: 3.5, r0: 450, cross:  10, jit: 0.02, dur: 0.56, streak: true },
-            { u: 0.30, v: 0.74, len: 5,  th: 5.0, r0: 300, cross:  26, jit: 0.06, dur: 0.54, streak: false },
-            { u: 0.38, v: 0.90, len: 20, th: 2.6, r0: 370, cross:  44, jit: 0.03, dur: 0.52, streak: true },
-            { u: 0.46, v: 0.08, len: 26, th: 3.0, r0: 430, cross: -40, jit: 0.04, dur: 0.54, streak: true },
-            { u: 0.50, v: 0.30, len: 6,  th: 6.0, r0: 350, cross: -16, jit: 0.01, dur: 0.56, streak: false },
-            { u: 0.52, v: 0.50, len: 32, th: 4.0, r0: 490, cross:   4, jit: 0.03, dur: 0.56, streak: true },
-            { u: 0.48, v: 0.70, len: 5,  th: 5.0, r0: 330, cross:  22, jit: 0.05, dur: 0.54, streak: false },
-            { u: 0.56, v: 0.88, len: 24, th: 3.0, r0: 410, cross:  36, jit: 0.02, dur: 0.52, streak: true },
-            { u: 0.64, v: 0.16, len: 30, th: 3.2, r0: 460, cross: -32, jit: 0.03, dur: 0.54, streak: true },
-            { u: 0.68, v: 0.40, len: 4,  th: 4.0, r0: 340, cross:  -8, jit: 0.00, dur: 0.54, streak: false },
-            { u: 0.66, v: 0.64, len: 28, th: 3.4, r0: 440, cross:  18, jit: 0.04, dur: 0.56, streak: true },
-            { u: 0.72, v: 0.84, len: 5,  th: 5.0, r0: 320, cross:  32, jit: 0.03, dur: 0.52, streak: false },
-            { u: 0.80, v: 0.12, len: 22, th: 2.8, r0: 480, cross: -32, jit: 0.02, dur: 0.54, streak: true },
-            { u: 0.84, v: 0.34, len: 6,  th: 6.0, r0: 370, cross: -10, jit: 0.05, dur: 0.56, streak: false },
-            { u: 0.86, v: 0.56, len: 30, th: 3.6, r0: 510, cross:  12, jit: 0.01, dur: 0.56, streak: true },
-            { u: 0.88, v: 0.78, len: 18, th: 2.6, r0: 430, cross:  28, jit: 0.04, dur: 0.52, streak: true },
-            { u: 0.94, v: 0.48, len: 26, th: 3.0, r0: 500, cross:  -4, jit: 0.02, dur: 0.54, streak: true }
-        ]
-
-        readonly property var riftGlowYs: [0.18, 0.50, 0.82]
-
+        // Layer 3: 4 delicate corner bokeh glints blooming as the hairline frame locks in.
         readonly property var cornerDefs: [
-            { u: 0.0, v: 0.0 },
-            { u: 1.0, v: 0.0 },
-            { u: 0.0, v: 1.0 },
-            { u: 1.0, v: 1.0 }
+            { u: 0.0, v: 0.0, sz0: 56, sz1: 108 },
+            { u: 1.0, v: 0.0, sz0: 60, sz1: 110 },
+            { u: 0.0, v: 1.0, sz0: 58, sz1: 104 },
+            { u: 1.0, v: 1.0, sz0: 62, sz1: 110 }
+        ]
+
+        // Layer 4: 12 shimmering bokeh dust glints gathering then floating slowly upward to 1.00.
+        readonly property var speckDefs: [
+            { u: 0.10, v: 0.20, sz: 28, r0: 140, lift: 56, sway:  18, ph: 0.3, lag: 0.04, dur: 0.90 },
+            { u: 0.18, v: 0.64, sz: 22, r0: 152, lift: 48, sway: -16, ph: 1.4, lag: 0.08, dur: 0.88 },
+            { u: 0.28, v: 0.36, sz: 38, r0: 164, lift: 64, sway:  22, ph: 2.5, lag: 0.05, dur: 0.93 },
+            { u: 0.34, v: 0.80, sz: 20, r0: 148, lift: 44, sway: -15, ph: 0.9, lag: 0.10, dur: 0.86 },
+            { u: 0.46, v: 0.16, sz: 34, r0: 176, lift: 70, sway:  20, ph: 3.1, lag: 0.04, dur: 0.94 },
+            { u: 0.50, v: 0.52, sz: 42, r0: 184, lift: 58, sway: -22, ph: 1.8, lag: 0.06, dur: 0.92 },
+            { u: 0.56, v: 0.84, sz: 24, r0: 170, lift: 46, sway:  16, ph: 2.9, lag: 0.11, dur: 0.87 },
+            { u: 0.66, v: 0.28, sz: 30, r0: 192, lift: 66, sway: -18, ph: 0.5, lag: 0.07, dur: 0.91 },
+            { u: 0.72, v: 0.62, sz: 26, r0: 188, lift: 52, sway:  20, ph: 2.1, lag: 0.09, dur: 0.89 },
+            { u: 0.80, v: 0.18, sz: 18, r0: 204, lift: 72, sway: -16, ph: 3.6, lag: 0.12, dur: 0.86 },
+            { u: 0.86, v: 0.50, sz: 36, r0: 210, lift: 60, sway:  18, ph: 1.1, lag: 0.06, dur: 0.92 },
+            { u: 0.90, v: 0.78, sz: 22, r0: 198, lift: 48, sway: -15, ph: 2.7, lag: 0.10, dur: 0.88 }
+        ]
+
+        // Layer 5a: 22 gathering fine dust motes spiraling softly inward (0.02 -> 0.78).
+        readonly property var gatherMoteDefs: [
+            { u: 0.06, v: 0.14, d: 2.2, r0: 146, cross: -36, ph: 0.2, lag: 0.02, dur: 0.70 },
+            { u: 0.10, v: 0.42, d: 3.4, r0: 162, cross:  28, ph: 1.1, lag: 0.04, dur: 0.68 },
+            { u: 0.08, v: 0.74, d: 1.8, r0: 138, cross:  42, ph: 2.3, lag: 0.06, dur: 0.66 },
+            { u: 0.18, v: 0.24, d: 3.8, r0: 174, cross: -44, ph: 0.7, lag: 0.03, dur: 0.72 },
+            { u: 0.22, v: 0.58, d: 1.6, r0: 158, cross:  22, ph: 1.9, lag: 0.05, dur: 0.68 },
+            { u: 0.24, v: 0.88, d: 2.6, r0: 150, cross:  48, ph: 3.2, lag: 0.07, dur: 0.66 },
+            { u: 0.32, v: 0.12, d: 3.0, r0: 186, cross: -50, ph: 0.5, lag: 0.02, dur: 0.72 },
+            { u: 0.36, v: 0.46, d: 2.0, r0: 178, cross: -18, ph: 2.8, lag: 0.04, dur: 0.70 },
+            { u: 0.38, v: 0.78, d: 3.6, r0: 168, cross:  36, ph: 1.4, lag: 0.08, dur: 0.66 },
+            { u: 0.46, v: 0.28, d: 1.9, r0: 196, cross: -34, ph: 3.0, lag: 0.03, dur: 0.72 },
+            { u: 0.48, v: 0.62, d: 2.5, r0: 188, cross:  26, ph: 0.9, lag: 0.05, dur: 0.70 },
+            { u: 0.52, v: 0.92, d: 3.2, r0: 176, cross:  44, ph: 2.1, lag: 0.09, dur: 0.65 },
+            { u: 0.58, v: 0.16, d: 1.7, r0: 208, cross: -46, ph: 0.4, lag: 0.02, dur: 0.74 },
+            { u: 0.60, v: 0.50, d: 4.0, r0: 202, cross:  14, ph: 1.7, lag: 0.06, dur: 0.70 },
+            { u: 0.64, v: 0.80, d: 2.4, r0: 190, cross:  38, ph: 2.6, lag: 0.07, dur: 0.68 },
+            { u: 0.70, v: 0.24, d: 2.9, r0: 218, cross: -40, ph: 3.5, lag: 0.04, dur: 0.72 },
+            { u: 0.74, v: 0.56, d: 1.8, r0: 212, cross:  24, ph: 1.2, lag: 0.05, dur: 0.68 },
+            { u: 0.78, v: 0.86, d: 3.1, r0: 198, cross:  42, ph: 2.4, lag: 0.08, dur: 0.66 },
+            { u: 0.84, v: 0.18, d: 2.1, r0: 228, cross: -36, ph: 0.8, lag: 0.03, dur: 0.72 },
+            { u: 0.88, v: 0.44, d: 3.5, r0: 222, cross: -16, ph: 1.6, lag: 0.06, dur: 0.68 },
+            { u: 0.90, v: 0.70, d: 2.0, r0: 214, cross:  32, ph: 2.9, lag: 0.07, dur: 0.66 },
+            { u: 0.94, v: 0.30, d: 2.7, r0: 234, cross: -28, ph: 0.3, lag: 0.04, dur: 0.70 }
+        ]
+
+        // Layer 5b: 14 lingering afterglow dust motes floating lazily upward to 1.00.
+        readonly property var lingerMoteDefs: [
+            { u: 0.12, v: 0.22, d: 2.4, dx: -24, lift: 76, sway:  18, ph: 0.4, lag: 0.28, dur: 0.70 },
+            { u: 0.18, v: 0.66, d: 3.2, dx:  18, lift: 62, sway: -20, ph: 1.5, lag: 0.32, dur: 0.66 },
+            { u: 0.28, v: 0.38, d: 1.8, dx: -16, lift: 84, sway:  16, ph: 2.6, lag: 0.30, dur: 0.68 },
+            { u: 0.34, v: 0.82, d: 2.8, dx:  22, lift: 56, sway: -18, ph: 0.9, lag: 0.34, dur: 0.64 },
+            { u: 0.42, v: 0.16, d: 3.6, dx:  14, lift: 90, sway:  22, ph: 3.1, lag: 0.29, dur: 0.69 },
+            { u: 0.48, v: 0.54, d: 2.0, dx: -20, lift: 70, sway: -17, ph: 1.8, lag: 0.33, dur: 0.66 },
+            { u: 0.54, v: 0.86, d: 2.6, dx:  24, lift: 52, sway:  19, ph: 2.9, lag: 0.36, dur: 0.62 },
+            { u: 0.60, v: 0.28, d: 3.4, dx: -18, lift: 82, sway: -21, ph: 0.6, lag: 0.31, dur: 0.67 },
+            { u: 0.66, v: 0.64, d: 1.7, dx:  26, lift: 60, sway:  16, ph: 2.2, lag: 0.35, dur: 0.64 },
+            { u: 0.72, v: 0.18, d: 2.9, dx:  16, lift: 88, sway: -19, ph: 3.4, lag: 0.28, dur: 0.70 },
+            { u: 0.78, v: 0.48, d: 2.2, dx: -22, lift: 72, sway:  20, ph: 1.1, lag: 0.34, dur: 0.65 },
+            { u: 0.84, v: 0.76, d: 3.8, dx:  20, lift: 54, sway: -16, ph: 2.7, lag: 0.37, dur: 0.62 },
+            { u: 0.90, v: 0.32, d: 2.5, dx:  28, lift: 78, sway:  18, ph: 0.2, lag: 0.32, dur: 0.66 },
+            { u: 0.50, v: 0.10, d: 3.0, dx: -12, lift: 94, sway:  22, ph: 1.9, lag: 0.30, dur: 0.68 }
         ]
 
         function stopAnimation() {
@@ -1814,7 +1848,7 @@ QtObject {
             windowArrivalWindow.winY = pad;
             windowArrivalWindow.winW = clampedW;
             windowArrivalWindow.winH = clampedH;
-            windowArrivalWindow.spanScale = Math.max(0.48, Math.min(1.38, Math.sqrt(clampedW * clampedH) / 1400));
+            windowArrivalWindow.spanScale = Math.max(0.50, Math.min(1.40, Math.sqrt(clampedW * clampedH) / 1380));
             windowArrivalWindow.useSun = !!arrUseSun;
             windowArrivalWindow.approachAngle = inAng;
             windowArrivalWindow.travelAngle = travAng;
@@ -1863,238 +1897,235 @@ QtObject {
             }
         }
 
-        // Layer 1: 6 massive contiguous incoming smoke surge billows condensing into the window body
+        // Layer 1: 10 sheer gathering dusty-mist veils drifting gently inward (0.00 -> 0.86)
         Repeater {
-            model: windowArrivalWindow.surgeDefs
+            model: windowArrivalWindow.veilDefs
             delegate: Image {
                 required property var modelData
                 readonly property real wavePos: windowArrivalWindow.sweepRight ? modelData.u : (1 - modelData.u)
-                readonly property real lag: wavePos * 0.12 + modelData.jit
+                readonly property real lag: wavePos * 0.10 + modelData.jit
                 readonly property real lt: Math.max(0, Math.min(1, (windowArrivalWindow.progress - lag) / modelData.dur))
-                readonly property real pull: root.easeInOutCubic(lt)
-                readonly property real dist: modelData.r0 * (1 - pull) * windowArrivalWindow.spanScale
-                readonly property real w: (modelData.s0 + (modelData.s1 - modelData.s0) * pull) * windowArrivalWindow.spanScale
-                readonly property real alphaIn: Math.min(1, lt * 3.2)
-                readonly property real alphaOut: lt > 0.72 ? (1 - lt) / 0.28 : 1
-                source: windowArrivalWindow.useSun ? root.sunPlumeSvg : root.moonPlumeSvg
-                sourceSize: Qt.size(256, 160)
-                smooth: true
-                visible: windowArrivalWindow.progress > lag && lt < 1
-                width: w
-                height: w * 0.64
-                x: windowArrivalWindow.winX + windowArrivalWindow.winW * modelData.u + Math.cos(windowArrivalWindow.approachAngle) * dist - width * 0.5
-                y: windowArrivalWindow.winY + windowArrivalWindow.winH * modelData.v + Math.sin(windowArrivalWindow.approachAngle) * dist - height * 0.5
-                rotation: modelData.tilt + windowArrivalWindow.seedB * 0.4 + (windowArrivalWindow.sweepRight ? -1 : 1) * 10 * (1 - pull)
-                opacity: alphaIn * alphaOut * modelData.op
-            }
-        }
-
-        // Layer 2: 22 directional inward-condensing billowing plumes rushing in from approachAngle
-        Repeater {
-            model: windowArrivalWindow.plumeDefs
-            delegate: Image {
-                required property var modelData
-                readonly property real wavePos: windowArrivalWindow.sweepRight ? modelData.u : (1 - modelData.u)
-                readonly property real lag: wavePos * 0.18 + modelData.jit
-                readonly property real lt: Math.max(0, Math.min(1, (windowArrivalWindow.progress - lag) / modelData.dur))
-                readonly property real pull: root.easeInOutCubic(lt)
+                readonly property real pull: root.easeOutQuart(lt)
                 readonly property real rem: 1 - pull
-                readonly property real fwd: modelData.r0 * rem * windowArrivalWindow.spanScale
-                readonly property real lat: modelData.cross * rem * windowArrivalWindow.spanScale
-                readonly property real c: Math.cos(windowArrivalWindow.approachAngle)
-                readonly property real s: Math.sin(windowArrivalWindow.approachAngle)
-                readonly property real w: (modelData.s0 + (modelData.s1 - modelData.s0) * pull) * windowArrivalWindow.spanScale
-                readonly property real alphaIn: Math.min(1, lt * 3.0)
-                readonly property real alphaOut: lt > 0.72 ? (1 - lt) / 0.28 : 1
-                source: windowArrivalWindow.useSun ? root.sunPlumeSvg : root.moonPlumeSvg
-                sourceSize: Qt.size(256, 160)
+                readonly property real dist: modelData.r0 * rem * windowArrivalWindow.spanScale
+                readonly property real sz: (modelData.s0 + (modelData.s1 - modelData.s0) * pull) * windowArrivalWindow.spanScale
+                source: windowArrivalWindow.useSun ? root.sunDustMistSvg : root.moonDustMistSvg
+                sourceSize: Qt.size(256, 256)
                 smooth: true
                 visible: windowArrivalWindow.progress > lag && lt < 1
-                width: w
-                height: w * 0.625
-                x: windowArrivalWindow.winX + windowArrivalWindow.winW * modelData.u + c * fwd - s * lat - width * 0.5
-                y: windowArrivalWindow.winY + windowArrivalWindow.winH * modelData.v + s * fwd + c * lat - height * 0.5
-                rotation: (windowArrivalWindow.travelAngle * 57.2958) + modelData.tilt + windowArrivalWindow.seedB + 12 * rem * (modelData.cross >= 0 ? 1 : -1)
-                opacity: alphaIn * alphaOut * modelData.op
-            }
-        }
-
-        // Layer 3: 10 fast incoming wind-sheared streamers collapsing into the coalescing wavefront
-        Repeater {
-            model: windowArrivalWindow.streamerDefs
-            delegate: Image {
-                required property var modelData
-                readonly property real wavePos: windowArrivalWindow.sweepRight ? modelData.u : (1 - modelData.u)
-                readonly property real lag: wavePos * 0.16 + modelData.jit
-                readonly property real lt: Math.max(0, Math.min(1, (windowArrivalWindow.progress - lag) / modelData.dur))
-                readonly property real pull: root.easeInOutCubic(lt)
-                readonly property real rem: 1 - pull
-                readonly property real fwd: modelData.r0 * rem * windowArrivalWindow.spanScale
-                readonly property real lat: modelData.cross * rem * windowArrivalWindow.spanScale
-                readonly property real c: Math.cos(windowArrivalWindow.approachAngle)
-                readonly property real s: Math.sin(windowArrivalWindow.approachAngle)
-                source: windowArrivalWindow.useSun ? root.sunStreamerSvg : root.moonStreamerSvg
-                sourceSize: Qt.size(256, 96)
-                smooth: true
-                visible: windowArrivalWindow.progress > lag && lt < 1
-                width: (modelData.w0 + (modelData.w1 - modelData.w0) * pull) * windowArrivalWindow.spanScale
-                height: (modelData.h0 + (modelData.h1 - modelData.h0) * pull) * windowArrivalWindow.spanScale
-                x: windowArrivalWindow.winX + windowArrivalWindow.winW * modelData.u + c * fwd - s * lat - width * 0.5
-                y: windowArrivalWindow.winY + windowArrivalWindow.winH * modelData.v + s * fwd + c * lat - height * 0.5
-                rotation: (windowArrivalWindow.travelAngle * 57.2958) + modelData.tilt + windowArrivalWindow.seedA * 25
-                opacity: Math.sin(lt * Math.PI) * modelData.op
-            }
-        }
-
-        // Layer 4a: Clipped coalescing spectral window unveiling behind the crystallization rift (0.14 -> 0.56)
-        Item {
-            clip: true
-            visible: windowArrivalWindow.progress >= 0.14 && windowArrivalWindow.progress < 0.56
-            x: windowArrivalWindow.sweepRight ? windowArrivalWindow.winX : windowArrivalWindow.riftX
-            y: windowArrivalWindow.winY - 12
-            width: Math.max(0, windowArrivalWindow.sweepRight
-                ? (windowArrivalWindow.riftX - windowArrivalWindow.winX)
-                : (windowArrivalWindow.winX + windowArrivalWindow.winW - windowArrivalWindow.riftX))
-            height: windowArrivalWindow.winH + 24
-
-            Rectangle {
-                readonly property real p: Math.max(0, Math.min(1, (windowArrivalWindow.progress - 0.14) / 0.42))
-                x: windowArrivalWindow.winX - parent.x
-                y: 12
-                width: windowArrivalWindow.winW
-                height: windowArrivalWindow.winH
-                radius: 10
-                border.color: windowArrivalWindow.useSun ? "#fff0b8" : "#d0c2f0"
-                border.width: 3
-                opacity: 0.35 + 0.58 * root.easeOutCubic(p)
-                gradient: Gradient {
-                    orientation: Gradient.Horizontal
-                    GradientStop { position: 0.0; color: windowArrivalWindow.useSun ? "#40e8aa38" : "#4c5c3e9e" }
-                    GradientStop { position: 0.5; color: windowArrivalWindow.useSun ? "#28f2b846" : "#382c1c54" }
-                    GradientStop { position: 1.0; color: windowArrivalWindow.useSun ? "#48ffe89e" : "#547454b8" }
-                }
-
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: 3
-                    height: Math.min(34, Math.max(14, parent.height * 0.12))
-                    radius: 8
-                    color: windowArrivalWindow.useSun ? "#48fff0b8" : "#48c8bce8"
-                }
-            }
-        }
-
-        // Layer 4b: Sweeping crystallization rift curtain riding on the unveil boundary (0.14 -> 0.56)
-        Rectangle {
-            readonly property real p: Math.max(0, Math.min(1, (windowArrivalWindow.progress - 0.14) / 0.42))
-            readonly property real rw: 180 * windowArrivalWindow.spanScale
-            visible: windowArrivalWindow.progress >= 0.14 && windowArrivalWindow.progress < 0.56
-            x: windowArrivalWindow.riftX - rw * 0.5
-            y: windowArrivalWindow.winY - 26
-            width: rw
-            height: windowArrivalWindow.winH + 52
-            opacity: Math.sin(p * Math.PI) * 0.90
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0;  color: "transparent" }
-                GradientStop { position: 0.28; color: windowArrivalWindow.useSun ? "#66e8aa38" : "#705c3e9e" }
-                GradientStop { position: 0.50; color: windowArrivalWindow.useSun ? "#eefff6d2" : "#e6dcd0ff" }
-                GradientStop { position: 0.72; color: windowArrivalWindow.useSun ? "#66e8aa38" : "#705c3e9e" }
-                GradientStop { position: 1.0;  color: "transparent" }
-            }
-        }
-
-        // Layer 4c: 3 overlapping glow hotspots riding along the crystallization rift edge
-        Repeater {
-            model: windowArrivalWindow.riftGlowYs
-            delegate: Image {
-                required property real modelData
-                readonly property real p: Math.max(0, Math.min(1, (windowArrivalWindow.progress - 0.14) / 0.42))
-                readonly property real sz: 340 * windowArrivalWindow.spanScale * (0.85 + 0.35 * Math.sin(p * Math.PI))
-                source: windowArrivalWindow.useSun ? root.sunGlowCoreSvg : root.moonGlowCoreSvg
-                sourceSize: Qt.size(128, 128)
-                smooth: true
-                visible: windowArrivalWindow.progress >= 0.14 && windowArrivalWindow.progress < 0.56
                 width: sz
                 height: sz
-                x: windowArrivalWindow.riftX - width * 0.5
-                y: windowArrivalWindow.winY + windowArrivalWindow.winH * modelData - height * 0.5
-                opacity: Math.sin(p * Math.PI) * 0.78
+                x: windowArrivalWindow.winX + windowArrivalWindow.winW * modelData.u + Math.cos(windowArrivalWindow.approachAngle) * dist - width * 0.5
+                y: windowArrivalWindow.winY + windowArrivalWindow.winH * modelData.v + Math.sin(windowArrivalWindow.approachAngle) * dist * 0.45 - height * 0.5
+                rotation: modelData.rot + windowArrivalWindow.seedB * 0.4 + (windowArrivalWindow.sweepRight ? -1 : 1) * 12 * rem
+                opacity: root.softFade(lt, 0.26) * modelData.op
             }
         }
 
-        // Layer 4d: Crisp full-perimeter luminous rim flash & lock-in settle (0.56 -> 1.00)
-        Rectangle {
-            readonly property real ct: Math.max(0, Math.min(1, (windowArrivalWindow.progress - 0.56) / 0.44))
-            readonly property real settle: root.easeOutCubic(Math.min(1, ct / 0.45))
-            readonly property real fadeOut: Math.pow(1 - ct, 1.55)
-            visible: windowArrivalWindow.progress >= 0.56 && ct < 1
+        // Layer 2a: 12 flowy gathering silk wisps curling softly inward (0.00 -> 0.72)
+        Repeater {
+            model: windowArrivalWindow.gatherWispDefs
+            delegate: Image {
+                required property var modelData
+                readonly property real wavePos: windowArrivalWindow.sweepRight ? modelData.u : (1 - modelData.u)
+                readonly property real lag: wavePos * 0.10 + modelData.jit
+                readonly property real lt: Math.max(0, Math.min(1, (windowArrivalWindow.progress - lag) / modelData.dur))
+                readonly property real pull: root.easeOutQuart(lt)
+                readonly property real rem: 1 - pull
+                readonly property real fwd: modelData.r0 * rem * windowArrivalWindow.spanScale
+                readonly property real lat: modelData.cross * rem * windowArrivalWindow.spanScale
+                readonly property real c: Math.cos(windowArrivalWindow.approachAngle)
+                readonly property real s: Math.sin(windowArrivalWindow.approachAngle)
+                readonly property real w: (modelData.w0 + (modelData.w1 - modelData.w0) * pull) * windowArrivalWindow.spanScale
+                source: windowArrivalWindow.useSun ? root.sunSilkWispSvg : root.moonSilkWispSvg
+                sourceSize: Qt.size(384, 128)
+                smooth: true
+                visible: windowArrivalWindow.progress > lag && lt < 1
+                width: w
+                height: w * 0.34
+                x: windowArrivalWindow.winX + windowArrivalWindow.winW * modelData.u + c * fwd - s * lat + Math.sin(lt * Math.PI * 1.4 + modelData.ph) * 16 * rem * windowArrivalWindow.spanScale - width * 0.5
+                y: windowArrivalWindow.winY + windowArrivalWindow.winH * modelData.v + s * fwd * 0.45 + c * lat - height * 0.5
+                rotation: modelData.tilt + windowArrivalWindow.seedB * 0.5 + modelData.curl * rem
+                opacity: root.softFade(lt, 0.24) * modelData.op
+            }
+        }
+
+        // Layer 2b: 6 lingering afterglow wisps peeling upward off the materialized frame (0.32 -> 0.98)
+        Repeater {
+            model: windowArrivalWindow.lingerWispDefs
+            delegate: Image {
+                required property var modelData
+                readonly property real lt: Math.max(0, Math.min(1, (windowArrivalWindow.progress - modelData.lag) / modelData.dur))
+                readonly property real e: root.easeOutQuart(lt)
+                readonly property real w: (modelData.w0 + (modelData.w1 - modelData.w0) * e) * windowArrivalWindow.spanScale
+                source: windowArrivalWindow.useSun ? root.sunSilkWispSvg : root.moonSilkWispSvg
+                sourceSize: Qt.size(384, 128)
+                smooth: true
+                visible: windowArrivalWindow.progress > modelData.lag && lt < 1
+                width: w
+                height: w * 0.34
+                x: windowArrivalWindow.winX + windowArrivalWindow.winW * modelData.u + modelData.dx * e * windowArrivalWindow.spanScale + Math.sin(lt * Math.PI * 1.6 + modelData.ph) * modelData.sway * windowArrivalWindow.spanScale - width * 0.5
+                y: windowArrivalWindow.winY + windowArrivalWindow.winH * modelData.v - modelData.lift * e - height * 0.5
+                rotation: modelData.tilt + windowArrivalWindow.seedB * 0.5 + modelData.rotD * e
+                opacity: root.softFade(lt, 0.22) * modelData.op
+            }
+        }
+
+        // Layer 3a: Ethereal hairline rim crystallization + diagonal light sheen (0.22 -> 0.88)
+        Item {
+            readonly property real p: Math.max(0, Math.min(1, (windowArrivalWindow.progress - 0.22) / 0.66))
+            readonly property real settle: root.easeOutQuart(Math.min(1, p / 0.52))
+            visible: windowArrivalWindow.progress >= 0.22 && windowArrivalWindow.progress < 0.88
             x: windowArrivalWindow.winX
             y: windowArrivalWindow.winY
             width: windowArrivalWindow.winW
             height: windowArrivalWindow.winH
-            radius: 10
-            scale: 1.022 - 0.022 * settle
-            color: windowArrivalWindow.useSun ? "#24e8aa38" : "#2c6b4fa8"
-            border.color: windowArrivalWindow.useSun ? "#fff4c8" : "#dcd0ff"
-            border.width: 3.5
-            opacity: fadeOut * 0.94
+            scale: 1.018 - 0.018 * settle
+            opacity: root.softFade(p, 0.26)
 
+            // Soft 5px outer aura
             Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: 3
-                height: Math.min(34, Math.max(14, parent.height * 0.12))
-                radius: 8
-                color: windowArrivalWindow.useSun ? "#40ffeaa0" : "#40c8bce8"
+                anchors.fill: parent
+                anchors.margins: -3
+                radius: 13
+                color: "transparent"
+                border.color: windowArrivalWindow.useSun ? "#f2c868" : "#9c82dc"
+                border.width: 5
+                opacity: 0.24
+            }
+
+            // Crisp 1.5px luminous hairline border + whisper-soft interior
+            Rectangle {
+                anchors.fill: parent
+                radius: 10
+                color: windowArrivalWindow.useSun ? "#14f0be58" : "#147e62c4"
+                border.color: windowArrivalWindow.useSun ? "#fff4cc" : "#dcd2fa"
+                border.width: 1.5
+
+                // Subtle top hairline shimmer
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 2
+                    height: 1.5
+                    color: windowArrivalWindow.useSun ? "#68fff8dc" : "#68ece4ff"
+                }
+
+                // Gentle diagonal light sheen gliding across the settled frame (0.26 -> 0.74)
+                Item {
+                    anchors.fill: parent
+                    clip: true
+
+                    Rectangle {
+                        readonly property real sp: Math.max(0, Math.min(1, (windowArrivalWindow.progress - 0.26) / 0.48))
+                        readonly property real se: root.easeInOutSine(sp)
+                        readonly property real sw: Math.max(120, parent.width * 0.26)
+                        visible: windowArrivalWindow.progress >= 0.26 && windowArrivalWindow.progress < 0.74
+                        width: sw
+                        height: parent.height * 1.9
+                        x: windowArrivalWindow.sweepRight
+                            ? (-sw * 1.2 + (parent.width + sw * 2.4) * se)
+                            : (parent.width + sw * 0.2 - (parent.width + sw * 2.4) * se)
+                        y: -parent.height * 0.45
+                        rotation: 18
+                        opacity: Math.sin(sp * Math.PI) * 0.44
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0.0;  color: "transparent" }
+                            GradientStop { position: 0.34; color: windowArrivalWindow.useSun ? "#28ffe6a2" : "#2cb49ce8" }
+                            GradientStop { position: 0.50; color: windowArrivalWindow.useSun ? "#78fff8dc" : "#74e8e0ff" }
+                            GradientStop { position: 0.66; color: windowArrivalWindow.useSun ? "#28ffe6a2" : "#2cb49ce8" }
+                            GradientStop { position: 1.0;  color: "transparent" }
+                        }
+                    }
+                }
             }
         }
 
-        // Layer 5: 4 corner lock-in flares blooming as the window locks in (0.46 -> 0.86)
+        // Layer 3b: 4 delicate corner bokeh glints (0.34 -> 0.84)
         Repeater {
             model: windowArrivalWindow.cornerDefs
             delegate: Image {
                 required property var modelData
-                readonly property real pt: Math.max(0, Math.min(1, (windowArrivalWindow.progress - 0.46) / 0.40))
-                readonly property real sz: (80 + 180 * root.easeOutCubic(pt)) * windowArrivalWindow.spanScale
-                source: windowArrivalWindow.useSun ? root.sunGlowCoreSvg : root.moonGlowCoreSvg
-                sourceSize: Qt.size(128, 128)
+                readonly property real pt: Math.max(0, Math.min(1, (windowArrivalWindow.progress - 0.34) / 0.50))
+                readonly property real sz: (modelData.sz0 + (modelData.sz1 - modelData.sz0) * root.easeOutQuart(pt)) * windowArrivalWindow.spanScale
+                source: windowArrivalWindow.useSun ? root.sunHaloSpeckSvg : root.moonHaloSpeckSvg
+                sourceSize: Qt.size(64, 64)
                 smooth: true
-                visible: windowArrivalWindow.progress >= 0.46 && windowArrivalWindow.progress <= 0.86
+                visible: windowArrivalWindow.progress >= 0.34 && windowArrivalWindow.progress <= 0.84
                 width: sz
                 height: sz
                 x: windowArrivalWindow.winX + windowArrivalWindow.winW * modelData.u - width * 0.5
                 y: windowArrivalWindow.winY + windowArrivalWindow.winH * modelData.v - height * 0.5
-                opacity: Math.sin(pt * Math.PI) * 0.72
+                opacity: root.softFade(pt, 0.28) * 0.82
             }
         }
 
-        // Layer 6: 24 fast incoming streak sparks & motes snapping into the coalescing border
+        // Layer 4: 12 shimmering bokeh dust glints gathering gently then floating slowly upward
         Repeater {
-            model: windowArrivalWindow.sparkDefs
+            model: windowArrivalWindow.speckDefs
+            delegate: Image {
+                required property var modelData
+                readonly property real lt: Math.max(0, Math.min(1, (windowArrivalWindow.progress - modelData.lag) / modelData.dur))
+                readonly property real gather: root.easeOutQuart(Math.min(1, lt / 0.52))
+                readonly property real floatT: Math.max(0, (lt - 0.34) / 0.66)
+                readonly property real floatE: root.easeOutQuart(floatT)
+                readonly property real rem: 1 - gather
+                readonly property real twinkle: 0.54 + 0.46 * Math.sin(lt * Math.PI * 3.6 + modelData.ph)
+                readonly property real sz: modelData.sz * windowArrivalWindow.spanScale * (0.86 + 0.28 * Math.sin(lt * Math.PI))
+                source: windowArrivalWindow.useSun ? root.sunHaloSpeckSvg : root.moonHaloSpeckSvg
+                sourceSize: Qt.size(64, 64)
+                smooth: true
+                visible: windowArrivalWindow.progress > modelData.lag && lt < 1
+                width: sz
+                height: sz
+                x: windowArrivalWindow.winX + windowArrivalWindow.winW * modelData.u + Math.cos(windowArrivalWindow.approachAngle) * modelData.r0 * rem * windowArrivalWindow.spanScale + Math.sin(lt * Math.PI * 2.2 + modelData.ph) * modelData.sway * windowArrivalWindow.spanScale - width * 0.5
+                y: windowArrivalWindow.winY + windowArrivalWindow.winH * modelData.v + Math.sin(windowArrivalWindow.approachAngle) * modelData.r0 * 0.35 * rem * windowArrivalWindow.spanScale - modelData.lift * floatE - height * 0.5
+                opacity: root.softFade(lt, 0.22) * twinkle * 0.88
+            }
+        }
+
+        // Layer 5a: 22 gathering fine dust motes spiraling softly inward (0.02 -> 0.78)
+        Repeater {
+            model: windowArrivalWindow.gatherMoteDefs
             delegate: Rectangle {
                 required property var modelData
-                readonly property real wavePos: windowArrivalWindow.sweepRight ? modelData.u : (1 - modelData.u)
-                readonly property real lag: wavePos * 0.18 + modelData.jit
-                readonly property real lt: Math.max(0, Math.min(1, (windowArrivalWindow.progress - lag) / modelData.dur))
-                readonly property real pull: root.easeInCubic(lt)
+                readonly property real lt: Math.max(0, Math.min(1, (windowArrivalWindow.progress - modelData.lag) / modelData.dur))
+                readonly property real pull: root.easeOutQuart(lt)
                 readonly property real rem: 1 - pull
                 readonly property real fwd: modelData.r0 * rem * windowArrivalWindow.spanScale
                 readonly property real lat: modelData.cross * rem * windowArrivalWindow.spanScale
                 readonly property real c: Math.cos(windowArrivalWindow.approachAngle)
                 readonly property real s: Math.sin(windowArrivalWindow.approachAngle)
-                visible: windowArrivalWindow.progress > lag && lt < 1
-                width: modelData.streak ? (modelData.len * (0.65 + 0.75 * rem)) : modelData.len
-                height: modelData.th
-                radius: height * 0.5
+                readonly property real twinkle: 0.52 + 0.48 * Math.sin(lt * Math.PI * 3.4 + modelData.ph)
+                visible: windowArrivalWindow.progress > modelData.lag && lt < 1
+                width: modelData.d
+                height: modelData.d
+                radius: modelData.d * 0.5
                 color: windowArrivalWindow.useSun ? root.sunMoteColor : root.moonMoteColor
-                x: windowArrivalWindow.winX + windowArrivalWindow.winW * modelData.u + c * fwd - s * lat - width * 0.5
-                y: windowArrivalWindow.winY + windowArrivalWindow.winH * modelData.v + s * fwd + c * lat - height * 0.5
-                rotation: modelData.streak ? (windowArrivalWindow.travelAngle * 57.2958) : 0
-                opacity: Math.sin(lt * Math.PI) * (modelData.streak ? 0.92 : 0.86)
+                x: windowArrivalWindow.winX + windowArrivalWindow.winW * modelData.u + c * fwd - s * lat + Math.sin(lt * Math.PI * 2.0 + modelData.ph) * 14 * rem * windowArrivalWindow.spanScale - width * 0.5
+                y: windowArrivalWindow.winY + windowArrivalWindow.winH * modelData.v + s * fwd * 0.45 + c * lat - height * 0.5
+                opacity: root.softFade(lt, 0.24) * twinkle * 0.86
+            }
+        }
+
+        // Layer 5b: 14 lingering afterglow dust motes floating lazily upward to 1.00
+        Repeater {
+            model: windowArrivalWindow.lingerMoteDefs
+            delegate: Rectangle {
+                required property var modelData
+                readonly property real lt: Math.max(0, Math.min(1, (windowArrivalWindow.progress - modelData.lag) / modelData.dur))
+                readonly property real e: root.easeOutQuart(lt)
+                readonly property real twinkle: 0.50 + 0.50 * Math.sin(lt * Math.PI * 3.6 + modelData.ph)
+                visible: windowArrivalWindow.progress > modelData.lag && lt < 1
+                width: modelData.d
+                height: modelData.d
+                radius: modelData.d * 0.5
+                color: windowArrivalWindow.useSun ? root.sunMoteColor : root.moonMoteColor
+                x: windowArrivalWindow.winX + windowArrivalWindow.winW * modelData.u + modelData.dx * e * windowArrivalWindow.spanScale + Math.sin(lt * Math.PI * 2.2 + modelData.ph) * modelData.sway * windowArrivalWindow.spanScale - width * 0.5
+                y: windowArrivalWindow.winY + windowArrivalWindow.winH * modelData.v - modelData.lift * e - height * 0.5
+                opacity: root.softFade(lt, 0.20) * twinkle * 0.82
             }
         }
     }
