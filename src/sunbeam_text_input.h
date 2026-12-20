@@ -90,6 +90,12 @@ namespace sunbeam::text_input {
   rect_t normalize_window_local_rect(const rect_t &elem_rect, const rect_t &frame_rect, const rect_t &doc_rect, double display_scale);
 
   /**
+   * @brief Return true when a window-local rectangle intersects the frame bounds [0, frame_width) x [0, frame_height).
+   *        Returns true if frame bounds are unavailable (non-positive width or height).
+   */
+  bool is_rect_within_frame(const rect_t &local_rect, int frame_width, int frame_height);
+
+  /**
    * @brief Evaluate Linux AT-SPI2 + KWin pointer/text-input state into a detection result.
    */
   detection_result_t evaluate_linux_probe(const linux_probe_input_t &in);

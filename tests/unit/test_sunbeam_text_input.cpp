@@ -570,3 +570,20 @@ TEST(SunbeamTextInputTests, HandlesSleepingWindowWakeAndSilentFocusRegain) {
     EXPECT_EQ(res.caret_y, 1326);
   }
 }
+
+TEST(SunbeamTextInputTests, RejectsOffscreenWindowLocalRectsForPidCache) {
+  // On-screen Antigravity composer inside 1208x1407 frame
+  EXPECT_TRUE(sunbeam::text_input::is_rect_within_frame({349, 1306, 759, 41}, 1208, 1407));
+  // Off-screen right collapsed side-question pane
+  EXPECT_FALSE(sunbeam::text_input::is_rect_within_frame({1229, 1306, 259, 41}, 1208, 1407));
+  // Off-screen left
+  EXPECT_FALSE(sunbeam::text_input::is_rect_within_frame({-300, 1306, 259, 41}, 1208, 1407));
+  // Off-screen below
+  EXPECT_FALSE(sunbeam::text_input::is_rect_within_frame({349, 1407, 600, 41}, 1208, 1407));
+  // Partially visible overlapping right edge
+  EXPECT_TRUE(sunbeam::text_input::is_rect_within_frame({1150, 1306, 200, 41}, 1208, 1407));
+  // Unknown frame bounds allow caching
+  EXPECT_TRUE(sunbeam::text_input::is_rect_within_frame({1229, 1306, 259, 41}, 0, 0));
+  // Invalid rect is rejected
+  EXPECT_FALSE(sunbeam::text_input::is_rect_within_frame({}, 1208, 1407));
+}

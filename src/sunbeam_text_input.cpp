@@ -166,6 +166,7 @@ namespace sunbeam::text_input {
       bool has_y = false;
       int y = 0;
       int pid = 0;
+      rect_t frame_rect {};
       rect_t elem_rect {};
       rect_t caret_rect {};
       rect_t local_elem_rect {};
@@ -717,6 +718,7 @@ namespace sunbeam::text_input {
       rect_t frame_rect {};
       rect_t doc_rect {};
       inspect_atspi_ancestors(obj, display_width, display_height, frame_rect, doc_rect, info.coords_screen_space, info.pid);
+      info.frame_rect = frame_rect;
 
       info.local_elem_rect = normalize_window_local_rect(info.elem_rect, frame_rect, doc_rect, display_scale);
       info.local_caret_rect = normalize_window_local_rect(info.caret_rect, frame_rect, doc_rect, display_scale);
@@ -843,9 +845,13 @@ namespace sunbeam::text_input {
             }
           }
 
+          const rect_t &local_check = info.local_elem_rect.valid() ? info.local_elem_rect : info.local_caret_rect;
+          const bool local_on_screen =
+            !local_check.valid() || is_rect_within_frame(local_check, info.frame_rect.width, info.frame_rect.height);
           if (
             info.editable &&
             info.pid > 0 &&
+            local_on_screen &&
             (info.local_elem_rect.valid() || info.elem_rect.valid() || info.local_caret_rect.valid() || info.caret_rect.valid())
           ) {
             st.atspi_by_pid[info.pid] = {
@@ -1657,6 +1663,18 @@ namespace sunbeam::text_input {
       elem_rect.width,
       elem_rect.height
     };
+  }
+
+  bool is_rect_within_frame(const rect_t &local_rect, int frame_width, int frame_height) {
+    if (!local_rect.valid()) {
+      return false;
+    }
+    if (frame_width <= 0 || frame_height <= 0) {
+      return true;
+    }
+    const long long right = static_cast<long long>(local_rect.x) + local_rect.width;
+    const long long bottom = static_cast<long long>(local_rect.y) + local_rect.height;
+    return local_rect.x < frame_width && right > 0 && local_rect.y < frame_height && bottom > 0;
   }
 
   detection_result_t evaluate_linux_probe(const linux_probe_input_t &in) {
