@@ -37,6 +37,7 @@
 #include "process.h"
 #include "rtsp.h"
 #include "string_hash.h"
+#include "sunbeam_apps.h"  // Sunbeam
 #include "sunbeam_settings.h"  // Sunbeam
 #include "sunbeam_update.h"  // Sunbeam
 #include "system_tray.h"
@@ -1835,6 +1836,76 @@ namespace nvhttp {
         return;
       }
       resp->write(SimpleWeb::StatusCode::success_ok, out_json, headers);
+    };
+    // Sunbeam: paired-client host app management API
+    https_server.resource["^/sunbeam-apps$"]["GET"] = [](auto resp, auto req) {
+      SimpleWeb::CaseInsensitiveMultimap headers;
+      headers.emplace("Content-Type", "application/json");
+      resp->write(SimpleWeb::StatusCode::success_ok, sunbeam::apps::list_apps_json(), headers);
+    };
+    https_server.resource["^/sunbeam-apps$"]["POST"] = [](auto resp, auto req) {
+      SimpleWeb::CaseInsensitiveMultimap headers;
+      headers.emplace("Content-Type", "application/json");
+      std::string out_json;
+      std::string err;
+      if (!sunbeam::apps::save_app_json(req->content.string(), out_json, err)) {
+        nlohmann::json body = {{"error", err}};
+        resp->write(SimpleWeb::StatusCode::client_error_bad_request, body.dump(), headers);
+        return;
+      }
+      resp->write(SimpleWeb::StatusCode::success_ok, out_json, headers);
+    };
+    https_server.resource["^/sunbeam-apps/discover$"]["GET"] = [](auto resp, auto req) {
+      SimpleWeb::CaseInsensitiveMultimap headers;
+      headers.emplace("Content-Type", "application/json");
+      resp->write(SimpleWeb::StatusCode::success_ok, sunbeam::apps::discover_apps_json(), headers);
+    };
+    https_server.resource["^/sunbeam-apps/icon$"]["GET"] = [](auto resp, auto req) {
+      auto args = req->parse_query_string();
+      auto key_sv = get_arg(args, "key");
+      std::string bytes;
+      std::string content_type;
+      if (!sunbeam::apps::read_discovered_icon_bytes(key_sv, bytes, content_type)) {
+        resp->write(SimpleWeb::StatusCode::client_error_not_found);
+        return;
+      }
+      SimpleWeb::CaseInsensitiveMultimap headers;
+      headers.emplace("Content-Type", content_type);
+      headers.emplace("Cache-Control", "max-age=300");
+      resp->close_connection_after_response = true;
+      resp->write(SimpleWeb::StatusCode::success_ok, bytes, headers);
+    };
+    https_server.resource["^/sunbeam-apps/([0-9]+)$"]["DELETE"] = [](auto resp, auto req) {
+      SimpleWeb::CaseInsensitiveMultimap headers;
+      headers.emplace("Content-Type", "application/json");
+      int index = -1;
+      try {
+        index = std::stoi(req->path_match[1]);
+      } catch (...) {
+        nlohmann::json body = {{"error", "Invalid app index"}};
+        resp->write(SimpleWeb::StatusCode::client_error_bad_request, body.dump(), headers);
+        return;
+      }
+      auto args = req->parse_query_string();
+      auto term_sv = get_arg(args, "terminate");
+      const bool terminate_if_running = (term_sv == "1" || term_sv == "true");
+      std::string out_json;
+      std::string err;
+      const auto st = sunbeam::apps::delete_app_by_index(index, terminate_if_running, out_json, err);
+      if (st == sunbeam::apps::delete_status_t::ok) {
+        resp->write(SimpleWeb::StatusCode::success_ok, out_json, headers);
+        return;
+      }
+      nlohmann::json body = {{"error", err}};
+      if (st == sunbeam::apps::delete_status_t::conflict_running) {
+        resp->write(SimpleWeb::StatusCode::client_error_conflict, body.dump(), headers);
+      } else if (st == sunbeam::apps::delete_status_t::not_found) {
+        resp->write(SimpleWeb::StatusCode::client_error_not_found, body.dump(), headers);
+      } else if (st == sunbeam::apps::delete_status_t::bad_request) {
+        resp->write(SimpleWeb::StatusCode::client_error_bad_request, body.dump(), headers);
+      } else {
+        resp->write(SimpleWeb::StatusCode::server_error_internal_server_error, body.dump(), headers);
+      }
     };
 
     https_server.config.reuse_address = true;
