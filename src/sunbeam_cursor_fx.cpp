@@ -6,6 +6,7 @@
 // standard includes
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstdlib>
@@ -134,9 +135,12 @@ QtObject {
     readonly property int cooldownMs: __COOLDOWN_MS__
 
     // Pure GPU scene-graph sprites using inline SVG data URIs ('%23' encodes '#' for url(#id)).
-    readonly property string smokePuffSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><radialGradient id='a' cx='46' cy='50' r='44' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(10,7,18)' stop-opacity='0.88'/><stop offset='0.42' stop-color='rgb(56,42,88)' stop-opacity='0.64'/><stop offset='0.78' stop-color='rgb(158,142,216)' stop-opacity='0.34'/><stop offset='1' stop-color='rgb(56,42,88)' stop-opacity='0'/></radialGradient><radialGradient id='b' cx='78' cy='58' r='36' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(14,10,26)' stop-opacity='0.82'/><stop offset='0.48' stop-color='rgb(62,48,96)' stop-opacity='0.54'/><stop offset='0.82' stop-color='rgb(166,152,224)' stop-opacity='0.28'/><stop offset='1' stop-color='rgb(62,48,96)' stop-opacity='0'/></radialGradient><radialGradient id='c' cx='60' cy='78' r='34' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(10,7,18)' stop-opacity='0.76'/><stop offset='0.52' stop-color='rgb(48,36,76)' stop-opacity='0.48'/><stop offset='1' stop-color='rgb(148,132,208)' stop-opacity='0'/></radialGradient></defs><circle cx='46' cy='50' r='44' fill='url(%23a)'/><circle cx='78' cy='58' r='36' fill='url(%23b)'/><circle cx='60' cy='78' r='34' fill='url(%23c)'/></svg>"
-    readonly property string tendrilSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><path d='M16 108 C 28 74, 52 54, 78 38 C 94 28, 108 18, 114 14 C 102 28, 86 44, 72 58 C 52 78, 36 96, 16 108 Z' fill='rgb(158,142,216)' fill-opacity='0.42'/><path d='M20 104 C 34 74, 56 54, 80 38 C 94 29, 105 21, 110 17 C 98 30, 82 44, 68 58 C 48 76, 36 92, 20 104 Z' fill='rgb(10,7,18)' fill-opacity='0.78'/></svg>"
-    readonly property string glowCoreSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><radialGradient id='g' cx='64' cy='64' r='60' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(220,214,248)' stop-opacity='0.92'/><stop offset='0.28' stop-color='rgb(152,136,208)' stop-opacity='0.64'/><stop offset='0.64' stop-color='rgb(10,7,18)' stop-opacity='0.46'/><stop offset='1' stop-color='rgb(10,7,18)' stop-opacity='0'/></radialGradient></defs><circle cx='64' cy='64' r='60' fill='url(%23g)'/></svg>"
+    // All gradients fall off monotonically to 0 opacity so there are no hard rings or blade edges.
+    readonly property string smokePuffSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><radialGradient id='a' cx='52' cy='54' r='48' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(68,54,104)' stop-opacity='0.78'/><stop offset='0.40' stop-color='rgb(96,80,144)' stop-opacity='0.46'/><stop offset='0.72' stop-color='rgb(138,124,196)' stop-opacity='0.18'/><stop offset='1' stop-color='rgb(148,134,202)' stop-opacity='0'/></radialGradient><radialGradient id='b' cx='78' cy='62' r='38' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(56,44,92)' stop-opacity='0.64'/><stop offset='0.48' stop-color='rgb(112,96,160)' stop-opacity='0.34'/><stop offset='0.80' stop-color='rgb(148,134,202)' stop-opacity='0.12'/><stop offset='1' stop-color='rgb(148,134,202)' stop-opacity='0'/></radialGradient><radialGradient id='c' cx='60' cy='78' r='34' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(48,36,80)' stop-opacity='0.58'/><stop offset='0.55' stop-color='rgb(104,88,152)' stop-opacity='0.26'/><stop offset='1' stop-color='rgb(148,134,202)' stop-opacity='0'/></radialGradient></defs><circle cx='52' cy='54' r='48' fill='url(%23a)'/><circle cx='78' cy='62' r='38' fill='url(%23b)'/><circle cx='60' cy='78' r='34' fill='url(%23c)'/></svg>"
+    readonly property string shadowCoreSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><radialGradient id='s' cx='64' cy='64' r='56' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(8,6,16)' stop-opacity='0.86'/><stop offset='0.45' stop-color='rgb(24,18,40)' stop-opacity='0.50'/><stop offset='0.78' stop-color='rgb(24,18,40)' stop-opacity='0.14'/><stop offset='1' stop-color='rgb(24,18,40)' stop-opacity='0'/></radialGradient></defs><circle cx='64' cy='64' r='56' fill='url(%23s)'/></svg>"
+    readonly property string tendrilSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><linearGradient id='tm' x1='16' y1='102' x2='112' y2='22' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(138,124,196)' stop-opacity='0'/><stop offset='0.22' stop-color='rgb(148,134,206)' stop-opacity='0.26'/><stop offset='0.65' stop-color='rgb(120,104,176)' stop-opacity='0.14'/><stop offset='1' stop-color='rgb(120,104,176)' stop-opacity='0'/></linearGradient><linearGradient id='td' x1='20' y1='98' x2='106' y2='26' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(18,13,34)' stop-opacity='0'/><stop offset='0.26' stop-color='rgb(14,10,26)' stop-opacity='0.44'/><stop offset='0.68' stop-color='rgb(26,18,46)' stop-opacity='0.20'/><stop offset='1' stop-color='rgb(26,18,46)' stop-opacity='0'/></linearGradient></defs><path d='M16 102 C 30 74, 54 54, 80 38 C 94 30, 106 24, 112 22' fill='none' stroke='url(%23tm)' stroke-width='26' stroke-linecap='round'/><path d='M16 102 C 30 74, 54 54, 80 38 C 94 30, 106 24, 112 22' fill='none' stroke='url(%23tm)' stroke-width='14' stroke-linecap='round'/><path d='M18 100 C 32 74, 56 54, 80 38 C 94 30, 104 26, 108 24' fill='none' stroke='url(%23td)' stroke-width='7' stroke-linecap='round'/></svg>"
+    readonly property string mistRingSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><radialGradient id='r' cx='64' cy='64' r='62' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(158,144,214)' stop-opacity='0'/><stop offset='0.55' stop-color='rgb(158,144,214)' stop-opacity='0'/><stop offset='0.73' stop-color='rgb(186,174,232)' stop-opacity='0.44'/><stop offset='0.82' stop-color='rgb(138,124,196)' stop-opacity='0.30'/><stop offset='1' stop-color='rgb(138,124,196)' stop-opacity='0'/></radialGradient></defs><circle cx='64' cy='64' r='62' fill='url(%23r)'/></svg>"
+    readonly property string glowCoreSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><radialGradient id='g' cx='64' cy='64' r='60' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(220,214,248)' stop-opacity='0.86'/><stop offset='0.28' stop-color='rgb(152,136,208)' stop-opacity='0.52'/><stop offset='0.64' stop-color='rgb(24,18,40)' stop-opacity='0.28'/><stop offset='1' stop-color='rgb(10,7,18)' stop-opacity='0'/></radialGradient></defs><circle cx='64' cy='64' r='60' fill='url(%23g)'/></svg>"
 
     property point lastPos: Qt.point(0, 0)
     property string lastScreenName: ""
@@ -293,27 +297,11 @@ QtObject {
             }
         }
 
-        // 1. Subtle reality-pucker contracting spectral ring (0.0 -> 0.28)
-        Rectangle {
-            readonly property real p: Math.max(0, Math.min(1, departureWindow.progress / 0.28))
-            readonly property real ringR: 32 * (1 - root.easeOutCubic(p)) + 4
-            visible: departureWindow.progress < 0.28
-            width: ringR * 2
-            height: ringR * 2
-            radius: ringR
-            x: departureWindow.cx - width / 2
-            y: departureWindow.cy - height / 2
-            color: "transparent"
-            border.color: "#9e8ed8"
-            border.width: Math.max(1, 2.0 * (1 - p * 0.55))
-            opacity: (1 - p) * 0.72
-        }
-
-        // 1b. Brief cold pinpoint dissolve glow (0.0 -> 0.30)
+        // 1. Soft misty reality-pucker halo (0.0 -> 0.30)
         Image {
             readonly property real p: Math.max(0, Math.min(1, departureWindow.progress / 0.30))
-            readonly property real sz: 34 * (1 - p * 0.5) + 10
-            source: root.glowCoreSvg
+            readonly property real sz: 82 * (1 - root.easeOutCubic(p) * 0.68) + 18
+            source: root.mistRingSvg
             sourceSize: Qt.size(128, 128)
             smooth: true
             visible: departureWindow.progress < 0.30
@@ -324,10 +312,39 @@ QtObject {
             opacity: (1 - p) * 0.85
         }
 
-        // 2. Central abyssal shadow veil expanding slightly upward
+        // 1b. Brief cold pinpoint dissolve glow (0.0 -> 0.30)
+        Image {
+            readonly property real p: Math.max(0, Math.min(1, departureWindow.progress / 0.30))
+            readonly property real sz: 36 * (1 - p * 0.45) + 10
+            source: root.glowCoreSvg
+            sourceSize: Qt.size(128, 128)
+            smooth: true
+            visible: departureWindow.progress < 0.30
+            width: sz
+            height: sz
+            x: departureWindow.cx - width / 2
+            y: departureWindow.cy - height / 2
+            opacity: (1 - p) * 0.82
+        }
+
+        // 2. Central abyssal obsidian shadow core for dark readability on light windows
         Image {
             readonly property real t: Math.max(0, Math.min(1, departureWindow.progress))
-            readonly property real sz: 46 + 64 * root.easeOutCubic(t)
+            readonly property real sz: 54 + 56 * root.easeOutCubic(t)
+            source: root.shadowCoreSvg
+            sourceSize: Qt.size(128, 128)
+            smooth: true
+            width: sz
+            height: sz
+            x: departureWindow.cx - width / 2
+            y: departureWindow.cy - height / 2 - t * 6
+            opacity: root.smoothFade(t, 0.14) * 0.82
+        }
+
+        // 2b. Central smoky indigo-violet mist veil expanding slightly upward
+        Image {
+            readonly property real t: Math.max(0, Math.min(1, departureWindow.progress))
+            readonly property real sz: 52 + 70 * root.easeOutCubic(t)
             source: root.smokePuffSvg
             sourceSize: Qt.size(128, 128)
             smooth: true
@@ -336,7 +353,7 @@ QtObject {
             x: departureWindow.cx - width / 2
             y: departureWindow.cy - height / 2 - t * 8
             rotation: departureWindow.seedAngle * 57.2958 + t * 28
-            opacity: root.smoothFade(t, 0.14) * 0.88
+            opacity: root.smoothFade(t, 0.16) * 0.82
         }
 
         // 3. 10 billowing organic shadow-smoke puffs drifting gently upward
@@ -524,20 +541,34 @@ QtObject {
             }
         }
 
-        // 3. Faint contracting spectral ring (0.05 -> 0.64)
-        Rectangle {
-            readonly property real rt: Math.max(0, Math.min(1, (arrivalWindow.progress - 0.05) / 0.59))
-            readonly property real ringR: 60 * (1 - root.easeOutCubic(rt)) + 4
-            visible: arrivalWindow.progress >= 0.05 && arrivalWindow.progress <= 0.64
-            width: ringR * 2
-            height: ringR * 2
-            radius: ringR
+        // 3. Ethereal contracting misty halo (0.05 -> 0.66)
+        Image {
+            readonly property real rt: Math.max(0, Math.min(1, (arrivalWindow.progress - 0.05) / 0.61))
+            readonly property real sz: 146 * (1 - root.easeOutCubic(rt) * 0.80) + 18
+            source: root.mistRingSvg
+            sourceSize: Qt.size(128, 128)
+            smooth: true
+            visible: arrivalWindow.progress >= 0.05 && arrivalWindow.progress <= 0.66
+            width: sz
+            height: sz
             x: arrivalWindow.cx - width / 2
             y: arrivalWindow.cy - height / 2
-            color: "transparent"
-            border.color: "#d8d2f2"
-            border.width: 1.5
-            opacity: Math.sin(rt * Math.PI) * 0.62
+            opacity: Math.sin(rt * Math.PI) * 0.78
+        }
+
+        // 3b. Faint dark shadow pool gathering at the landing point
+        Image {
+            readonly property real gt: Math.max(0, Math.min(1, arrivalWindow.progress / 0.72))
+            readonly property real sz: 72 * (1 - root.easeInOutCubic(gt) * 0.45) + 20
+            source: root.shadowCoreSvg
+            sourceSize: Qt.size(128, 128)
+            smooth: true
+            visible: arrivalWindow.progress > 0 && arrivalWindow.progress < 0.85
+            width: sz
+            height: sz
+            x: arrivalWindow.cx - width / 2
+            y: arrivalWindow.cy - height / 2
+            opacity: Math.sin(Math.min(1, arrivalWindow.progress / 0.85) * Math.PI) * 0.72
         }
 
         // 4. 6 pale ghostly motes pulled inward into the landing point (0.0 -> 0.66)
@@ -785,9 +816,14 @@ QtObject {
       }
       chmod(root_dir.c_str(), 0700);
 
-      // Isolate each load in a fresh directory so Qt6 QQmlTypeLoader never hits
-      // stale cached directory listings ("File name case mismatch") on KWin Wayland.
-      const fs::path load_dir = root_dir / ("run-" + std::to_string(getpid()) + "-" + std::to_string(++st.load_seq));
+      // Isolate each load in a fresh timestamped directory so Qt6 QQmlTypeLoader never hits
+      // stale cached listings ("File name case mismatch" or reused URLs across execv restarts).
+      const auto epoch_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()
+      ).count();
+      const fs::path load_dir = root_dir / (
+        "run-" + std::to_string(getpid()) + "-" + std::to_string(epoch_ms) + "-" + std::to_string(++st.load_seq)
+      );
       fs::create_directory(load_dir, ec);
       if (ec) {
         return {};
@@ -1010,7 +1046,7 @@ QtObject {
       st.loaded_script_path = path;
       st.loaded_output = output;
       BOOST_LOG(info) << "Sunbeam cursor FX: loaded KWin declarative script for output ["
-                      << output << "]";
+                      << output << "] from [" << path << "]";
     }
 
     void worker_loop() {
