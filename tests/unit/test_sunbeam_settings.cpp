@@ -17,6 +17,7 @@
 // local includes
 #include <src/sunbeam_cursor_fx.h>
 #include <src/sunbeam_settings.h>
+#include <src/sunbeam_virtual_display.h>
 
 using namespace std::chrono_literals;
 
@@ -47,6 +48,11 @@ TEST(SunbeamSettingsTests, DefaultsToDisabledAndSerializesSchema) {
   );
   EXPECT_TRUE(json.at("effects").at("cursorTeleport").get<bool>());
   EXPECT_EQ(json.at("effects").at("cursorTeleportStyle").get<std::string>(), "sun_to_moon");
+  EXPECT_TRUE(json.contains("virtualDisplay"));
+  EXPECT_TRUE(json.at("virtualDisplay").at("enabled").get<bool>());
+  EXPECT_EQ(json.at("virtualDisplay").at("outputName").get<std::string>(), "Virtual-Stream");
+  EXPECT_EQ(json.at("virtualDisplay").at("scaleMode").get<std::string>(), "auto");
+  EXPECT_EQ(json.at("virtualDisplay").at("graceSeconds").get<int>(), 20);
   sunbeam::settings::testing::reset();
 }
 
@@ -194,6 +200,66 @@ TEST(SunbeamSettingsTests, PatchesCursorTeleportEffectAndValidatesTypes) {
   EXPECT_EQ(sunbeam::settings::cursor_teleport_style(), sunbeam::cursor_fx::style_t::moon_to_sun);
   EXPECT_EQ(sunbeam::cursor_fx::get_style(), sunbeam::cursor_fx::style_t::moon_to_sun);
   EXPECT_FALSE(sunbeam::settings::cursor_teleport_fx_enabled());
+
+  std::filesystem::remove(tmp_path, ec);
+  sunbeam::settings::testing::reset();
+}
+
+TEST(SunbeamSettingsTests, PatchesVirtualDisplayPersistsAndNotifies) {
+  sunbeam::settings::testing::reset();
+  sunbeam::virtual_display::testing::set_supported_override(true);
+  sunbeam::virtual_display::testing::set_active_override(true);
+
+  const std::filesystem::path tmp_path = std::filesystem::temp_directory_path() / "sunbeam_vd_settings_test.json";
+  std::error_code ec;
+  std::filesystem::remove(tmp_path, ec);
+  sunbeam::settings::testing::set_settings_path_override(tmp_path);
+
+  int notifications = 0;
+  sunbeam::settings::set_on_change_callback([&notifications]() {
+    ++notifications;
+  });
+
+  std::string out;
+  std::string err;
+  ASSERT_TRUE(sunbeam::settings::apply_patch_json(
+    R"({"virtualDisplay":{"enabled":false,"scaleMode":"175","graceSeconds":60}})",
+    out,
+    err
+  )) << err;
+  EXPECT_GE(notifications, 1);
+
+  const auto json = nlohmann::json::parse(out);
+  EXPECT_TRUE(json.at("virtualDisplay").at("supported").get<bool>());
+  EXPECT_TRUE(json.at("virtualDisplay").at("active").get<bool>());
+  EXPECT_FALSE(json.at("virtualDisplay").at("enabled").get<bool>());
+  EXPECT_EQ(json.at("virtualDisplay").at("scaleMode").get<std::string>(), "175");
+  EXPECT_EQ(json.at("virtualDisplay").at("graceSeconds").get<int>(), 60);
+
+  // Validation errors leave existing values intact
+  EXPECT_FALSE(sunbeam::settings::apply_patch_json(R"({"virtualDisplay":"bad"})", out, err));
+  EXPECT_FALSE(sunbeam::settings::apply_patch_json(R"({"virtualDisplay":{"enabled":"yes"}})", out, err));
+  EXPECT_FALSE(sunbeam::settings::apply_patch_json(R"({"virtualDisplay":{"scaleMode":"999"}})", out, err));
+  EXPECT_FALSE(sunbeam::settings::apply_patch_json(R"({"virtualDisplay":{"graceSeconds":12.5}})", out, err));
+  EXPECT_FALSE(sunbeam::settings::virtual_display_enabled());
+  EXPECT_EQ(sunbeam::settings::virtual_display_scale_mode(), sunbeam::virtual_display::scale_mode_t::s175);
+  EXPECT_EQ(sunbeam::settings::virtual_display_grace_seconds(), 60);
+
+  // Negative grace normalizes to -1 (keep forever)
+  ASSERT_TRUE(sunbeam::settings::apply_patch_json(
+    R"({"virtualDisplay":{"graceSeconds":-9}})",
+    out,
+    err
+  )) << err;
+  EXPECT_EQ(sunbeam::settings::virtual_display_grace_seconds(), sunbeam::virtual_display::GRACE_KEEP_FOREVER);
+
+  // Persistence round-trip
+  sunbeam::settings::testing::reset();
+  sunbeam::settings::testing::set_settings_path_override(tmp_path);
+  sunbeam::settings::init();
+  EXPECT_FALSE(sunbeam::settings::virtual_display_enabled());
+  EXPECT_EQ(sunbeam::settings::virtual_display_scale_mode(), sunbeam::virtual_display::scale_mode_t::s175);
+  EXPECT_EQ(sunbeam::settings::virtual_display_grace_seconds(), sunbeam::virtual_display::GRACE_KEEP_FOREVER);
 
   std::filesystem::remove(tmp_path, ec);
   sunbeam::settings::testing::reset();

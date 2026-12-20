@@ -33,6 +33,7 @@
 #include "logging.h"
 #include "platform/common.h"
 #include "process.h"
+#include "sunbeam_virtual_display.h"
 #include "sunbeam_window_placement.h"
 #include "system_tray.h"
 #include "utility.h"
@@ -286,6 +287,11 @@ namespace proc {
         continue;
       }
 
+      if (sunbeam::virtual_display::is_supported() && sunbeam::virtual_display::is_legacy_stream_screen_cmd(cmd.do_cmd)) {
+        BOOST_LOG(info) << "Skipping legacy StreamScreen Do Cmd (handled natively): ["sv << cmd.do_cmd << ']';
+        continue;
+      }
+
       const auto command = prepare_command(cmd.do_cmd);
       boost::filesystem::path working_dir = _app.working_dir.empty() ?
                                               find_working_directory(command, _env) :
@@ -299,7 +305,7 @@ namespace proc {
     }
 
     if (!sunbeam::window_placement::is_desktop_app(_app)) {
-      const auto target_output = display_device::map_output_name(config::video.output_name);
+      const auto target_output = sunbeam::virtual_display::effective_output_name(display_device::map_output_name(config::video.output_name));
       const auto existing = sunbeam::window_placement::prepare_and_route_existing(_app, target_output);
       if (existing.matched_existing_count() > 0) {
         BOOST_LOG(info) << "Sunbeam window placement: app ["sv << _app.name
@@ -414,6 +420,11 @@ namespace proc {
       const std::size_t prep_idx = static_cast<std::size_t>((_app_prep_it - 1) - _app_prep_begin);
 
       if (cmd.undo_cmd.empty()) {
+        continue;
+      }
+
+      if (sunbeam::virtual_display::is_supported() && sunbeam::virtual_display::is_legacy_stream_screen_cmd(cmd.undo_cmd)) {
+        BOOST_LOG(info) << "Skipping legacy StreamScreen Undo Cmd (handled natively): ["sv << cmd.undo_cmd << ']';
         continue;
       }
 

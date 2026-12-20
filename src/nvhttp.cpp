@@ -40,6 +40,7 @@
 #include "sunbeam_apps.h"  // Sunbeam
 #include "sunbeam_settings.h"  // Sunbeam
 #include "sunbeam_update.h"  // Sunbeam
+#include "sunbeam_virtual_display.h"  // Sunbeam
 #include "system_tray.h"
 #include "utility.h"
 #include "uuid.h"
@@ -1398,6 +1399,7 @@ namespace nvhttp {
 
       if (revert_display_configuration) {
         display_device::revert_configuration();
+        sunbeam::virtual_display::on_session_stop();
       }
     });
 
@@ -1436,6 +1438,7 @@ namespace nvhttp {
       // We want to prepare display only if there are no active sessions at
       // the moment. This should be done before probing encoders as it could
       // change the active displays.
+      sunbeam::virtual_display::on_session_start(launch_session->width, launch_session->height);
       display_device::configure_display(config::video, *launch_session);
 
       // Probe encoders again before streaming to ensure our chosen
@@ -1548,6 +1551,7 @@ namespace nvhttp {
       // We want to prepare display only if there are no active sessions at
       // the moment. This should be done before probing encoders as it could
       // change the active displays.
+      sunbeam::virtual_display::on_session_start(launch_session->width, launch_session->height);
       display_device::configure_display(config::video, *launch_session);
 
       // Probe encoders again before streaming to ensure our chosen
@@ -1629,6 +1633,7 @@ namespace nvhttp {
 
     // The config needs to be reverted regardless of whether "proc::proc.terminate()" was called or not.
     display_device::revert_configuration();
+    sunbeam::virtual_display::on_session_stop();
   }
 
   /**

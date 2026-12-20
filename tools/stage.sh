@@ -176,7 +176,7 @@ rm -rf "$old_assets"
 
 if [ "$skip_test" = 0 ]; then
     [ -x "$BUILD_DIR/tests/test_sunshine" ] || die "Missing test binary: $BUILD_DIR/tests/test_sunshine"
-    "$BUILD_DIR/tests/test_sunshine" --gtest_filter="SunbeamTextInputTests.*:SunbeamUpdateTests.*:SunbeamTrayTests.*:SunbeamSettingsTests.*:SunbeamAppsTests.*:SunbeamWindowPlacementTests.*:SunbeamCursorFxTests.*"
+    "$BUILD_DIR/tests/test_sunshine" --gtest_filter="SunbeamTextInputTests.*:SunbeamUpdateTests.*:SunbeamTrayTests.*:SunbeamSettingsTests.*:SunbeamAppsTests.*:SunbeamWindowPlacementTests.*:SunbeamCursorFxTests.*:SunbeamVirtualDisplayTests.*"
 fi
 
 SRC_BIN="$BUILD_DIR/sunshine"
@@ -187,6 +187,33 @@ tmp_bin="$TARGET.tmp.$$"
 cp "$SRC_BIN" "$tmp_bin"
 chmod 755 "$tmp_bin"
 mv -f "$tmp_bin" "$TARGET"
+
+# Ensure KDE/KWin Wayland screencast + virtual-output permission desktop file exists for $TARGET.
+if [ "$(uname -s)" = "Linux" ]; then
+    apps_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+    kwin_desktop="$apps_dir/dev.lizardbyte.app.Sunshine.kwin-sunbeam.desktop"
+    mkdir -p "$apps_dir"
+    for stale in "$apps_dir"/dev.lizardbyte.app.Sunshine.kwin*.desktop; do
+        [ -e "$stale" ] || continue
+        [ "$stale" = "$kwin_desktop" ] && continue
+        exec_line="$(awk -F= '/^Exec=/{print $2; exit}' "$stale" 2>/dev/null || true)"
+        if [ -n "$exec_line" ] && [ ! -e "$exec_line" ]; then
+            rm -f "$stale"
+        fi
+    done
+    cat > "$kwin_desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Sunbeam KWin Screencast Permission
+Comment=Allows Sunbeam to capture displays and create KDE virtual outputs
+Exec=$TARGET
+NoDisplay=true
+X-KDE-Wayland-Interfaces=zkde_screencast_unstable_v1
+EOF
+    if command -v kbuildsycoca6 >/dev/null 2>&1; then
+        kbuildsycoca6 >/dev/null 2>&1 || true
+    fi
+fi
 
 SHA256="$(sha256sum "$TARGET" | awk '{print $1}')"
 COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo "unknown")"

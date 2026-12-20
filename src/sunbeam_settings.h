@@ -8,11 +8,13 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <string_view>
 
 // local includes
 #include "sunbeam_cursor_fx.h"
+#include "sunbeam_virtual_display.h"
 
 namespace sunbeam::settings {
   constexpr int DEFAULT_DIAGNOSTICS_TIMEOUT_MINUTES = 15;
@@ -64,6 +66,41 @@ namespace sunbeam::settings {
    * @brief Set and persist the active cursor-teleport visual style.
    */
   void set_cursor_teleport_style(sunbeam::cursor_fx::style_t style);
+
+  /**
+   * @brief Return whether built-in virtual display creation is enabled.
+   */
+  bool virtual_display_enabled();
+
+  /**
+   * @brief Enable or disable built-in virtual display creation (persisted).
+   */
+  void set_virtual_display_enabled(bool enabled);
+
+  /**
+   * @brief Return the configured virtual display scale mode.
+   */
+  sunbeam::virtual_display::scale_mode_t virtual_display_scale_mode();
+
+  /**
+   * @brief Set and persist the virtual display scale mode (applied live if active).
+   */
+  void set_virtual_display_scale_mode(sunbeam::virtual_display::scale_mode_t mode);
+
+  /**
+   * @brief Return the virtual display keep-alive grace period in seconds (-1 = keep).
+   */
+  int virtual_display_grace_seconds();
+
+  /**
+   * @brief Set and persist the virtual display keep-alive grace period in seconds (-1 = keep).
+   */
+  void set_virtual_display_grace_seconds(int seconds);
+
+  /**
+   * @brief Register a callback invoked (outside internal locks) when any setting changes.
+   */
+  void set_on_change_callback(std::function<void()> cb);
 
   /**
    * @brief Serialize current Sunbeam host settings as JSON for GET /sunbeam-settings.

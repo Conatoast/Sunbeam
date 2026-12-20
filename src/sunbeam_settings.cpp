@@ -25,6 +25,7 @@
 #include "logging.h"
 #include "sunbeam_cursor_fx.h"
 #include "sunbeam_settings.h"
+#include "sunbeam_virtual_display.h"
 
 namespace fs = std::filesystem;
 
@@ -40,6 +41,8 @@ namespace sunbeam::settings {
       std::atomic<bool> fast_cursor_teleport_fx {true};
       sunbeam::cursor_fx::style_t cursor_teleport_style = sunbeam::cursor_fx::style_t::sun_to_moon;
       std::atomic<int> fast_cursor_teleport_style {static_cast<int>(sunbeam::cursor_fx::style_t::sun_to_moon)};
+      sunbeam::virtual_display::config_t virtual_display_cfg {};
+      std::function<void()> on_change_cb;
 #ifdef SUNSHINE_TESTS
       testing::clock_fn clock_override = nullptr;
       fs::path settings_path_override;
@@ -83,6 +86,11 @@ namespace sunbeam::settings {
                       {"cursorTeleport", st.cursor_teleport_fx},
                       {"cursorTeleportStyle", sunbeam::cursor_fx::style_to_string(st.cursor_teleport_style)},
                     }},
+        {"virtualDisplay", {
+                             {"enabled", st.virtual_display_cfg.enabled},
+                             {"scaleMode", sunbeam::virtual_display::scale_mode_to_string(st.virtual_display_cfg.scale_mode)},
+                             {"graceSeconds", st.virtual_display_cfg.grace_seconds},
+                           }},
       };
       const fs::path tmp = path.string() + ".tmp." + std::to_string(
 #ifdef __linux__
@@ -103,6 +111,17 @@ namespace sunbeam::settings {
       if (ec) {
         fs::remove(tmp, ec);
         BOOST_LOG(warning) << "Sunbeam settings: failed to replace [" << path.string() << "]";
+      }
+    }
+
+    void notify_changed() {
+      std::function<void()> cb;
+      {
+        std::lock_guard lg {state().mutex};
+        cb = state().on_change_cb;
+      }
+      if (cb) {
+        cb();
       }
     }
 
@@ -189,6 +208,7 @@ namespace sunbeam::settings {
     auto &st = state();
     bool loaded_enabled = true;
     sunbeam::cursor_fx::style_t loaded_style = sunbeam::cursor_fx::style_t::sun_to_moon;
+    sunbeam::virtual_display::config_t loaded_vd_cfg {};
     fs::path path;
     {
       std::lock_guard lg {st.mutex};
@@ -198,17 +218,35 @@ namespace sunbeam::settings {
         if (in) {
           const std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
           const nlohmann::json doc = nlohmann::json::parse(raw, nullptr, false);
-          if (!doc.is_discarded() && doc.is_object() && doc.contains("effects") && doc["effects"].is_object()) {
-            const auto &effects = doc["effects"];
-            if (effects.contains("cursorTeleport") && effects["cursorTeleport"].is_boolean()) {
-              st.cursor_teleport_fx = effects["cursorTeleport"].get<bool>();
-              st.fast_cursor_teleport_fx.store(st.cursor_teleport_fx, std::memory_order_release);
+          if (!doc.is_discarded() && doc.is_object()) {
+            if (doc.contains("effects") && doc["effects"].is_object()) {
+              const auto &effects = doc["effects"];
+              if (effects.contains("cursorTeleport") && effects["cursorTeleport"].is_boolean()) {
+                st.cursor_teleport_fx = effects["cursorTeleport"].get<bool>();
+                st.fast_cursor_teleport_fx.store(st.cursor_teleport_fx, std::memory_order_release);
+              }
+              if (effects.contains("cursorTeleportStyle") && effects["cursorTeleportStyle"].is_string()) {
+                sunbeam::cursor_fx::style_t parsed = sunbeam::cursor_fx::style_t::sun_to_moon;
+                if (sunbeam::cursor_fx::parse_style(effects["cursorTeleportStyle"].get<std::string>(), parsed)) {
+                  st.cursor_teleport_style = parsed;
+                  st.fast_cursor_teleport_style.store(static_cast<int>(parsed), std::memory_order_release);
+                }
+              }
             }
-            if (effects.contains("cursorTeleportStyle") && effects["cursorTeleportStyle"].is_string()) {
-              sunbeam::cursor_fx::style_t parsed = sunbeam::cursor_fx::style_t::sun_to_moon;
-              if (sunbeam::cursor_fx::parse_style(effects["cursorTeleportStyle"].get<std::string>(), parsed)) {
-                st.cursor_teleport_style = parsed;
-                st.fast_cursor_teleport_style.store(static_cast<int>(parsed), std::memory_order_release);
+            if (doc.contains("virtualDisplay") && doc["virtualDisplay"].is_object()) {
+              const auto &vd = doc["virtualDisplay"];
+              if (vd.contains("enabled") && vd["enabled"].is_boolean()) {
+                st.virtual_display_cfg.enabled = vd["enabled"].get<bool>();
+              }
+              if (vd.contains("scaleMode") && vd["scaleMode"].is_string()) {
+                sunbeam::virtual_display::scale_mode_t parsed = sunbeam::virtual_display::scale_mode_t::auto_scale;
+                if (sunbeam::virtual_display::parse_scale_mode(vd["scaleMode"].get<std::string>(), parsed)) {
+                  st.virtual_display_cfg.scale_mode = parsed;
+                }
+              }
+              if (vd.contains("graceSeconds") && vd["graceSeconds"].is_number_integer()) {
+                st.virtual_display_cfg.grace_seconds =
+                  sunbeam::virtual_display::clamp_grace_seconds(vd["graceSeconds"].get<int>());
               }
             }
           }
@@ -216,12 +254,17 @@ namespace sunbeam::settings {
       }
       loaded_enabled = st.cursor_teleport_fx;
       loaded_style = st.cursor_teleport_style;
+      loaded_vd_cfg = st.virtual_display_cfg;
     }
     sunbeam::cursor_fx::set_enabled(loaded_enabled);
     sunbeam::cursor_fx::set_style(loaded_style);
+    sunbeam::virtual_display::set_config(loaded_vd_cfg);
     if (!path.empty()) {
       BOOST_LOG(info) << "Sunbeam settings: cursorTeleport=" << (loaded_enabled ? "ON" : "OFF")
-                      << " style=" << sunbeam::cursor_fx::style_to_string(loaded_style);
+                      << " style=" << sunbeam::cursor_fx::style_to_string(loaded_style)
+                      << " virtualDisplay=" << (loaded_vd_cfg.enabled ? "ON" : "OFF")
+                      << " scale=" << sunbeam::virtual_display::scale_mode_to_string(loaded_vd_cfg.scale_mode)
+                      << " grace=" << loaded_vd_cfg.grace_seconds << "s";
     }
   }
 
@@ -239,6 +282,7 @@ namespace sunbeam::settings {
     }
     sunbeam::cursor_fx::set_enabled(enabled);
     BOOST_LOG(info) << "Sunbeam effects: cursorTeleport=" << (enabled ? "ON" : "OFF");
+    notify_changed();
   }
 
   sunbeam::cursor_fx::style_t cursor_teleport_style() {
@@ -257,10 +301,75 @@ namespace sunbeam::settings {
     }
     sunbeam::cursor_fx::set_style(style);
     BOOST_LOG(info) << "Sunbeam effects: cursorTeleportStyle=" << sunbeam::cursor_fx::style_to_string(style);
+    notify_changed();
+  }
+
+  bool virtual_display_enabled() {
+    std::lock_guard lg {state().mutex};
+    return state().virtual_display_cfg.enabled;
+  }
+
+  void set_virtual_display_enabled(bool enabled) {
+    sunbeam::virtual_display::config_t cfg_copy;
+    {
+      auto &st = state();
+      std::lock_guard lg {st.mutex};
+      st.virtual_display_cfg.enabled = enabled;
+      cfg_copy = st.virtual_display_cfg;
+      persist_effects_locked(st);
+    }
+    sunbeam::virtual_display::set_config(cfg_copy);
+    BOOST_LOG(info) << "Sunbeam virtual display: enabled=" << (enabled ? "ON" : "OFF");
+    notify_changed();
+  }
+
+  sunbeam::virtual_display::scale_mode_t virtual_display_scale_mode() {
+    std::lock_guard lg {state().mutex};
+    return state().virtual_display_cfg.scale_mode;
+  }
+
+  void set_virtual_display_scale_mode(sunbeam::virtual_display::scale_mode_t mode) {
+    sunbeam::virtual_display::config_t cfg_copy;
+    {
+      auto &st = state();
+      std::lock_guard lg {st.mutex};
+      st.virtual_display_cfg.scale_mode = mode;
+      cfg_copy = st.virtual_display_cfg;
+      persist_effects_locked(st);
+    }
+    sunbeam::virtual_display::set_config(cfg_copy);
+    BOOST_LOG(info) << "Sunbeam virtual display: scaleMode=" << sunbeam::virtual_display::scale_mode_to_string(mode);
+    notify_changed();
+  }
+
+  int virtual_display_grace_seconds() {
+    std::lock_guard lg {state().mutex};
+    return state().virtual_display_cfg.grace_seconds;
+  }
+
+  void set_virtual_display_grace_seconds(int seconds) {
+    const int clamped = sunbeam::virtual_display::clamp_grace_seconds(seconds);
+    sunbeam::virtual_display::config_t cfg_copy;
+    {
+      auto &st = state();
+      std::lock_guard lg {st.mutex};
+      st.virtual_display_cfg.grace_seconds = clamped;
+      cfg_copy = st.virtual_display_cfg;
+      persist_effects_locked(st);
+    }
+    sunbeam::virtual_display::set_config(cfg_copy);
+    BOOST_LOG(info) << "Sunbeam virtual display: graceSeconds=" << clamped;
+    notify_changed();
+  }
+
+  void set_on_change_callback(std::function<void()> cb) {
+    std::lock_guard lg {state().mutex};
+    state().on_change_cb = std::move(cb);
   }
 
   std::string status_json() {
     const diagnostics_state_t diag = get_diagnostics_state();
+    const auto vd_status = sunbeam::virtual_display::get_status();
     nlohmann::json body = {
       {"sunbeam", true},
       {"schemaVersion", 1},
@@ -273,6 +382,15 @@ namespace sunbeam::settings {
                     {"cursorTeleport", cursor_teleport_fx_enabled()},
                     {"cursorTeleportStyle", sunbeam::cursor_fx::style_to_string(cursor_teleport_style())},
                   }},
+      {"virtualDisplay", {
+                           {"supported", vd_status.supported},
+                           {"enabled", vd_status.enabled},
+                           {"active", vd_status.active},
+                           {"outputName", vd_status.output_name},
+                           {"scaleMode", sunbeam::virtual_display::scale_mode_to_string(vd_status.scale_mode)},
+                           {"effectiveScale", vd_status.effective_scale},
+                           {"graceSeconds", vd_status.grace_seconds},
+                         }},
     };
     return body.dump();
   }
@@ -347,6 +465,49 @@ namespace sunbeam::settings {
       }
     }
 
+    bool has_vd_enabled_update = false;
+    bool new_vd_enabled = true;
+    bool has_vd_scale_update = false;
+    sunbeam::virtual_display::scale_mode_t new_vd_scale = sunbeam::virtual_display::scale_mode_t::auto_scale;
+    bool has_vd_grace_update = false;
+    int new_vd_grace = sunbeam::virtual_display::DEFAULT_GRACE_SECONDS;
+
+    if (doc.contains("virtualDisplay")) {
+      const auto &vd = doc["virtualDisplay"];
+      if (!vd.is_object()) {
+        out_error = "Field 'virtualDisplay' must be an object";
+        return false;
+      }
+      if (vd.contains("enabled")) {
+        if (!vd["enabled"].is_boolean()) {
+          out_error = "Field 'virtualDisplay.enabled' must be a boolean";
+          return false;
+        }
+        has_vd_enabled_update = true;
+        new_vd_enabled = vd["enabled"].get<bool>();
+      }
+      if (vd.contains("scaleMode")) {
+        if (!vd["scaleMode"].is_string()) {
+          out_error = "Field 'virtualDisplay.scaleMode' must be a string";
+          return false;
+        }
+        const std::string raw_scale = vd["scaleMode"].get<std::string>();
+        if (!sunbeam::virtual_display::parse_scale_mode(raw_scale, new_vd_scale)) {
+          out_error = "Field 'virtualDisplay.scaleMode' must be one of 'auto', '100', '125', '150', '175', '200'";
+          return false;
+        }
+        has_vd_scale_update = true;
+      }
+      if (vd.contains("graceSeconds")) {
+        if (!vd["graceSeconds"].is_number_integer()) {
+          out_error = "Field 'virtualDisplay.graceSeconds' must be an integer";
+          return false;
+        }
+        has_vd_grace_update = true;
+        new_vd_grace = sunbeam::virtual_display::clamp_grace_seconds(vd["graceSeconds"].get<int>());
+      }
+    }
+
     if (has_diag_update) {
       set_text_input_diagnostics(new_enabled, timeout_minutes);
     }
@@ -355,6 +516,26 @@ namespace sunbeam::settings {
     }
     if (has_cursor_style_update) {
       set_cursor_teleport_style(new_cursor_style);
+    }
+    if (has_vd_enabled_update || has_vd_scale_update || has_vd_grace_update) {
+      sunbeam::virtual_display::config_t cfg_copy;
+      {
+        auto &st = state();
+        std::lock_guard lg {st.mutex};
+        if (has_vd_enabled_update) {
+          st.virtual_display_cfg.enabled = new_vd_enabled;
+        }
+        if (has_vd_scale_update) {
+          st.virtual_display_cfg.scale_mode = new_vd_scale;
+        }
+        if (has_vd_grace_update) {
+          st.virtual_display_cfg.grace_seconds = new_vd_grace;
+        }
+        cfg_copy = st.virtual_display_cfg;
+        persist_effects_locked(st);
+      }
+      sunbeam::virtual_display::set_config(cfg_copy);
+      notify_changed();
     }
 
     out_json = status_json();
@@ -387,11 +568,14 @@ namespace sunbeam::settings {
         st.fast_cursor_teleport_fx.store(true, std::memory_order_release);
         st.cursor_teleport_style = sunbeam::cursor_fx::style_t::sun_to_moon;
         st.fast_cursor_teleport_style.store(static_cast<int>(sunbeam::cursor_fx::style_t::sun_to_moon), std::memory_order_release);
+        st.virtual_display_cfg = sunbeam::virtual_display::config_t {};
+        st.on_change_cb = nullptr;
         st.clock_override = nullptr;
         st.settings_path_override.clear();
       }
       sunbeam::cursor_fx::set_enabled(true);
       sunbeam::cursor_fx::set_style(sunbeam::cursor_fx::style_t::sun_to_moon);
+      sunbeam::virtual_display::testing::reset();
     }
   }  // namespace testing
 #endif

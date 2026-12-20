@@ -178,6 +178,11 @@ namespace system_tray {
    */
   int init_tray_threaded();
 
+  /**
+   * @brief Rebuild and refresh the Sunbeam system tray menu from current runtime settings.
+   */
+  void refresh_sunbeam_menu();
+
 #ifdef SUNSHINE_TESTS
   /**
    * @brief Get the tray data used by the system tray implementation.

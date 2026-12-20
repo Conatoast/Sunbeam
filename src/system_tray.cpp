@@ -93,6 +93,7 @@
   #include "sunbeam_cursor_fx.h"
   #include "sunbeam_settings.h"
   #include "sunbeam_tray.h"
+  #include "sunbeam_virtual_display.h"
   #include "system_tray.h"
   #include "thread_safe.h"
   #ifdef _WIN32
@@ -746,35 +747,131 @@ namespace system_tray {
    * @param stop_token Stop token supplied by the managed tray worker, or an empty token for direct initialization.
    * @return Zero when initialization succeeds; otherwise, a non-zero error code.
    */
+  void refresh_sunbeam_menu() {
   #ifdef __linux__
-  void refresh_cursor_fx_tray_menu() {
     const std::scoped_lock lock(tray_state_mutex());
     tray.menu = sunbeam::tray::rebuild_tray_menu(sunbeam_tray_callbacks());
     if (tray_initialized_state().load()) {
       tray_update(&tray);
     }
+  #endif
+  }
+
+  #ifdef __linux__
+  void refresh_cursor_fx_tray_menu() {
+    refresh_sunbeam_menu();
+  }
+
+  void tray_vd_toggle_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_virtual_display_enabled(!sunbeam::settings::virtual_display_enabled());
+  }
+
+  void tray_vd_scale_auto_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_virtual_display_scale_mode(sunbeam::virtual_display::scale_mode_t::auto_scale);
+  }
+
+  void tray_vd_scale_100_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_virtual_display_scale_mode(sunbeam::virtual_display::scale_mode_t::s100);
+  }
+
+  void tray_vd_scale_125_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_virtual_display_scale_mode(sunbeam::virtual_display::scale_mode_t::s125);
+  }
+
+  void tray_vd_scale_150_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_virtual_display_scale_mode(sunbeam::virtual_display::scale_mode_t::s150);
+  }
+
+  void tray_vd_scale_175_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_virtual_display_scale_mode(sunbeam::virtual_display::scale_mode_t::s175);
+  }
+
+  void tray_vd_scale_200_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_virtual_display_scale_mode(sunbeam::virtual_display::scale_mode_t::s200);
+  }
+
+  void tray_vd_grace_0_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_virtual_display_grace_seconds(0);
+  }
+
+  void tray_vd_grace_20_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_virtual_display_grace_seconds(20);
+  }
+
+  void tray_vd_grace_60_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_virtual_display_grace_seconds(60);
+  }
+
+  void tray_vd_grace_keep_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_virtual_display_grace_seconds(sunbeam::virtual_display::GRACE_KEEP_FOREVER);
   }
 
   void tray_cursor_fx_toggle_cb(struct tray_menu * /*item*/) {
     sunbeam::settings::set_cursor_teleport_fx(!sunbeam::settings::cursor_teleport_fx_enabled());
-    refresh_cursor_fx_tray_menu();
   }
 
   void tray_cursor_fx_sun_to_moon_cb(struct tray_menu * /*item*/) {
     sunbeam::settings::set_cursor_teleport_style(sunbeam::cursor_fx::style_t::sun_to_moon);
-    refresh_cursor_fx_tray_menu();
   }
 
   void tray_cursor_fx_moon_to_sun_cb(struct tray_menu * /*item*/) {
     sunbeam::settings::set_cursor_teleport_style(sunbeam::cursor_fx::style_t::moon_to_sun);
-    refresh_cursor_fx_tray_menu();
   }
 
-  void register_cursor_fx_tray_extension_once() {
+  void register_sunbeam_tray_extensions_once() {
     static std::once_flag once;
     std::call_once(once, []() {
+      sunbeam::settings::set_on_change_callback([]() {
+        system_tray::refresh_sunbeam_menu();
+      });
+      sunbeam::virtual_display::set_state_change_callback([]() {
+        system_tray::refresh_sunbeam_menu();
+      });
       sunbeam::tray::register_menu_extension([](std::vector<sunbeam::tray::menu_item_t> &items) {
         using sunbeam::tray::menu_item_t;
+
+        if (sunbeam::virtual_display::is_supported()) {
+          const auto vd = sunbeam::virtual_display::get_status();
+          std::string status_label;
+          if (!vd.enabled) {
+            status_label = "Status: Off (physical monitor)";
+          } else if (vd.active) {
+            status_label = std::format(
+              "Status: Active ({} · {}x)",
+              vd.output_name,
+              sunbeam::virtual_display::format_scale_arg(vd.effective_scale)
+            );
+          } else {
+            status_label = "Status: Ready (next stream)";
+          }
+
+          using sunbeam::virtual_display::scale_mode_t;
+          std::vector<menu_item_t> scale_sub {
+            menu_item_t::toggle("Auto (1x / 1.5x)", vd.scale_mode == scale_mode_t::auto_scale, tray_vd_scale_auto_cb),
+            menu_item_t::toggle("100%", vd.scale_mode == scale_mode_t::s100, tray_vd_scale_100_cb),
+            menu_item_t::toggle("125%", vd.scale_mode == scale_mode_t::s125, tray_vd_scale_125_cb),
+            menu_item_t::toggle("150%", vd.scale_mode == scale_mode_t::s150, tray_vd_scale_150_cb),
+            menu_item_t::toggle("175%", vd.scale_mode == scale_mode_t::s175, tray_vd_scale_175_cb),
+            menu_item_t::toggle("200%", vd.scale_mode == scale_mode_t::s200, tray_vd_scale_200_cb),
+          };
+
+          std::vector<menu_item_t> grace_sub {
+            menu_item_t::toggle("Immediate (0s)", vd.grace_seconds == 0, tray_vd_grace_0_cb),
+            menu_item_t::toggle("20 seconds", vd.grace_seconds == 20, tray_vd_grace_20_cb),
+            menu_item_t::toggle("60 seconds", vd.grace_seconds == 60, tray_vd_grace_60_cb),
+            menu_item_t::toggle("Keep until Sunbeam stops", vd.grace_seconds < 0, tray_vd_grace_keep_cb),
+          };
+
+          std::vector<menu_item_t> vd_sub {
+            menu_item_t::info(std::move(status_label)),
+            menu_item_t::toggle("Enabled", vd.enabled, tray_vd_toggle_cb),
+            menu_item_t::separator(),
+            menu_item_t::submenu_item("Scale", std::move(scale_sub)),
+            menu_item_t::submenu_item("Keep-Alive Grace", std::move(grace_sub)),
+          };
+          items.push_back(menu_item_t::submenu_item("Virtual Display", std::move(vd_sub)));
+        }
+
         const bool fx_on = sunbeam::settings::cursor_teleport_fx_enabled();
         const auto fx_style = sunbeam::settings::cursor_teleport_style();
         std::vector<menu_item_t> sub {
@@ -875,7 +972,7 @@ namespace system_tray {
         return 1;
       }
   #ifdef __linux__
-      register_cursor_fx_tray_extension_once();
+      register_sunbeam_tray_extensions_once();
   #endif
       tray.menu = sunbeam::tray::rebuild_tray_menu(sunbeam_tray_callbacks());
   #ifdef __APPLE__
