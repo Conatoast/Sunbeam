@@ -16,7 +16,10 @@
 #include <thread>
 
 #ifdef __linux__
+  #include <cerrno>
   #include <fcntl.h>
+  #include <signal.h>
+  #include <sys/stat.h>
   #include <unistd.h>
   #ifdef SUNBEAM_HAS_GIO
     #include <gio/gio.h>
@@ -212,10 +215,10 @@ Item {
             return;
         }
         var g = ctx.createRadialGradient(x, y, 0, x, y, radius);
-        g.addColorStop(0.0, "rgba(12, 9, 20, " + coreAlpha.toFixed(4) + ")");
-        g.addColorStop(0.38, "rgba(36, 28, 54, " + midAlpha.toFixed(4) + ")");
-        g.addColorStop(0.72, "rgba(116, 102, 162, " + rimAlpha.toFixed(4) + ")");
-        g.addColorStop(1.0, "rgba(36, 28, 54, 0)");
+        g.addColorStop(0.0, "rgba(10, 7, 18, " + coreAlpha.toFixed(4) + ")");
+        g.addColorStop(0.38, "rgba(54, 42, 82, " + midAlpha.toFixed(4) + ")");
+        g.addColorStop(0.72, "rgba(152, 136, 208, " + rimAlpha.toFixed(4) + ")");
+        g.addColorStop(1.0, "rgba(54, 42, 82, 0)");
         ctx.fillStyle = g;
         ctx.beginPath();
         ctx.arc(x, y, radius, 0, Math.PI * 2);
@@ -309,19 +312,19 @@ Item {
                 if (t < 0.28) {
                     var p = t / 0.28;
                     var ringR = 26 * (1 - root.easeOutCubic(p)) + 3;
-                    var ringA = (1 - p) * 0.42;
+                    var ringA = (1 - p) * 0.62;
                     ctx.save();
-                    ctx.strokeStyle = "rgba(116, 102, 162, " + ringA.toFixed(4) + ")";
-                    ctx.lineWidth = 1.6 * (1 - p * 0.6);
+                    ctx.strokeStyle = "rgba(152, 136, 208, " + ringA.toFixed(4) + ")";
+                    ctx.lineWidth = 1.8 * (1 - p * 0.6);
                     ctx.beginPath();
                     ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
                     ctx.stroke();
 
                     var coreR = 14 * (1 - p) + 3;
                     var pin = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreR);
-                    pin.addColorStop(0.0, "rgba(202, 196, 232, " + ((1 - p) * 0.55).toFixed(4) + ")");
-                    pin.addColorStop(0.45, "rgba(12, 9, 20, " + ((1 - p) * 0.48).toFixed(4) + ")");
-                    pin.addColorStop(1.0, "rgba(12, 9, 20, 0)");
+                    pin.addColorStop(0.0, "rgba(214, 208, 240, " + ((1 - p) * 0.78).toFixed(4) + ")");
+                    pin.addColorStop(0.45, "rgba(10, 7, 18, " + ((1 - p) * 0.62).toFixed(4) + ")");
+                    pin.addColorStop(1.0, "rgba(10, 7, 18, 0)");
                     ctx.fillStyle = pin;
                     ctx.beginPath();
                     ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
@@ -336,9 +339,9 @@ Item {
                     cx,
                     cy - t * 6,
                     18 + 24 * root.easeOutCubic(t),
-                    0.50 * centerFade,
-                    0.34 * centerFade,
-                    0.14 * centerFade
+                    0.68 * centerFade,
+                    0.48 * centerFade,
+                    0.28 * centerFade
                 );
 
                 // 3. 10 layered billowing shadow-smoke puffs drifting slightly upward
@@ -372,9 +375,9 @@ Item {
                         px,
                         py,
                         rad,
-                        0.46 * fade,
-                        0.32 * fade,
-                        0.15 * fade
+                        0.68 * fade,
+                        0.48 * fade,
+                        0.28 * fade
                     );
                 }
 
@@ -395,14 +398,14 @@ Item {
                     var ex = cx + Math.cos(baseA + 0.92) * rEnd;
                     var ey = cy + Math.sin(baseA + 0.92) * rEnd - t * 15;
 
-                    ctx.strokeStyle = "rgba(116, 102, 162, " + (0.28 * tFade).toFixed(4) + ")";
+                    ctx.strokeStyle = "rgba(152, 136, 208, " + (0.48 * tFade).toFixed(4) + ")";
                     ctx.lineWidth = Math.max(0.6, 2.2 * (1 - t * 0.72));
                     ctx.beginPath();
                     ctx.moveTo(sx, sy);
                     ctx.quadraticCurveTo(mx, my, ex, ey);
                     ctx.stroke();
 
-                    ctx.strokeStyle = "rgba(12, 9, 20, " + (0.42 * tFade).toFixed(4) + ")";
+                    ctx.strokeStyle = "rgba(10, 7, 18, " + (0.62 * tFade).toFixed(4) + ")";
                     ctx.lineWidth = Math.max(0.8, 3.6 * (1 - t * 0.65));
                     ctx.beginPath();
                     ctx.moveTo(sx, sy);
@@ -425,7 +428,7 @@ Item {
                     var myPos = cy + Math.sin(ma) * (8 + 20 * me) - (18 + m * 5) * me;
                     var mFade = root.smoothFade(mt, 0.25);
                     var mr = 1.2 + (m % 2) * 0.8;
-                    ctx.fillStyle = "rgba(202, 196, 232, " + (0.52 * mFade).toFixed(4) + ")";
+                    ctx.fillStyle = "rgba(214, 208, 240, " + (0.76 * mFade).toFixed(4) + ")";
                     ctx.beginPath();
                     ctx.arc(mxPos, myPos, mr, 0, Math.PI * 2);
                     ctx.fill();
@@ -544,9 +547,9 @@ Item {
                             px,
                             py,
                             puffR,
-                            0.38 * wFade,
-                            0.28 * wFade,
-                            0.18 * wFade
+                            0.58 * wFade,
+                            0.44 * wFade,
+                            0.30 * wFade
                         );
                     }
                 }
@@ -570,14 +573,14 @@ Item {
                         var ix = cx + Math.cos(a0) * innerR;
                         var iy = cy + Math.sin(a0) * innerR;
 
-                        ctx.strokeStyle = "rgba(12, 9, 20, " + (0.40 * tAlpha).toFixed(4) + ")";
+                        ctx.strokeStyle = "rgba(10, 7, 18, " + (0.58 * tAlpha).toFixed(4) + ")";
                         ctx.lineWidth = 2.6 * (1 - tIn * 0.45);
                         ctx.beginPath();
                         ctx.moveTo(ox, oy);
                         ctx.quadraticCurveTo(mx, my, ix, iy);
                         ctx.stroke();
 
-                        ctx.strokeStyle = "rgba(116, 102, 162, " + (0.26 * tAlpha).toFixed(4) + ")";
+                        ctx.strokeStyle = "rgba(152, 136, 208, " + (0.44 * tAlpha).toFixed(4) + ")";
                         ctx.lineWidth = 1.1;
                         ctx.beginPath();
                         ctx.moveTo(ox, oy);
@@ -591,10 +594,10 @@ Item {
                 if (t >= 0.05 && t <= 0.64) {
                     var rt = (t - 0.05) / 0.59;
                     var ringR = 56 * (1 - root.easeOutCubic(rt)) + 3;
-                    var ringA = Math.sin(rt * Math.PI) * 0.34;
+                    var ringA = Math.sin(rt * Math.PI) * 0.52;
                     ctx.save();
-                    ctx.strokeStyle = "rgba(202, 196, 232, " + ringA.toFixed(4) + ")";
-                    ctx.lineWidth = 1.25;
+                    ctx.strokeStyle = "rgba(214, 208, 240, " + ringA.toFixed(4) + ")";
+                    ctx.lineWidth = 1.4;
                     ctx.beginPath();
                     ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
                     ctx.stroke();
@@ -611,8 +614,8 @@ Item {
                         var mr = (48 + (m % 2) * 14) * (1 - mPull);
                         var mxPos = cx + Math.cos(ma) * mr;
                         var myPos = cy + Math.sin(ma) * mr;
-                        var mA = Math.sin(mot * Math.PI) * 0.56;
-                        ctx.fillStyle = "rgba(202, 196, 232, " + mA.toFixed(4) + ")";
+                        var mA = Math.sin(mot * Math.PI) * 0.76;
+                        ctx.fillStyle = "rgba(214, 208, 240, " + mA.toFixed(4) + ")";
                         ctx.beginPath();
                         ctx.arc(mxPos, myPos, 1.5, 0, Math.PI * 2);
                         ctx.fill();
@@ -626,10 +629,10 @@ Item {
                     var pulseR = 6 + 22 * root.easeOutCubic(pt);
                     var pulseA = root.smoothFade(pt, 0.22);
                     var pg = ctx.createRadialGradient(cx, cy, 0, cx, cy, pulseR);
-                    pg.addColorStop(0.0, "rgba(202, 196, 232, " + (0.48 * pulseA).toFixed(4) + ")");
-                    pg.addColorStop(0.32, "rgba(116, 102, 162, " + (0.34 * pulseA).toFixed(4) + ")");
-                    pg.addColorStop(0.68, "rgba(12, 9, 20, " + (0.28 * pulseA).toFixed(4) + ")");
-                    pg.addColorStop(1.0, "rgba(12, 9, 20, 0)");
+                    pg.addColorStop(0.0, "rgba(214, 208, 240, " + (0.72 * pulseA).toFixed(4) + ")");
+                    pg.addColorStop(0.32, "rgba(152, 136, 208, " + (0.50 * pulseA).toFixed(4) + ")");
+                    pg.addColorStop(0.68, "rgba(10, 7, 18, " + (0.40 * pulseA).toFixed(4) + ")");
+                    pg.addColorStop(1.0, "rgba(10, 7, 18, 0)");
                     ctx.save();
                     ctx.fillStyle = pg;
                     ctx.beginPath();
@@ -674,6 +677,15 @@ Item {
                     dtMoveMs,
                     dtTriggerMs)) {
                 root.lastTriggerMs = nowMs;
+                console.info(
+                    "Sunbeam cursor FX: teleport",
+                    root.lastScreenName,
+                    "->",
+                    screenName,
+                    Math.round(root.lastPos.x) + "," + Math.round(root.lastPos.y),
+                    "=>",
+                    Math.round(pos.x) + "," + Math.round(pos.y)
+                );
                 departureWindow.trigger(root.lastPos.x, root.lastPos.y);
                 arrivalWindow.trigger(pos.x, pos.y);
             }
@@ -691,6 +703,7 @@ Item {
         root.lastScreenName = s ? s.name : "";
         root.lastMoveMs = 0;
         root.initialized = true;
+        console.info("Sunbeam cursor FX: QML ready for", root.targetOutput, "initialScreen=", root.lastScreenName);
     }
 
     Component.onDestruction: {
@@ -736,6 +749,7 @@ Item {
       int loaded_script_id = -1;
       std::string loaded_output;
       std::string loaded_script_path;
+      std::uint64_t load_seq = 0;
     };
 
     runtime_state_t &rt() {
@@ -749,12 +763,111 @@ Item {
       return (wayland && wayland[0] != '\0') || (x11 && x11[0] != '\0');
     }
 
-    std::string write_temp_qml(const std::string &content) {
+    fs::path runtime_base_dir() {
       const char *runtime_dir = std::getenv("XDG_RUNTIME_DIR");
-      const fs::path dir = (runtime_dir && runtime_dir[0] != '\0') ? fs::path(runtime_dir) : fs::temp_directory_path();
-      const fs::path path = dir / ("sunbeam-cursor-fx-" + std::to_string(getpid()) + ".qml");
+      return (runtime_dir && runtime_dir[0] != '\0') ? fs::path(runtime_dir) : fs::temp_directory_path();
+    }
+
+    fs::path script_root_dir() {
+      return runtime_base_dir() / "sunbeam-cursor-fx";
+    }
+
+    void remove_script_bundle(const std::string &script_path) {
+      if (script_path.empty()) {
+        return;
+      }
+      std::error_code ec;
+      const fs::path p(script_path);
+      const fs::path parent = p.parent_path();
+      const fs::path root_dir = script_root_dir();
+      unlink(script_path.c_str());
+      if (!parent.empty() && parent.parent_path() == root_dir) {
+        fs::remove_all(parent, ec);
+      }
+    }
+
+    bool parse_run_dir_pid(const std::string &name, pid_t &out_pid) {
+      constexpr std::string_view prefix = "run-";
+      if (name.size() <= prefix.size() || name.compare(0, prefix.size(), prefix) != 0) {
+        return false;
+      }
+      const std::size_t dash = name.find('-', prefix.size());
+      if (dash == std::string::npos || dash == prefix.size()) {
+        return false;
+      }
+      const std::string pid_str = name.substr(prefix.size(), dash - prefix.size());
+      char *end = nullptr;
+      errno = 0;
+      const long val = std::strtol(pid_str.c_str(), &end, 10);
+      if (errno != 0 || !end || *end != '\0' || val <= 0) {
+        return false;
+      }
+      out_pid = static_cast<pid_t>(val);
+      return true;
+    }
+
+    void cleanup_stale_runtime_files() {
+      std::error_code ec;
+      const fs::path base = runtime_base_dir();
+      const pid_t self_pid = getpid();
+
+      // Remove legacy flat QML files written by older Sunbeam builds (0.2.0-beta.6).
+      for (const auto &entry : fs::directory_iterator(base, ec)) {
+        if (ec) {
+          break;
+        }
+        const std::string name = entry.path().filename().string();
+        if (entry.is_regular_file(ec) && name.rfind("sunbeam-cursor-fx-", 0) == 0 && name.ends_with(".qml")) {
+          unlink(entry.path().c_str());
+        }
+      }
+
+      // Remove stale per-load subdirectories belonging to this process or exited processes.
+      ec.clear();
+      const fs::path root_dir = script_root_dir();
+      if (!fs::is_directory(root_dir, ec)) {
+        return;
+      }
+      for (const auto &entry : fs::directory_iterator(root_dir, ec)) {
+        if (ec) {
+          break;
+        }
+        if (!entry.is_directory(ec)) {
+          continue;
+        }
+        pid_t owner_pid = 0;
+        if (!parse_run_dir_pid(entry.path().filename().string(), owner_pid)) {
+          continue;
+        }
+        if (owner_pid == self_pid || (kill(owner_pid, 0) != 0 && errno == ESRCH)) {
+          std::error_code rm_ec;
+          fs::remove_all(entry.path(), rm_ec);
+        }
+      }
+    }
+
+    std::string write_temp_qml(runtime_state_t &st, const std::string &content) {
+      std::error_code ec;
+      const fs::path root_dir = script_root_dir();
+      fs::create_directories(root_dir, ec);
+      if (ec) {
+        return {};
+      }
+      chmod(root_dir.c_str(), 0700);
+
+      // Isolate each load in a fresh directory so Qt6 QQmlTypeLoader never hits
+      // stale cached directory listings ("File name case mismatch") on KWin Wayland.
+      const fs::path load_dir = root_dir / ("run-" + std::to_string(getpid()) + "-" + std::to_string(++st.load_seq));
+      fs::create_directory(load_dir, ec);
+      if (ec) {
+        return {};
+      }
+      chmod(load_dir.c_str(), 0700);
+
+      const fs::path path = load_dir / "main.qml";
       const int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
       if (fd < 0) {
+        fs::remove_all(load_dir, ec);
         return {};
       }
       const char *ptr = content.data();
@@ -763,7 +876,7 @@ Item {
         const ssize_t n = write(fd, ptr, remaining);
         if (n <= 0) {
           close(fd);
-          unlink(path.c_str());
+          fs::remove_all(load_dir, ec);
           return {};
         }
         ptr += n;
@@ -924,7 +1037,7 @@ Item {
                         << st.loaded_output << "]";
       }
       if (!st.loaded_script_path.empty()) {
-        unlink(st.loaded_script_path.c_str());
+        remove_script_bundle(st.loaded_script_path);
         st.loaded_script_path.clear();
       }
       st.loaded_script_id = -1;
@@ -944,7 +1057,7 @@ Item {
       qml_script_params_t params;
       params.target_output = output;
       const std::string qml = generate_kwin_qml_script(params);
-      const std::string path = write_temp_qml(qml);
+      const std::string path = write_temp_qml(st, qml);
       if (path.empty()) {
         BOOST_LOG(warning) << "Sunbeam cursor FX: failed to write temporary QML script";
         return;
@@ -952,14 +1065,14 @@ Item {
 
       const int script_id = kwin_load_declarative_script(conn, path);
       if (script_id < 0) {
-        unlink(path.c_str());
+        remove_script_bundle(path);
         return;
       }
 
       if (!kwin_run_script(conn, script_id)) {
         kwin_stop_script(conn, script_id);
         kwin_unload_script(conn);
-        unlink(path.c_str());
+        remove_script_bundle(path);
         return;
       }
 
@@ -972,6 +1085,7 @@ Item {
 
     void worker_loop() {
       auto &st = rt();
+      cleanup_stale_runtime_files();
       for (;;) {
         bool want_stop = false;
         bool want_active = false;

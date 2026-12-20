@@ -34,7 +34,7 @@ namespace sunbeam::cursor_fx {
 
   struct qml_script_params_t {
     std::string target_output;
-    int overlay_size_px = 220;
+    int overlay_size_px = 260;
     int departure_duration_ms = 580;
     int arrival_delay_ms = 45;
     int arrival_duration_ms = 520;
