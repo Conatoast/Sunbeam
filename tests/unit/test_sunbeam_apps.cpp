@@ -9,9 +9,13 @@
 // standard includes
 #include <array>
 #include <chrono>
+#include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
+#include <utility>
 
 // lib includes
 #include <nlohmann/json.hpp>
@@ -60,6 +64,31 @@ namespace {
     fs::create_directories(p.parent_path());
     std::ofstream out(p, std::ios::binary);
     out.write(reinterpret_cast<const char *>(kPng.data()), static_cast<std::streamsize>(kPng.size()));
+  }
+
+  std::optional<std::pair<std::uint32_t, std::uint32_t>> read_png_dims_from_bytes(const char *data, std::size_t size) {
+    if (size < 24) {
+      return std::nullopt;
+    }
+    const auto *b = reinterpret_cast<const unsigned char *>(data);
+    const auto read_be32 = [&](std::size_t off) -> std::uint32_t {
+      return (static_cast<std::uint32_t>(b[off]) << 24) |
+             (static_cast<std::uint32_t>(b[off + 1]) << 16) |
+             (static_cast<std::uint32_t>(b[off + 2]) << 8) |
+             static_cast<std::uint32_t>(b[off + 3]);
+    };
+    return std::make_pair(read_be32(16), read_be32(20));
+  }
+
+  std::optional<std::pair<std::uint32_t, std::uint32_t>> read_png_dims_for_test(const fs::path &p) {
+    std::ifstream in(p, std::ios::binary);
+    std::array<char, 24> buf {};
+    in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+    return read_png_dims_from_bytes(buf.data(), static_cast<std::size_t>(in.gcount()));
+  }
+
+  bool has_magick_cli() {
+    return std::system("command -v magick >/dev/null 2>&1") == 0;
   }
 }  // namespace
 
@@ -335,4 +364,85 @@ TEST(SunbeamAppsTests, PreservesIsolatedFlagAndIncludesIsolatedPreset) {
     }
   }
   EXPECT_TRUE(found_isolated);
+}
+
+TEST(SunbeamAppsTests, MaterializeFramesSquarePngIntoPortraitPoster) {
+  temp_dir_t tmp("frame_square");
+  const fs::path src = tmp.path / "square.png";
+  const fs::path covers = tmp.path / "covers";
+  write_tiny_png(src);
+
+  const auto out = sunbeam::apps::materialize_icon_to_png(src, covers, "Square App");
+  ASSERT_TRUE(out.has_value());
+  EXPECT_TRUE(proc::check_valid_png(*out));
+
+  if (has_magick_cli()) {
+    const auto dims = read_png_dims_for_test(*out);
+    ASSERT_TRUE(dims.has_value());
+    EXPECT_EQ(dims->first, 600u);
+    EXPECT_EQ(dims->second, 800u);
+  }
+}
+
+TEST(SunbeamAppsTests, MaterializePreservesPortraitCoverAspect) {
+  if (!has_magick_cli()) {
+    GTEST_SKIP() << "magick CLI not available";
+  }
+  temp_dir_t tmp("keep_portrait");
+  const fs::path src = tmp.path / "portrait.png";
+  const fs::path covers = tmp.path / "covers";
+  const std::string cmd = "magick -size 20x30 xc:#335577 PNG32:" + src.string();
+  ASSERT_EQ(std::system(cmd.c_str()), 0);
+  ASSERT_TRUE(proc::check_valid_png(src));
+
+  const auto out = sunbeam::apps::materialize_icon_to_png(src, covers, "Portrait Game");
+  ASSERT_TRUE(out.has_value());
+  const auto dims = read_png_dims_for_test(*out);
+  ASSERT_TRUE(dims.has_value());
+  EXPECT_EQ(dims->first, 20u);
+  EXPECT_EQ(dims->second, 30u);
+}
+
+TEST(SunbeamAppsTests, DiscoverSvgPreviewStaysSquareWhileMaterializeFramesPoster) {
+  sunbeam::apps::testing::clear_discover_cache();
+  temp_dir_t tmp("svg_preview");
+  const fs::path desktop_dir = tmp.path / "applications";
+  const fs::path icon_dir = tmp.path / "icons";
+  const fs::path covers = tmp.path / "covers";
+  const fs::path svg_path = icon_dir / "hicolor/scalable/apps/svgtest.svg";
+
+  write_text_file(svg_path, R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24">
+  <rect x="2" y="2" width="20" height="20" rx="4" fill="#ff9933"/>
+</svg>
+)svg");
+  write_text_file(desktop_dir / "svgtest.desktop", R"([Desktop Entry]
+Type=Application
+Name=SVG Test
+Exec=/usr/bin/svgtest
+Icon=svgtest
+)");
+
+  sunbeam::apps::discover_options_t opts;
+  opts.desktop_dirs = {desktop_dir};
+  opts.icon_dirs = {icon_dir};
+  opts.steam_roots = {tmp.path / "no_steam"};
+  opts.include_presets = false;
+  (void) sunbeam::apps::discover_apps_json(opts);
+
+  std::string bytes;
+  std::string ct;
+  ASSERT_TRUE(sunbeam::apps::read_discovered_icon_bytes("desktop:svgtest", bytes, ct));
+  EXPECT_EQ(ct, "image/png");
+  const auto preview_dims = read_png_dims_from_bytes(bytes.data(), bytes.size());
+  ASSERT_TRUE(preview_dims.has_value());
+  EXPECT_EQ(preview_dims->first, preview_dims->second);
+
+  const auto materialized = sunbeam::apps::materialize_icon_to_png(svg_path, covers, "SVG Test");
+  ASSERT_TRUE(materialized.has_value());
+  if (has_magick_cli()) {
+    const auto poster_dims = read_png_dims_for_test(*materialized);
+    ASSERT_TRUE(poster_dims.has_value());
+    EXPECT_EQ(poster_dims->first, 600u);
+    EXPECT_EQ(poster_dims->second, 800u);
+  }
 }
