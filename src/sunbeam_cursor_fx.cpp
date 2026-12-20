@@ -135,11 +135,12 @@ QtObject {
     readonly property int cooldownMs: __COOLDOWN_MS__
 
     // Pure GPU scene-graph sprites using inline SVG data URIs ('%23' encodes '#' for url(#id)).
-    // All gradients fall off monotonically to 0 opacity so there are no hard rings or blade edges.
+    // Cursor tip in cursorGhostSvg sits at exact center (32,32) so placing centered at (cx,cy) locks to hotspot.
+    readonly property string cursorGhostSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><linearGradient id='cg' x1='32' y1='32' x2='48' y2='54' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(236,232,250)' stop-opacity='0.95'/><stop offset='0.48' stop-color='rgb(164,150,218)' stop-opacity='0.88'/><stop offset='1' stop-color='rgb(92,76,144)' stop-opacity='0.80'/></linearGradient></defs><path d='M32 32 L32 51.5 L36.6 47.0 L39.9 54.0 L43.0 52.5 L39.7 45.6 L46.2 45.2 Z' fill='url(%23cg)' stroke='rgb(14,10,26)' stroke-width='1.8' stroke-linejoin='round'/></svg>"
+    readonly property string cursorMistSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'><defs><radialGradient id='cm1' cx='51' cy='54' r='16' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(206,198,238)' stop-opacity='0.64'/><stop offset='0.45' stop-color='rgb(138,124,196)' stop-opacity='0.42'/><stop offset='1' stop-color='rgb(72,56,112)' stop-opacity='0'/></radialGradient><radialGradient id='cm2' cx='55' cy='62' r='18' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(112,96,162)' stop-opacity='0.66'/><stop offset='0.52' stop-color='rgb(56,42,88)' stop-opacity='0.36'/><stop offset='1' stop-color='rgb(24,18,40)' stop-opacity='0'/></radialGradient><radialGradient id='cm3' cx='63' cy='70' r='16' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(76,60,118)' stop-opacity='0.58'/><stop offset='0.55' stop-color='rgb(36,26,60)' stop-opacity='0.30'/><stop offset='1' stop-color='rgb(12,9,24)' stop-opacity='0'/></radialGradient><radialGradient id='cm4' cx='58' cy='76' r='12' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(92,76,144)' stop-opacity='0.50'/><stop offset='1' stop-color='rgb(24,18,40)' stop-opacity='0'/></radialGradient></defs><circle cx='51' cy='54' r='16' fill='url(%23cm1)'/><circle cx='55' cy='62' r='18' fill='url(%23cm2)'/><circle cx='63' cy='70' r='16' fill='url(%23cm3)'/><circle cx='58' cy='76' r='12' fill='url(%23cm4)'/></svg>"
     readonly property string smokePuffSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><radialGradient id='a' cx='52' cy='54' r='48' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(68,54,104)' stop-opacity='0.78'/><stop offset='0.40' stop-color='rgb(96,80,144)' stop-opacity='0.46'/><stop offset='0.72' stop-color='rgb(138,124,196)' stop-opacity='0.18'/><stop offset='1' stop-color='rgb(148,134,202)' stop-opacity='0'/></radialGradient><radialGradient id='b' cx='78' cy='62' r='38' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(56,44,92)' stop-opacity='0.64'/><stop offset='0.48' stop-color='rgb(112,96,160)' stop-opacity='0.34'/><stop offset='0.80' stop-color='rgb(148,134,202)' stop-opacity='0.12'/><stop offset='1' stop-color='rgb(148,134,202)' stop-opacity='0'/></radialGradient><radialGradient id='c' cx='60' cy='78' r='34' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(48,36,80)' stop-opacity='0.58'/><stop offset='0.55' stop-color='rgb(104,88,152)' stop-opacity='0.26'/><stop offset='1' stop-color='rgb(148,134,202)' stop-opacity='0'/></radialGradient></defs><circle cx='52' cy='54' r='48' fill='url(%23a)'/><circle cx='78' cy='62' r='38' fill='url(%23b)'/><circle cx='60' cy='78' r='34' fill='url(%23c)'/></svg>"
     readonly property string shadowCoreSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><radialGradient id='s' cx='64' cy='64' r='56' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(8,6,16)' stop-opacity='0.86'/><stop offset='0.45' stop-color='rgb(24,18,40)' stop-opacity='0.50'/><stop offset='0.78' stop-color='rgb(24,18,40)' stop-opacity='0.14'/><stop offset='1' stop-color='rgb(24,18,40)' stop-opacity='0'/></radialGradient></defs><circle cx='64' cy='64' r='56' fill='url(%23s)'/></svg>"
     readonly property string tendrilSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><linearGradient id='tm' x1='16' y1='102' x2='112' y2='22' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(138,124,196)' stop-opacity='0'/><stop offset='0.22' stop-color='rgb(148,134,206)' stop-opacity='0.26'/><stop offset='0.65' stop-color='rgb(120,104,176)' stop-opacity='0.14'/><stop offset='1' stop-color='rgb(120,104,176)' stop-opacity='0'/></linearGradient><linearGradient id='td' x1='20' y1='98' x2='106' y2='26' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(18,13,34)' stop-opacity='0'/><stop offset='0.26' stop-color='rgb(14,10,26)' stop-opacity='0.44'/><stop offset='0.68' stop-color='rgb(26,18,46)' stop-opacity='0.20'/><stop offset='1' stop-color='rgb(26,18,46)' stop-opacity='0'/></linearGradient></defs><path d='M16 102 C 30 74, 54 54, 80 38 C 94 30, 106 24, 112 22' fill='none' stroke='url(%23tm)' stroke-width='26' stroke-linecap='round'/><path d='M16 102 C 30 74, 54 54, 80 38 C 94 30, 106 24, 112 22' fill='none' stroke='url(%23tm)' stroke-width='14' stroke-linecap='round'/><path d='M18 100 C 32 74, 56 54, 80 38 C 94 30, 104 26, 108 24' fill='none' stroke='url(%23td)' stroke-width='7' stroke-linecap='round'/></svg>"
-    readonly property string mistRingSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><radialGradient id='r' cx='64' cy='64' r='62' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(158,144,214)' stop-opacity='0'/><stop offset='0.55' stop-color='rgb(158,144,214)' stop-opacity='0'/><stop offset='0.73' stop-color='rgb(186,174,232)' stop-opacity='0.44'/><stop offset='0.82' stop-color='rgb(138,124,196)' stop-opacity='0.30'/><stop offset='1' stop-color='rgb(138,124,196)' stop-opacity='0'/></radialGradient></defs><circle cx='64' cy='64' r='62' fill='url(%23r)'/></svg>"
     readonly property string glowCoreSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><radialGradient id='g' cx='64' cy='64' r='60' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(220,214,248)' stop-opacity='0.86'/><stop offset='0.28' stop-color='rgb(152,136,208)' stop-opacity='0.52'/><stop offset='0.64' stop-color='rgb(24,18,40)' stop-opacity='0.28'/><stop offset='1' stop-color='rgb(10,7,18)' stop-opacity='0'/></radialGradient></defs><circle cx='64' cy='64' r='60' fill='url(%23g)'/></svg>"
 
     property point lastPos: Qt.point(0, 0)
@@ -228,22 +229,46 @@ QtObject {
         visible: false
 
         property real progress: 0
-        property real seedAngle: 0
+        property real driftDir: 1.0
+        property real seedA: 0
+        property real seedB: 0
         property bool loggedFrame: false
         readonly property real cx: width * 0.5
         readonly property real cy: height * 0.5
+        // Smoke erupts from the cursor body just down-right of the exact arrow hotspot.
+        readonly property real bodyX: cx + 7
+        readonly property real bodyY: cy + 10
 
+        // Hand-crafted non-uniform smoke puffs: asymmetric angles, distances, sizes, lifts, lags, lifetimes.
         readonly property var puffDefs: [
-            { a: 0.00, d: 38, r0: 26, r1: 68, lift: 16, lag: 0.00, tw:  0.42 },
-            { a: 0.63, d: 50, r0: 22, r1: 60, lift: 20, lag: 0.04, tw: -0.35 },
-            { a: 1.28, d: 34, r0: 28, r1: 72, lift: 12, lag: 0.02, tw:  0.28 },
-            { a: 1.94, d: 54, r0: 24, r1: 64, lift: 14, lag: 0.06, tw: -0.46 },
-            { a: 2.58, d: 42, r0: 26, r1: 62, lift: 10, lag: 0.01, tw:  0.38 },
-            { a: 3.19, d: 48, r0: 22, r1: 66, lift: 18, lag: 0.05, tw: -0.31 },
-            { a: 3.84, d: 40, r0: 28, r1: 70, lift: 22, lag: 0.03, tw:  0.50 },
-            { a: 4.46, d: 52, r0: 24, r1: 58, lift: 24, lag: 0.07, tw: -0.40 },
-            { a: 5.08, d: 36, r0: 26, r1: 64, lift: 21, lag: 0.02, tw:  0.33 },
-            { a: 5.71, d: 44, r0: 22, r1: 56, lift: 17, lag: 0.08, tw: -0.29 }
+            { a: -1.78, d: 66, r0: 22, r1: 70, lift: 42, lag: 0.02, end: 1.00, tw:  0.34, op: 0.72, ox:  2, oy: -4 },
+            { a: -1.24, d: 48, r0: 28, r1: 86, lift: 32, lag: 0.00, end: 0.94, tw: -0.22, op: 0.84, ox: -3, oy:  2 },
+            { a: -2.42, d: 34, r0: 20, r1: 58, lift: 28, lag: 0.07, end: 0.86, tw:  0.40, op: 0.68, ox:  0, oy: -2 },
+            { a: -0.38, d: 58, r0: 24, r1: 74, lift: 20, lag: 0.04, end: 0.92, tw: -0.36, op: 0.76, ox:  5, oy:  1 },
+            { a:  0.24, d: 28, r0: 32, r1: 66, lift: 14, lag: 0.01, end: 0.76, tw:  0.25, op: 0.78, ox:  6, oy:  5 },
+            { a:  0.96, d: 42, r0: 19, r1: 54, lift: 16, lag: 0.11, end: 0.88, tw: -0.44, op: 0.66, ox:  3, oy:  8 },
+            { a:  1.72, d: 22, r0: 26, r1: 62, lift: 18, lag: 0.05, end: 0.72, tw:  0.18, op: 0.74, ox: -1, oy:  6 },
+            { a:  2.48, d: 52, r0: 18, r1: 48, lift: 24, lag: 0.13, end: 0.90, tw: -0.28, op: 0.58, ox: -4, oy:  4 },
+            { a: -2.86, d: 74, r0: 20, r1: 60, lift: 36, lag: 0.09, end: 0.98, tw:  0.30, op: 0.56, ox: -2, oy: -5 },
+            { a: -0.88, d: 14, r0: 36, r1: 82, lift: 22, lag: 0.03, end: 0.80, tw: -0.15, op: 0.82, ox:  2, oy:  3 },
+            { a:  0.62, d: 68, r0: 18, r1: 46, lift: 19, lag: 0.15, end: 0.96, tw:  0.48, op: 0.50, ox:  4, oy:  7 }
+        ]
+
+        // 3 irregular, staggered curling mist ribbons (not a symmetric pinwheel).
+        readonly property var tendrilDefs: [
+            { a: -1.62, d0: 10, d1: 58, s0: 32, s1: 96, lift: 30, lag: 0.04, end: 0.96, rotOff:  28, curl:  0.58, op: 0.82 },
+            { a: -0.28, d0: 14, d1: 46, s0: 28, s1: 76, lift: 16, lag: 0.10, end: 0.88, rotOff:  86, curl: -0.52, op: 0.68 },
+            { a:  2.08, d0: 12, d1: 38, s0: 24, s1: 64, lift: 18, lag: 0.16, end: 0.82, rotOff: 196, curl:  0.44, op: 0.58 }
+        ]
+
+        // 6 scattered pale ghostly motes with non-uniform offsets and drift speeds.
+        readonly property var moteDefs: [
+            { ox: -14, oy: -6,  dx: -26, dy: -56, lag: 0.03, end: 0.92, d: 3.2, sway:  7 },
+            { ox:   8, oy:  4,  dx:  22, dy: -42, lag: 0.08, end: 0.84, d: 2.4, sway: -5 },
+            { ox:  16, oy: 12,  dx:  38, dy: -28, lag: 0.12, end: 0.96, d: 2.8, sway:  6 },
+            { ox:  -4, oy: 18,  dx: -14, dy: -48, lag: 0.06, end: 0.78, d: 2.2, sway: -8 },
+            { ox:   2, oy: -2,  dx:  10, dy: -66, lag: 0.14, end: 1.00, d: 3.0, sway:  5 },
+            { ox: -22, oy: 10,  dx: -34, dy: -32, lag: 0.17, end: 0.90, d: 2.5, sway:  4 }
         ]
 
         function placeAt(px, py) {
@@ -259,13 +284,13 @@ QtObject {
         function trigger(px, py) {
             departureSeq.stop();
             departureWindow.progress = 0;
-            departureWindow.seedAngle = Math.random() * Math.PI * 2;
+            departureWindow.driftDir = (Math.random() < 0.5 ? -1 : 1) * (0.55 + Math.random() * 0.75);
+            departureWindow.seedA = (Math.random() - 0.5) * 0.34;
+            departureWindow.seedB = (Math.random() - 0.5) * 0.28;
             departureWindow.loggedFrame = false;
-            var tx = px + 4;
-            var ty = py + 6;
-            departureWindow.placeAt(tx, ty);
+            departureWindow.placeAt(px, py);
             departureWindow.visible = true;
-            departureWindow.placeAt(tx, ty);
+            departureWindow.placeAt(px, py);
             departureSeq.restart();
         }
 
@@ -297,129 +322,137 @@ QtObject {
             }
         }
 
-        // 1. Soft misty reality-pucker halo (0.0 -> 0.30)
+        // 1. Abyssal obsidian shadow core emerging from cursor body (0.02 -> 0.85)
         Image {
-            readonly property real p: Math.max(0, Math.min(1, departureWindow.progress / 0.30))
-            readonly property real sz: 82 * (1 - root.easeOutCubic(p) * 0.68) + 18
-            source: root.mistRingSvg
-            sourceSize: Qt.size(128, 128)
-            smooth: true
-            visible: departureWindow.progress < 0.30
-            width: sz
-            height: sz
-            x: departureWindow.cx - width / 2
-            y: departureWindow.cy - height / 2
-            opacity: (1 - p) * 0.85
-        }
-
-        // 1b. Brief cold pinpoint dissolve glow (0.0 -> 0.30)
-        Image {
-            readonly property real p: Math.max(0, Math.min(1, departureWindow.progress / 0.30))
-            readonly property real sz: 36 * (1 - p * 0.45) + 10
-            source: root.glowCoreSvg
-            sourceSize: Qt.size(128, 128)
-            smooth: true
-            visible: departureWindow.progress < 0.30
-            width: sz
-            height: sz
-            x: departureWindow.cx - width / 2
-            y: departureWindow.cy - height / 2
-            opacity: (1 - p) * 0.82
-        }
-
-        // 2. Central abyssal obsidian shadow core for dark readability on light windows
-        Image {
-            readonly property real t: Math.max(0, Math.min(1, departureWindow.progress))
-            readonly property real sz: 54 + 56 * root.easeOutCubic(t)
+            readonly property real t: Math.max(0, Math.min(1, (departureWindow.progress - 0.02) / 0.83))
+            readonly property real e: root.easeOutCubic(t)
+            readonly property real sz: 44 + 62 * e
             source: root.shadowCoreSvg
             sourceSize: Qt.size(128, 128)
             smooth: true
+            visible: departureWindow.progress >= 0.02 && t < 1
             width: sz
             height: sz
-            x: departureWindow.cx - width / 2
-            y: departureWindow.cy - height / 2 - t * 6
-            opacity: root.smoothFade(t, 0.14) * 0.82
+            x: departureWindow.bodyX + departureWindow.driftDir * 10 * e - width / 2
+            y: departureWindow.bodyY - 12 * e - height / 2
+            opacity: root.smoothFade(t, 0.14) * 0.80
         }
 
-        // 2b. Central smoky indigo-violet mist veil expanding slightly upward
+        // 2. Cursor-shaped shadow mist blooming straight off the pointer silhouette (0.03 -> 0.44)
         Image {
-            readonly property real t: Math.max(0, Math.min(1, departureWindow.progress))
-            readonly property real sz: 52 + 70 * root.easeOutCubic(t)
-            source: root.smokePuffSvg
+            readonly property real t: Math.max(0, Math.min(1, (departureWindow.progress - 0.03) / 0.41))
+            readonly property real e: root.easeOutCubic(t)
+            readonly property real sc: 0.92 + 0.80 * e
+            source: root.cursorMistSvg
+            sourceSize: Qt.size(96, 96)
+            smooth: true
+            visible: departureWindow.progress >= 0.03 && departureWindow.progress <= 0.44
+            width: 96
+            height: 96
+            scale: sc
+            x: departureWindow.cx + departureWindow.driftDir * 8 * e - width / 2
+            y: departureWindow.cy - 10 * e - height / 2
+            rotation: -12 * departureWindow.driftDir * e
+            opacity: root.smoothFade(t, 0.18) * 0.92
+        }
+
+        // 3. Subtle cold pinpoint glimmer at the dissolving tip (0.02 -> 0.24)
+        Image {
+            readonly property real p: Math.max(0, Math.min(1, (departureWindow.progress - 0.02) / 0.22))
+            readonly property real sz: 18 + 20 * root.easeOutCubic(p)
+            source: root.glowCoreSvg
             sourceSize: Qt.size(128, 128)
             smooth: true
+            visible: departureWindow.progress >= 0.02 && departureWindow.progress < 0.24
             width: sz
             height: sz
-            x: departureWindow.cx - width / 2
-            y: departureWindow.cy - height / 2 - t * 8
-            rotation: departureWindow.seedAngle * 57.2958 + t * 28
-            opacity: root.smoothFade(t, 0.16) * 0.82
+            x: departureWindow.cx + 3 - width / 2
+            y: departureWindow.cy + 4 - height / 2
+            opacity: Math.sin(p * Math.PI) * 0.62
         }
 
-        // 3. 10 billowing organic shadow-smoke puffs drifting gently upward
+        // 4. 11 asymmetric billowing shadow-smoke puffs rising irregularly off the cursor body
         Repeater {
             model: departureWindow.puffDefs
             delegate: Image {
                 required property var modelData
-                readonly property real lt: Math.max(0, Math.min(1, (departureWindow.progress - modelData.lag) / (1 - modelData.lag)))
+                readonly property real span: modelData.end - modelData.lag
+                readonly property real lt: Math.max(0, Math.min(1, (departureWindow.progress - modelData.lag) / span))
                 readonly property real e: root.easeOutCubic(lt)
-                readonly property real ang: modelData.a + departureWindow.seedAngle * 0.45 + modelData.tw * e
+                readonly property real ang: modelData.a + departureWindow.seedA + modelData.tw * e
                 readonly property real dist: modelData.d * e
                 readonly property real sz: modelData.r0 + (modelData.r1 - modelData.r0) * e
                 source: root.smokePuffSvg
                 sourceSize: Qt.size(128, 128)
                 smooth: true
-                visible: departureWindow.progress > modelData.lag && lt < 1
+                visible: departureWindow.progress > modelData.lag && departureWindow.progress < modelData.end
                 width: sz
                 height: sz
-                x: departureWindow.cx + Math.cos(ang) * dist - width / 2
-                y: departureWindow.cy + Math.sin(ang) * dist - modelData.lift * e - height / 2
-                rotation: (modelData.a + modelData.tw * e * 1.4) * 57.2958
-                opacity: root.smoothFade(lt, 0.18) * 0.84
+                x: departureWindow.bodyX + modelData.ox + Math.cos(ang) * dist + departureWindow.driftDir * 14 * e - width / 2
+                y: departureWindow.bodyY + modelData.oy + Math.sin(ang) * dist - modelData.lift * e - height / 2
+                rotation: (modelData.a + departureWindow.seedB + modelData.tw * e * 1.4) * 57.2958
+                opacity: root.smoothFade(lt, 0.16) * modelData.op
             }
         }
 
-        // 4. 5 curved wraith tendrils unfurling outward in a subtle spiral
+        // 5. 3 irregular, staggered curling mist ribbons
         Repeater {
-            model: 5
+            model: departureWindow.tendrilDefs
             delegate: Image {
-                required property int index
-                readonly property real t: Math.max(0, Math.min(1, departureWindow.progress))
-                readonly property real te: root.easeOutCubic(t)
-                readonly property real baseA: departureWindow.seedAngle + (index * Math.PI * 2) / 5
-                readonly property real dist: 16 + 34 * te
-                readonly property real sz: 34 + 54 * te
+                required property var modelData
+                readonly property real span: modelData.end - modelData.lag
+                readonly property real lt: Math.max(0, Math.min(1, (departureWindow.progress - modelData.lag) / span))
+                readonly property real e: root.easeOutCubic(lt)
+                readonly property real ang: modelData.a + departureWindow.seedA * 0.8 + modelData.curl * e
+                readonly property real dist: modelData.d0 + (modelData.d1 - modelData.d0) * e
+                readonly property real sz: modelData.s0 + (modelData.s1 - modelData.s0) * e
                 source: root.tendrilSvg
                 sourceSize: Qt.size(128, 128)
                 smooth: true
+                visible: departureWindow.progress > modelData.lag && departureWindow.progress < modelData.end
                 width: sz
                 height: sz
-                x: departureWindow.cx + Math.cos(baseA + 0.42 * te) * dist - width / 2
-                y: departureWindow.cy + Math.sin(baseA + 0.42 * te) * dist - t * 10 - height / 2
-                rotation: (baseA + 0.9 * te) * 57.2958 + 45
-                opacity: root.smoothFade(t, 0.22) * 0.78
+                x: departureWindow.bodyX + Math.cos(ang) * dist + departureWindow.driftDir * 12 * e - width / 2
+                y: departureWindow.bodyY + Math.sin(ang) * dist - modelData.lift * e - height / 2
+                rotation: modelData.rotOff + modelData.curl * e * 52 + departureWindow.seedB * 40
+                opacity: root.smoothFade(lt, 0.22) * modelData.op
             }
         }
 
-        // 5. 7 tiny faint pale ghostly motes drifting upward
+        // 6. 6 scattered pale ghostly motes drifting upward with gentle sway
         Repeater {
-            model: 7
+            model: departureWindow.moteDefs
             delegate: Rectangle {
-                required property int index
-                readonly property real mLag: index * 0.035
-                readonly property real mt: Math.max(0, Math.min(1, (departureWindow.progress - mLag) / (1 - mLag)))
+                required property var modelData
+                readonly property real span: modelData.end - modelData.lag
+                readonly property real mt: Math.max(0, Math.min(1, (departureWindow.progress - modelData.lag) / span))
                 readonly property real me: root.easeOutCubic(mt)
-                readonly property real ma: departureWindow.seedAngle * 1.2 + index * 0.92
-                readonly property real d: 2.5 + (index % 2) * 1.4
-                visible: departureWindow.progress > mLag && mt < 1
-                width: d
-                height: d
-                radius: d / 2
+                visible: departureWindow.progress > modelData.lag && departureWindow.progress < modelData.end
+                width: modelData.d
+                height: modelData.d
+                radius: modelData.d / 2
                 color: "#dad4f4"
-                x: departureWindow.cx + Math.cos(ma) * (14 + 38 * me) + Math.sin(mt * Math.PI * 2 + index) * 4 - width / 2
-                y: departureWindow.cy + Math.sin(ma) * (10 + 22 * me) - (20 + index * 6) * me - height / 2
-                opacity: root.smoothFade(mt, 0.24) * 0.80
+                x: departureWindow.bodyX + modelData.ox + modelData.dx * me + departureWindow.driftDir * 10 * me + Math.sin(mt * Math.PI * 2) * modelData.sway - width / 2
+                y: departureWindow.bodyY + modelData.oy + modelData.dy * me - height / 2
+                opacity: root.smoothFade(mt, 0.22) * 0.78
             }
+        }
+
+        // 7. Phantom mouse cursor rendered above early smoke so it clearly starts in mouse shape (0.00 -> 0.28)
+        Image {
+            readonly property real p: Math.max(0, Math.min(1, departureWindow.progress / 0.28))
+            readonly property real e: root.easeOutCubic(p)
+            source: root.cursorGhostSvg
+            sourceSize: Qt.size(64, 64)
+            smooth: true
+            visible: departureWindow.progress < 0.28
+            width: 64
+            height: 64
+            scale: 1.0 + 0.18 * e
+            x: departureWindow.cx - width / 2
+            y: departureWindow.cy - 6 * e - height / 2
+            rotation: -8 * departureWindow.driftDir * e
+            opacity: (1 - Math.pow(p, 1.35)) * 0.96
         }
     }
 
@@ -432,10 +465,41 @@ QtObject {
         visible: false
 
         property real progress: 0
-        property real seedAngle: 0
+        property real approachAngle: Math.PI
+        property real seedA: 0
+        property real seedB: 0
         property bool loggedFrame: false
         readonly property real cx: width * 0.5
         readonly property real cy: height * 0.5
+
+        // 9 irregular inward-sweeping puffs biased toward approachAngle, converging along cursor body.
+        readonly property var puffDefs: [
+            { aOff: -0.22, r0: 92, s0: 66, s1: 24, lag: 0.00, end: 0.58, curl:  0.42, tx:  5, ty:  8, op: 0.76 },
+            { aOff:  0.34, r0: 78, s0: 58, s1: 22, lag: 0.02, end: 0.54, curl: -0.36, tx:  8, ty: 12, op: 0.80 },
+            { aOff: -0.92, r0: 66, s0: 52, s1: 20, lag: 0.06, end: 0.62, curl:  0.55, tx:  3, ty:  5, op: 0.72 },
+            { aOff:  1.12, r0: 84, s0: 48, s1: 18, lag: 0.04, end: 0.60, curl: -0.48, tx: 12, ty: 16, op: 0.66 },
+            { aOff: -1.68, r0: 54, s0: 46, s1: 20, lag: 0.10, end: 0.64, curl:  0.34, tx:  6, ty:  7, op: 0.68 },
+            { aOff:  2.26, r0: 62, s0: 44, s1: 18, lag: 0.12, end: 0.63, curl: -0.52, tx: 14, ty: 18, op: 0.58 },
+            { aOff:  0.05, r0: 58, s0: 72, s1: 28, lag: 0.05, end: 0.56, curl:  0.18, tx:  7, ty: 10, op: 0.78 },
+            { aOff: -2.84, r0: 44, s0: 42, s1: 16, lag: 0.14, end: 0.62, curl:  0.60, tx: 11, ty: 15, op: 0.52 },
+            { aOff:  0.68, r0: 48, s0: 50, s1: 22, lag: 0.08, end: 0.59, curl: -0.28, tx:  4, ty:  6, op: 0.74 }
+        ]
+
+        // 3 uneven inward-curling mist ribbons from the incoming side.
+        readonly property var tendrilDefs: [
+            { aOff: -0.35, r0: 72, r1: 10, s0: 86, s1: 28, lag: 0.00, end: 0.58, curl:  0.68, rotOff:  24, op: 0.80 },
+            { aOff:  0.88, r0: 58, r1:  8, s0: 70, s1: 24, lag: 0.06, end: 0.62, curl: -0.62, rotOff: 150, op: 0.66 },
+            { aOff: -1.85, r0: 48, r1:  9, s0: 58, s1: 22, lag: 0.11, end: 0.60, curl:  0.54, rotOff: 278, op: 0.54 }
+        ]
+
+        // 5 scattered pale ghostly motes drawn unevenly into the coalescing cursor.
+        readonly property var moteDefs: [
+            { aOff: -0.18, r0: 82, lag: 0.04, end: 0.60, tx:  4, ty:  5, curl:  0.45, d: 3.0 },
+            { aOff:  0.52, r0: 64, lag: 0.08, end: 0.62, tx:  9, ty: 13, curl: -0.38, d: 2.5 },
+            { aOff: -1.24, r0: 56, lag: 0.10, end: 0.64, tx:  6, ty:  8, curl:  0.52, d: 2.8 },
+            { aOff:  1.78, r0: 48, lag: 0.12, end: 0.63, tx: 13, ty: 16, curl: -0.44, d: 2.2 },
+            { aOff:  0.14, r0: 70, lag: 0.06, end: 0.58, tx:  7, ty: 10, curl:  0.30, d: 2.6 }
+        ]
 
         function placeAt(px, py) {
             arrivalWindow.x = Math.round(px - arrivalWindow.width / 2);
@@ -447,10 +511,12 @@ QtObject {
             arrivalWindow.visible = false;
         }
 
-        function trigger(px, py) {
+        function trigger(px, py, incomingAngle) {
             arrivalSeq.stop();
             arrivalWindow.progress = 0;
-            arrivalWindow.seedAngle = Math.random() * Math.PI * 2;
+            arrivalWindow.approachAngle = (typeof incomingAngle === "number" && !isNaN(incomingAngle)) ? incomingAngle : Math.PI;
+            arrivalWindow.seedA = (Math.random() - 0.5) * 0.28;
+            arrivalWindow.seedB = (Math.random() - 0.5) * 0.24;
             arrivalWindow.loggedFrame = false;
             arrivalWindow.placeAt(px, py);
             arrivalWindow.visible = true;
@@ -489,121 +555,143 @@ QtObject {
             }
         }
 
-        // 1. 9 shadowy mist puffs spiraling inward onto the landing point (0.0 -> 0.70)
-        Repeater {
-            model: 9
-            delegate: Image {
-                required property int index
-                readonly property real lag: (index % 3) * 0.05
-                readonly property real wt: arrivalWindow.progress / 0.70
-                readonly property real lt: Math.max(0, Math.min(1, (wt - lag) / (1 - lag)))
-                readonly property real pull: root.easeInOutCubic(lt)
-                readonly property real baseA: arrivalWindow.seedAngle + (index * Math.PI * 2) / 9
-                readonly property real startR: 56 + (index % 3) * 8
-                readonly property real r: startR * (1 - pull)
-                readonly property real spiralA: baseA + (1 - pull) * 1.15
-                readonly property real sz: 48 * (1 - pull * 0.62) + 12
-                readonly property real alphaIn: Math.min(1, lt * 3.0)
-                readonly property real alphaOut: lt > 0.76 ? (1 - lt) / 0.24 : 1
-                source: root.smokePuffSvg
-                sourceSize: Qt.size(128, 128)
-                smooth: true
-                visible: arrivalWindow.progress > 0 && wt > lag && lt < 1
-                width: sz
-                height: sz
-                x: arrivalWindow.cx + Math.cos(spiralA) * r - width / 2
-                y: arrivalWindow.cy + Math.sin(spiralA) * r - height / 2
-                rotation: (spiralA + pull * 1.2) * 57.2958
-                opacity: alphaIn * alphaOut * 0.80
-            }
-        }
-
-        // 2. 5 curved shadowy tendrils drawn inward toward center (0.0 -> 0.68)
-        Repeater {
-            model: 5
-            delegate: Image {
-                required property int index
-                readonly property real tt: Math.max(0, Math.min(1, arrivalWindow.progress / 0.68))
-                readonly property real tIn: root.easeInOutCubic(tt)
-                readonly property real baseA: arrivalWindow.seedAngle * 0.7 + (index * Math.PI * 2) / 5
-                readonly property real dist: 48 * (1 - tIn * 0.86)
-                readonly property real sz: 62 * (1 - tIn * 0.50) + 16
-                source: root.tendrilSvg
-                sourceSize: Qt.size(128, 128)
-                smooth: true
-                visible: arrivalWindow.progress > 0 && arrivalWindow.progress < 0.68
-                width: sz
-                height: sz
-                x: arrivalWindow.cx + Math.cos(baseA + 0.85 * (1 - tIn)) * dist - width / 2
-                y: arrivalWindow.cy + Math.sin(baseA + 0.85 * (1 - tIn)) * dist - height / 2
-                rotation: (baseA + 0.5 * (1 - tIn)) * 57.2958 + 225
-                opacity: Math.sin(tt * Math.PI) * 0.76
-            }
-        }
-
-        // 3. Ethereal contracting misty halo (0.05 -> 0.66)
+        // 1. Dark shadow pool gathering unevenly along the cursor body (0.04 -> 0.78)
         Image {
-            readonly property real rt: Math.max(0, Math.min(1, (arrivalWindow.progress - 0.05) / 0.61))
-            readonly property real sz: 146 * (1 - root.easeOutCubic(rt) * 0.80) + 18
-            source: root.mistRingSvg
-            sourceSize: Qt.size(128, 128)
-            smooth: true
-            visible: arrivalWindow.progress >= 0.05 && arrivalWindow.progress <= 0.66
-            width: sz
-            height: sz
-            x: arrivalWindow.cx - width / 2
-            y: arrivalWindow.cy - height / 2
-            opacity: Math.sin(rt * Math.PI) * 0.78
-        }
-
-        // 3b. Faint dark shadow pool gathering at the landing point
-        Image {
-            readonly property real gt: Math.max(0, Math.min(1, arrivalWindow.progress / 0.72))
-            readonly property real sz: 72 * (1 - root.easeInOutCubic(gt) * 0.45) + 20
+            readonly property real gt: Math.max(0, Math.min(1, (arrivalWindow.progress - 0.04) / 0.74))
+            readonly property real e: root.easeInOutCubic(gt)
+            readonly property real sz: 68 * (1 - e * 0.36) + 18
             source: root.shadowCoreSvg
             sourceSize: Qt.size(128, 128)
             smooth: true
-            visible: arrivalWindow.progress > 0 && arrivalWindow.progress < 0.85
+            visible: arrivalWindow.progress >= 0.04 && arrivalWindow.progress <= 0.78
             width: sz
             height: sz
-            x: arrivalWindow.cx - width / 2
-            y: arrivalWindow.cy - height / 2
-            opacity: Math.sin(Math.min(1, arrivalWindow.progress / 0.85) * Math.PI) * 0.72
+            x: arrivalWindow.cx + 7 + Math.cos(arrivalWindow.approachAngle) * 14 * (1 - e) - width / 2
+            y: arrivalWindow.cy + 10 + Math.sin(arrivalWindow.approachAngle) * 14 * (1 - e) - height / 2
+            opacity: Math.sin(gt * Math.PI) * 0.72
         }
 
-        // 4. 6 pale ghostly motes pulled inward into the landing point (0.0 -> 0.66)
+        // 2. 9 directional asymmetric shadow-smoke puffs sweeping inward from approachAngle
         Repeater {
-            model: 6
-            delegate: Rectangle {
-                required property int index
-                readonly property real mot: Math.max(0, Math.min(1, arrivalWindow.progress / 0.66))
-                readonly property real mPull: root.easeInCubic(mot)
-                readonly property real ma: arrivalWindow.seedAngle * 1.4 + (index * Math.PI * 2) / 6 + (1 - mPull) * 0.85
-                readonly property real mr: (50 + (index % 2) * 16) * (1 - mPull)
-                visible: arrivalWindow.progress > 0 && arrivalWindow.progress < 0.66
-                width: 3
-                height: 3
-                radius: 1.5
-                color: "#dad4f4"
-                x: arrivalWindow.cx + Math.cos(ma) * mr - width / 2
-                y: arrivalWindow.cy + Math.sin(ma) * mr - height / 2
-                opacity: Math.sin(mot * Math.PI) * 0.80
+            model: arrivalWindow.puffDefs
+            delegate: Image {
+                required property var modelData
+                readonly property real span: modelData.end - modelData.lag
+                readonly property real lt: Math.max(0, Math.min(1, (arrivalWindow.progress - modelData.lag) / span))
+                readonly property real pull: root.easeInOutCubic(lt)
+                readonly property real ang: arrivalWindow.approachAngle + modelData.aOff + arrivalWindow.seedA + (1 - pull) * modelData.curl
+                readonly property real r: modelData.r0 * (1 - pull)
+                readonly property real sz: modelData.s0 + (modelData.s1 - modelData.s0) * pull
+                readonly property real alphaIn: Math.min(1, lt * 3.0)
+                readonly property real alphaOut: lt > 0.74 ? (1 - lt) / 0.26 : 1
+                source: root.smokePuffSvg
+                sourceSize: Qt.size(128, 128)
+                smooth: true
+                visible: arrivalWindow.progress > modelData.lag && arrivalWindow.progress < modelData.end
+                width: sz
+                height: sz
+                x: arrivalWindow.cx + modelData.tx + Math.cos(ang) * r - width / 2
+                y: arrivalWindow.cy + modelData.ty + Math.sin(ang) * r - height / 2
+                rotation: (ang + pull * 0.9 + arrivalWindow.seedB) * 57.2958
+                opacity: alphaIn * alphaOut * modelData.op
             }
         }
 
-        // 5. Restrained cold-violet/obsidian materialization pulse (0.50 -> 1.0)
+        // 3. 3 uneven inward-curling mist ribbons sweeping in toward the cursor silhouette
+        Repeater {
+            model: arrivalWindow.tendrilDefs
+            delegate: Image {
+                required property var modelData
+                readonly property real span: modelData.end - modelData.lag
+                readonly property real lt: Math.max(0, Math.min(1, (arrivalWindow.progress - modelData.lag) / span))
+                readonly property real tIn: root.easeInOutCubic(lt)
+                readonly property real ang: arrivalWindow.approachAngle + modelData.aOff + arrivalWindow.seedA * 0.7 + (1 - tIn) * modelData.curl
+                readonly property real dist: modelData.r0 + (modelData.r1 - modelData.r0) * tIn
+                readonly property real sz: modelData.s0 + (modelData.s1 - modelData.s0) * tIn
+                source: root.tendrilSvg
+                sourceSize: Qt.size(128, 128)
+                smooth: true
+                visible: arrivalWindow.progress > modelData.lag && arrivalWindow.progress < modelData.end
+                width: sz
+                height: sz
+                x: arrivalWindow.cx + 7 + Math.cos(ang) * dist - width / 2
+                y: arrivalWindow.cy + 10 + Math.sin(ang) * dist - height / 2
+                rotation: modelData.rotOff + (ang - arrivalWindow.approachAngle) * 57.2958
+                opacity: Math.sin(lt * Math.PI) * modelData.op
+            }
+        }
+
+        // 4. Cursor-shaped mist silhouette condensing from a loose cloud into pointer shape (0.28 -> 0.78)
         Image {
-            readonly property real pt: Math.max(0, Math.min(1, (arrivalWindow.progress - 0.50) / 0.50))
-            readonly property real sz: 14 + 54 * root.easeOutCubic(pt)
+            readonly property real t: Math.max(0, Math.min(1, (arrivalWindow.progress - 0.28) / 0.50))
+            readonly property real e: root.easeInOutCubic(t)
+            readonly property real sc: 1.85 - 0.89 * e
+            source: root.cursorMistSvg
+            sourceSize: Qt.size(96, 96)
+            smooth: true
+            visible: arrivalWindow.progress >= 0.28 && arrivalWindow.progress <= 0.78
+            width: 96
+            height: 96
+            scale: sc
+            x: arrivalWindow.cx + Math.cos(arrivalWindow.approachAngle) * 16 * (1 - e) - width / 2
+            y: arrivalWindow.cy + Math.sin(arrivalWindow.approachAngle) * 10 * (1 - e) - height / 2
+            rotation: -14 * (1 - e)
+            opacity: Math.sin(t * Math.PI) * 0.96
+        }
+
+        // 5. Scattered pale ghostly motes pulled unevenly into the coalescing cursor (0.04 -> 0.64)
+        Repeater {
+            model: arrivalWindow.moteDefs
+            delegate: Rectangle {
+                required property var modelData
+                readonly property real span: modelData.end - modelData.lag
+                readonly property real mot: Math.max(0, Math.min(1, (arrivalWindow.progress - modelData.lag) / span))
+                readonly property real mPull: root.easeInCubic(mot)
+                readonly property real ma: arrivalWindow.approachAngle + modelData.aOff + arrivalWindow.seedB + (1 - mPull) * modelData.curl
+                readonly property real mr: modelData.r0 * (1 - mPull)
+                visible: arrivalWindow.progress > modelData.lag && arrivalWindow.progress < modelData.end
+                width: modelData.d
+                height: modelData.d
+                radius: modelData.d / 2
+                color: "#dad4f4"
+                x: arrivalWindow.cx + modelData.tx + Math.cos(ma) * mr - width / 2
+                y: arrivalWindow.cy + modelData.ty + Math.sin(ma) * mr - height / 2
+                opacity: Math.sin(mot * Math.PI) * 0.78
+            }
+        }
+
+        // 6. Restrained cold pinpoint glimmer at the coalescing tip (0.56 -> 0.86)
+        Image {
+            readonly property real pt: Math.max(0, Math.min(1, (arrivalWindow.progress - 0.56) / 0.30))
+            readonly property real sz: 12 + 30 * root.easeOutCubic(pt)
             source: root.glowCoreSvg
             sourceSize: Qt.size(128, 128)
             smooth: true
-            visible: arrivalWindow.progress >= 0.50
+            visible: arrivalWindow.progress >= 0.56 && arrivalWindow.progress <= 0.86
             width: sz
             height: sz
+            x: arrivalWindow.cx + 2 - width / 2
+            y: arrivalWindow.cy + 3 - height / 2
+            opacity: Math.sin(pt * Math.PI) * 0.68
+        }
+
+        // 7. Spectral mouse cursor materializing directly over exact hotspot (0.48 -> 1.00)
+        Image {
+            readonly property real ct: Math.max(0, Math.min(1, (arrivalWindow.progress - 0.48) / 0.52))
+            readonly property real settle: root.easeOutCubic(Math.min(1, ct / 0.45))
+            readonly property real fadeIn: root.easeOutCubic(Math.min(1, ct / 0.42))
+            readonly property real fadeOut: ct > 0.48 ? Math.pow(1 - (ct - 0.48) / 0.52, 1.45) : 1
+            source: root.cursorGhostSvg
+            sourceSize: Qt.size(64, 64)
+            smooth: true
+            visible: arrivalWindow.progress >= 0.48 && ct < 1
+            width: 64
+            height: 64
+            scale: 1.18 - 0.18 * settle
             x: arrivalWindow.cx - width / 2
             y: arrivalWindow.cy - height / 2
-            opacity: root.smoothFade(pt, 0.22) * 0.86
+            rotation: 9 * (1 - settle)
+            opacity: fadeIn * fadeOut * 0.96
         }
     }
 
@@ -649,8 +737,9 @@ QtObject {
                     "=>",
                     Math.round(pos.x) + "," + Math.round(pos.y)
                 );
+                var approachAngle = Math.atan2(root.lastPos.y - pos.y, root.lastPos.x - pos.x);
                 departureWindow.trigger(root.lastPos.x, root.lastPos.y);
-                arrivalWindow.trigger(pos.x, pos.y);
+                arrivalWindow.trigger(pos.x, pos.y, approachAngle);
             }
 
             root.lastPos = pos;

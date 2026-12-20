@@ -130,5 +130,8 @@ TEST(SunbeamCursorFxTests, GeneratesValidQmlWithEscapedTargetAndOverlayFlags) {
   EXPECT_NE(qml.find("arrivalSeq"), std::string::npos);
   EXPECT_NE(qml.find("Component.onDestruction"), std::string::npos);
   EXPECT_NE(qml.find("data:image/svg+xml;utf8,"), std::string::npos);
+  EXPECT_NE(qml.find("cursorGhostSvg"), std::string::npos);
+  EXPECT_NE(qml.find("cursorMistSvg"), std::string::npos);
+  EXPECT_EQ(qml.find("mistRingSvg"), std::string::npos);
   EXPECT_NE(qml.find(R"(targetOutput: "Virtual-\"Stream\"\\Main")"), std::string::npos);
 }
