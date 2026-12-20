@@ -265,7 +265,11 @@ install_sunbeam() {
         else
             echo "  Web UI is up to date (skipping npm ci / web-ui rebuild)."
         fi
-        run env -C "$ROOT" nice -n 10 cmake --build "$BUILD_DIR" --target "${build_targets[@]}" -j "$JOBS"
+        if [ -x "$ROOT/tools/sunbeam-build-run.sh" ]; then
+            run env -C "$ROOT" "$ROOT/tools/sunbeam-build-run.sh" -- cmake --build "$BUILD_DIR" --target "${build_targets[@]}" -j "$JOBS"
+        else
+            run env -C "$ROOT" nice -n 10 cmake --build "$BUILD_DIR" --target "${build_targets[@]}" -j "$JOBS"
+        fi
     fi
 
     local -a stage_args=(
@@ -323,6 +327,39 @@ X-KDE-Wayland-Interfaces=zkde_screencast_unstable_v1,org_kde_kwin_fake_input
         echo "    sudo install -Dm644 $ROOT/src_assets/linux/misc/60-sunshine.rules /etc/udev/rules.d/60-sunshine.rules"
         echo "    sudo install -Dm644 $ROOT/src_assets/linux/misc/60-sunshine.conf /etc/modules-load.d/60-sunshine.conf"
         echo "    sudo udevadm control --reload-rules && sudo udevadm trigger && sudo modprobe uhid uinput"
+    fi
+}
+
+setup_build_throttler() {
+    step "Setting up stream-aware build throttler (sunbeam-build-run)"
+    local build_run_src="$ROOT/tools/sunbeam-build-run.sh"
+    local build_run_dst="$(dirname "$BIN_TARGET")/sunbeam-build-run"
+    local slice_path="$SYSTEMD_DIR/sunbeam-builds.slice"
+
+    if [ -f "$build_run_src" ]; then
+        if [ "$dry_run" = 1 ]; then
+            echo "  [dry-run] install -m 755 $build_run_src $build_run_dst"
+        else
+            mkdir -p "$(dirname "$build_run_dst")"
+            local tmp_br="$build_run_dst.tmp.$$"
+            cp "$build_run_src" "$tmp_br"
+            chmod 755 "$tmp_br"
+            mv -f "$tmp_br" "$build_run_dst"
+        fi
+        echo "  Installed stream-aware build runner: $build_run_dst"
+    fi
+
+    local slice_content="[Unit]
+Description=Sunbeam Stream-Aware Build Slice (auto-throttles while streaming)
+
+[Slice]
+CPUAccounting=yes
+IOAccounting=yes
+"
+    write_file "$slice_path" "$slice_content"
+    echo "  Wrote systemd build slice: $slice_path"
+    if [ "$do_service" = 1 ] && command -v systemctl >/dev/null 2>&1; then
+        run systemctl --user daemon-reload
     fi
 }
 
@@ -634,14 +671,14 @@ uninstall_sunbeam() {
         fi
     fi
 
-    if [ -e "$UNIT_PATH" ]; then
-        run rm -f "$UNIT_PATH"
+    if [ -e "$UNIT_PATH" ] || [ -e "$SYSTEMD_DIR/sunbeam-builds.slice" ]; then
+        run rm -f "$UNIT_PATH" "$SYSTEMD_DIR/sunbeam-builds.slice"
         if [ "$do_service" = 1 ] && command -v systemctl >/dev/null 2>&1; then
             run systemctl --user daemon-reload
         fi
     fi
 
-    run rm -f "$BIN_TARGET" "$KWIN_DESKTOP" "$STATE_DIR/staged-update.json"
+    run rm -f "$BIN_TARGET" "$(dirname "$BIN_TARGET")/sunbeam-build-run" "$KWIN_DESKTOP" "$STATE_DIR/staged-update.json"
     run rm -rf "$ASSETS_TARGET"
 
     # Remove any temporary KWin permission files created by kwingrab.cpp for this binary.
@@ -678,6 +715,7 @@ if [ "$do_sunbeam" = 1 ]; then
     install_sunbeam
     setup_capture_and_input
     configure_config
+    setup_build_throttler
     setup_service
 fi
 if [ "$do_moonbeam" = 1 ]; then

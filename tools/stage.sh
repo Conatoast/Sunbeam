@@ -151,7 +151,9 @@ PY
 
 if [ "$skip_build" = 0 ]; then
     [ -d "$BUILD_DIR" ] || die "Build directory not found: $BUILD_DIR"
-    if [ "$anyway" = 0 ] && pgrep -x "sunshine|sunbeam" >/dev/null 2>&1; then
+    if [ "$anyway" = 0 ] && [ "$(uname -s)" = "Linux" ] && [ -x "$SCRIPT_DIR/sunbeam-build-run.sh" ]; then
+        "$SCRIPT_DIR/sunbeam-build-run.sh" -- cmake --build "$BUILD_DIR" --target sunshine test_sunshine
+    elif [ "$anyway" = 0 ] && pgrep -x "sunshine|sunbeam" >/dev/null 2>&1; then
         echo "Sunbeam/Sunshine running: building throttled (-j 2, nice -n 19)..."
         nice -n 19 cmake --build "$BUILD_DIR" --target sunshine test_sunshine -j 2
     else
@@ -176,7 +178,7 @@ rm -rf "$old_assets"
 
 if [ "$skip_test" = 0 ]; then
     [ -x "$BUILD_DIR/tests/test_sunshine" ] || die "Missing test binary: $BUILD_DIR/tests/test_sunshine"
-    "$BUILD_DIR/tests/test_sunshine" --gtest_filter="SunbeamTextInputTests.*:SunbeamUpdateTests.*:SunbeamTrayTests.*:SunbeamSettingsTests.*:SunbeamAppsTests.*:SunbeamWindowPlacementTests.*:SunbeamCursorFxTests.*:SunbeamVirtualDisplayTests.*"
+    "$BUILD_DIR/tests/test_sunshine" --gtest_filter="SunbeamTextInputTests.*:SunbeamUpdateTests.*:SunbeamTrayTests.*:SunbeamSettingsTests.*:SunbeamAppsTests.*:SunbeamWindowPlacementTests.*:SunbeamCursorFxTests.*:SunbeamVirtualDisplayTests.*:SunbeamIsolatedSessionTests.*"
 fi
 
 SRC_BIN="$BUILD_DIR/sunshine"
@@ -212,6 +214,32 @@ X-KDE-Wayland-Interfaces=zkde_screencast_unstable_v1,org_kde_kwin_fake_input
 EOF
     if command -v kbuildsycoca6 >/dev/null 2>&1; then
         kbuildsycoca6 >/dev/null 2>&1 || true
+    fi
+
+    # Sync stream-aware dynamic build runner and systemd user slice.
+    build_run_src="$SCRIPT_DIR/sunbeam-build-run.sh"
+    build_run_dst="$(dirname "$TARGET")/sunbeam-build-run"
+    if [ -f "$build_run_src" ]; then
+        tmp_br="$build_run_dst.tmp.$$"
+        cp "$build_run_src" "$tmp_br"
+        chmod 755 "$tmp_br"
+        mv -f "$tmp_br" "$build_run_dst"
+    fi
+    slice_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+    slice_file="$slice_dir/sunbeam-builds.slice"
+    if [ ! -f "$slice_file" ]; then
+        mkdir -p "$slice_dir"
+        cat > "$slice_file" <<EOF
+[Unit]
+Description=Sunbeam Stream-Aware Build Slice (auto-throttles while streaming)
+
+[Slice]
+CPUAccounting=yes
+IOAccounting=yes
+EOF
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl --user daemon-reload >/dev/null 2>&1 || true
+        fi
     fi
 fi
 
