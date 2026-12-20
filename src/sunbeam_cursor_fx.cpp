@@ -43,6 +43,9 @@ namespace sunbeam::cursor_fx {
     constexpr double EDGE_OUTER_MARGIN_PX = 56.0;
     constexpr double EDGE_INNER_MARGIN_PX = 64.0;
     constexpr double EDGE_MAX_STEP_PX = 110.0;
+    constexpr double WINDOW_COOLDOWN_MS = 320.0;
+    constexpr double WINDOW_INTERACTIVE_GRACE_MS = 350.0;
+    constexpr double WINDOW_MIN_DIM_PX = 32.0;
 
     std::string replace_all(std::string s, std::string_view from, std::string_view to) {
       std::size_t pos = 0;
@@ -78,6 +81,30 @@ namespace sunbeam::cursor_fx {
       return true;
     }
     return false;
+  }
+
+  bool use_sun_palette(style_t style, bool is_stream_side) {
+    return style == style_t::sun_to_moon ? !is_stream_side : is_stream_side;
+  }
+
+  window_direction_t classify_window_direction(
+    std::string_view prev_screen,
+    std::string_view curr_screen,
+    std::string_view target_output
+  ) {
+    if (prev_screen.empty() || curr_screen.empty() || target_output.empty()) {
+      return window_direction_t::none;
+    }
+    if (prev_screen == curr_screen) {
+      return window_direction_t::none;
+    }
+    if (curr_screen == target_output) {
+      return window_direction_t::to_stream;
+    }
+    if (prev_screen == target_output) {
+      return window_direction_t::from_stream;
+    }
+    return window_direction_t::none;
   }
 
   double distance_point_to_rect(const point_t &p, const rect_t &r) {
@@ -134,12 +161,41 @@ namespace sunbeam::cursor_fx {
     return !is_edge_crossing;
   }
 
+  bool should_trigger_window_teleport_fx(const window_transition_sample_t &sample) {
+    if (classify_window_direction(sample.prev_screen, sample.curr_screen, sample.target_output) == window_direction_t::none) {
+      return false;
+    }
+    if (!sample.normal_or_dialog || sample.excluded_window || sample.minimized) {
+      return false;
+    }
+    if (sample.interactive_move || sample.interactive_resize) {
+      return false;
+    }
+    if (sample.ms_since_interactive_move < WINDOW_INTERACTIVE_GRACE_MS) {
+      return false;
+    }
+    if (sample.ms_since_last_trigger < WINDOW_COOLDOWN_MS) {
+      return false;
+    }
+    if (sample.prev_rect.width < WINDOW_MIN_DIM_PX || sample.prev_rect.height < WINDOW_MIN_DIM_PX) {
+      return false;
+    }
+    if (sample.curr_rect.width < WINDOW_MIN_DIM_PX || sample.curr_rect.height < WINDOW_MIN_DIM_PX) {
+      return false;
+    }
+    return true;
+  }
+
   std::string generate_kwin_qml_script(const qml_script_params_t &params) {
     const int overlay_size = std::clamp(params.overlay_size_px, 96, 512);
     const int dep_ms = std::clamp(params.departure_duration_ms, 150, 2500);
     const int arr_delay_ms = std::clamp(params.arrival_delay_ms, 0, 500);
     const int arr_ms = std::clamp(params.arrival_duration_ms, 150, 2500);
     const int cooldown_ms = std::clamp(params.cooldown_ms, 50, 2000);
+    const int win_dep_ms = std::clamp(params.window_departure_duration_ms, 200, 2500);
+    const int win_arr_delay_ms = std::clamp(params.window_arrival_delay_ms, 0, 500);
+    const int win_arr_ms = std::clamp(params.window_arrival_duration_ms, 200, 2500);
+    const int win_cooldown_ms = std::clamp(params.window_cooldown_ms, 50, 2000);
 
     static constexpr const char *tmpl = R"QML(
 import QtQuick
@@ -151,11 +207,17 @@ QtObject {
 
     readonly property string targetOutput: __TARGET_OUTPUT__
     readonly property string fxStyle: __FX_STYLE__
+    readonly property bool cursorEnabled: __CURSOR_ENABLED__
+    readonly property bool windowEnabled: __WINDOW_ENABLED__
     readonly property int overlaySize: __OVERLAY_SIZE__
     readonly property int departureDurationMs: __DEPARTURE_MS__
     readonly property int arrivalDelayMs: __ARRIVAL_DELAY_MS__
     readonly property int arrivalDurationMs: __ARRIVAL_MS__
     readonly property int cooldownMs: __COOLDOWN_MS__
+    readonly property int windowDepartureDurationMs: __WINDOW_DEPARTURE_MS__
+    readonly property int windowArrivalDelayMs: __WINDOW_ARRIVAL_DELAY_MS__
+    readonly property int windowArrivalDurationMs: __WINDOW_ARRIVAL_MS__
+    readonly property int windowCooldownMs: __WINDOW_COOLDOWN_MS__
 
     // Pure GPU scene-graph sprites using inline SVG data URIs ('%23' encodes '#' for url(#id)).
     // Cursor tip in *CursorGhostSvg sits at exact center (32,32) so placing centered at (cx,cy) locks to hotspot.
@@ -183,6 +245,220 @@ QtObject {
     property real lastMoveMs: 0
     property real lastTriggerMs: -10000
     property bool initialized: false
+    property var trackedWindows: ({})
+    property var pendingWindowArrival: null
+
+    function useSunPalette(isStreamSide) {
+        return root.fxStyle === "sun_to_moon" ? !isStreamSide : isStreamSide;
+    }
+
+    function classifyWindowDirection(prevScreen, currScreen) {
+        if (!prevScreen || !currScreen || !root.targetOutput) {
+            return "none";
+        }
+        if (prevScreen === currScreen) {
+            return "none";
+        }
+        if (currScreen === root.targetOutput) {
+            return "to_stream";
+        }
+        if (prevScreen === root.targetOutput) {
+            return "from_stream";
+        }
+        return "none";
+    }
+
+    function isExcludedWindow(w) {
+        return !w || !!w.deleted || !!w.desktopWindow || !!w.dock || !!w.popupWindow ||
+            !!w.tooltip || !!w.notification || !!w.criticalNotification ||
+            !!w.onScreenDisplay || !!w.appletPopup || !!w.menu ||
+            !!w.dropdownMenu || !!w.popupMenu || !!w.comboBox ||
+            !!w.dndIcon || !!w.inputMethod || !!w.specialWindow;
+    }
+
+    function copyRect(fg) {
+        if (!fg) {
+            return null;
+        }
+        var x = Number(fg.x);
+        var y = Number(fg.y);
+        var w = Number(fg.width);
+        var h = Number(fg.height);
+        if (isNaN(x) || isNaN(y) || isNaN(w) || isNaN(h) || w < 32 || h < 32) {
+            return null;
+        }
+        return { x: x, y: y, width: w, height: h };
+    }
+
+    function screenNameForRect(r, fallbackName) {
+        if (r && r.width > 0 && r.height > 0) {
+            try {
+                var s = Workspace.screenAt(Qt.point(r.x + r.width * 0.5, r.y + r.height * 0.5));
+                if (s && s.name) {
+                    return String(s.name);
+                }
+            } catch (e) {}
+        }
+        return fallbackName || "";
+    }
+
+    function untrackWindow(id) {
+        var entry = root.trackedWindows[id];
+        if (!entry) {
+            return;
+        }
+        var w = entry.win;
+        if (w) {
+            try { if (w.frameGeometryChanged && entry.onGeom) w.frameGeometryChanged.disconnect(entry.onGeom); } catch (e) {}
+            try { if (w.outputChanged && entry.onOut) w.outputChanged.disconnect(entry.onOut); } catch (e) {}
+            try { if (w.interactiveMoveResizeStarted && entry.onMoveStart) w.interactiveMoveResizeStarted.disconnect(entry.onMoveStart); } catch (e) {}
+            try { if (w.interactiveMoveResizeFinished && entry.onMoveEnd) w.interactiveMoveResizeFinished.disconnect(entry.onMoveEnd); } catch (e) {}
+            try { if (w.closed && entry.onClosed) w.closed.disconnect(entry.onClosed); } catch (e) {}
+        }
+        delete root.trackedWindows[id];
+    }
+
+    function untrackAllWindows() {
+        var keys = Object.keys(root.trackedWindows);
+        for (var i = 0; i < keys.length; ++i) {
+            root.untrackWindow(keys[i]);
+        }
+    }
+
+    function trackWindow(w) {
+        if (!root.windowEnabled || !w || w.deleted) {
+            return;
+        }
+        if (root.isExcludedWindow(w) || !(w.normalWindow || w.dialog)) {
+            return;
+        }
+        var id = String(w.internalId);
+        if (!id || root.trackedWindows[id]) {
+            return;
+        }
+        var currOut = (w.output && w.output.name) ? String(w.output.name) : "";
+        var entry = {
+            win: w,
+            lastOutput: currOut,
+            rectByOutput: {},
+            lastInteractiveMs: -10000,
+            lastTriggerMs: -10000,
+            onGeom: null,
+            onOut: null,
+            onMoveStart: null,
+            onMoveEnd: null,
+            onClosed: null
+        };
+        if (!w.minimized && currOut) {
+            var initRect = root.copyRect(w.frameGeometry);
+            if (initRect) {
+                var initOut = root.screenNameForRect(initRect, currOut);
+                if (initOut) {
+                    entry.rectByOutput[initOut] = initRect;
+                }
+            }
+        }
+
+        entry.onGeom = function() {
+            if (!w || w.deleted) {
+                return;
+            }
+            if (w.move || w.resize) {
+                entry.lastInteractiveMs = Date.now();
+                return;
+            }
+            if (w.minimized) {
+                return;
+            }
+            var r = root.copyRect(w.frameGeometry);
+            if (!r) {
+                return;
+            }
+            var fallback = (w.output && w.output.name) ? String(w.output.name) : entry.lastOutput;
+            var geomOut = root.screenNameForRect(r, fallback);
+            if (geomOut) {
+                entry.rectByOutput[geomOut] = r;
+            }
+        };
+
+        entry.onMoveStart = function() {
+            entry.lastInteractiveMs = Date.now();
+        };
+
+        entry.onMoveEnd = function() {
+            entry.lastInteractiveMs = Date.now();
+        };
+
+        entry.onClosed = function() {
+            root.untrackWindow(id);
+        };
+
+        entry.onOut = function() {
+            if (!w || w.deleted) {
+                return;
+            }
+            var prevOut = entry.lastOutput;
+            var currOutNow = (w.output && w.output.name) ? String(w.output.name) : "";
+            entry.lastOutput = currOutNow;
+
+            var dir = root.classifyWindowDirection(prevOut, currOutNow);
+            if (dir === "none") {
+                return;
+            }
+            var nowMs = Date.now();
+            if (root.isExcludedWindow(w) || !(w.normalWindow || w.dialog)) {
+                return;
+            }
+            if (w.minimized || w.move || w.resize) {
+                return;
+            }
+            if ((nowMs - entry.lastInteractiveMs) < 350) {
+                return;
+            }
+            if ((nowMs - entry.lastTriggerMs) < root.windowCooldownMs) {
+                return;
+            }
+            var prevRect = entry.rectByOutput[prevOut];
+            var currRect = root.copyRect(w.frameGeometry);
+            if (!prevRect || !currRect) {
+                return;
+            }
+
+            entry.lastTriggerMs = nowMs;
+            entry.rectByOutput[currOutNow] = currRect;
+            var depUseSun = root.useSunPalette(dir === "from_stream");
+            var arrUseSun = root.useSunPalette(dir === "to_stream");
+            console.info(
+                "Sunbeam window FX: teleport",
+                prevOut,
+                "->",
+                currOutNow,
+                "(" + dir + ")",
+                Math.round(prevRect.x) + "," + Math.round(prevRect.y),
+                Math.round(prevRect.width) + "x" + Math.round(prevRect.height),
+                "=>",
+                Math.round(currRect.x) + "," + Math.round(currRect.y),
+                Math.round(currRect.width) + "x" + Math.round(currRect.height)
+            );
+            windowDepartureWindow.trigger(prevRect, depUseSun);
+            root.pendingWindowArrival = {
+                win: w,
+                targetOut: currOutNow,
+                fallbackRect: currRect,
+                prevCenterX: prevRect.x + prevRect.width * 0.5,
+                prevCenterY: prevRect.y + prevRect.height * 0.5,
+                useSun: arrUseSun
+            };
+            windowArrivalDelayTimer.restart();
+        };
+
+        try { if (w.frameGeometryChanged) w.frameGeometryChanged.connect(entry.onGeom); } catch (e) {}
+        try { if (w.outputChanged) w.outputChanged.connect(entry.onOut); } catch (e) {}
+        try { if (w.interactiveMoveResizeStarted) w.interactiveMoveResizeStarted.connect(entry.onMoveStart); } catch (e) {}
+        try { if (w.interactiveMoveResizeFinished) w.interactiveMoveResizeFinished.connect(entry.onMoveEnd); } catch (e) {}
+        try { if (w.closed) w.closed.connect(entry.onClosed); } catch (e) {}
+        root.trackedWindows[id] = entry;
+    }
 
     function distancePointToRect(px, py, rect) {
         if (!rect || rect.width <= 0 || rect.height <= 0) {
@@ -732,9 +1008,582 @@ QtObject {
         }
     }
 
+    property Timer windowArrivalDelayTimer: Timer {
+        id: windowArrivalDelayTimer
+        interval: root.windowArrivalDelayMs
+        repeat: false
+        onTriggered: {
+            var p = root.pendingWindowArrival;
+            root.pendingWindowArrival = null;
+            if (!p) {
+                return;
+            }
+            var arrRect = p.fallbackRect;
+            if (p.win && !p.win.deleted && !p.win.minimized) {
+                var settled = root.copyRect(p.win.frameGeometry);
+                if (settled) {
+                    var settledOut = root.screenNameForRect(settled, "");
+                    if (!p.targetOut || settledOut === p.targetOut) {
+                        arrRect = settled;
+                    }
+                }
+            }
+            if (!arrRect) {
+                return;
+            }
+            var arrCx = arrRect.x + arrRect.width * 0.5;
+            var arrCy = arrRect.y + arrRect.height * 0.5;
+            var approachAngle = Math.atan2(p.prevCenterY - arrCy, p.prevCenterX - arrCx);
+            windowArrivalWindow.trigger(arrRect, approachAngle, p.useSun);
+        }
+    }
+
+    property QuickWindow.Window windowDepartureOverlay: QuickWindow.Window {
+        id: windowDepartureWindow
+        flags: Qt.ToolTip | Qt.BypassWindowManagerHint | Qt.FramelessWindowHint | Qt.WindowTransparentForInput
+        color: "transparent"
+        width: 400
+        height: 300
+        visible: false
+
+        readonly property int pad: 96
+        property real progress: 0
+        property real winX: pad
+        property real winY: pad
+        property real winW: 200
+        property real winH: 100
+        property real sizeScale: 1.0
+        property real driftDir: 1.0
+        property real seedA: 0
+        property real seedB: 0
+        property bool useSun: true
+        property bool loggedFrame: false
+
+        readonly property var quadDefs: [
+            { u: 0.25, v: 0.28, s0: 150, s1: 270, lift: 22, lag: 0.02, end: 0.80, op: 0.50 },
+            { u: 0.75, v: 0.28, s0: 140, s1: 260, lift: 26, lag: 0.05, end: 0.78, op: 0.46 },
+            { u: 0.30, v: 0.74, s0: 160, s1: 290, lift: 20, lag: 0.03, end: 0.82, op: 0.52 },
+            { u: 0.72, v: 0.72, s0: 145, s1: 265, lift: 24, lag: 0.07, end: 0.79, op: 0.44 }
+        ]
+
+        readonly property var puffDefs: [
+            // Corners
+            { u: 0.02, v: 0.04, a: -2.42, d: 72, r0: 68, r1: 186, lift: 36, lag: 0.00, end: 0.94, tw:  0.34, op: 0.78 },
+            { u: 0.98, v: 0.04, a: -0.72, d: 78, r0: 74, r1: 196, lift: 42, lag: 0.02, end: 0.96, tw: -0.32, op: 0.80 },
+            { u: 0.02, v: 0.96, a:  2.38, d: 68, r0: 66, r1: 178, lift: 28, lag: 0.04, end: 0.92, tw: -0.28, op: 0.74 },
+            { u: 0.98, v: 0.96, a:  0.76, d: 74, r0: 72, r1: 188, lift: 26, lag: 0.03, end: 0.95, tw:  0.36, op: 0.76 },
+            // Top edge
+            { u: 0.28, v: 0.02, a: -1.78, d: 66, r0: 64, r1: 176, lift: 46, lag: 0.02, end: 0.90, tw:  0.26, op: 0.72 },
+            { u: 0.56, v: 0.00, a: -1.48, d: 82, r0: 76, r1: 204, lift: 52, lag: 0.01, end: 0.98, tw: -0.24, op: 0.82 },
+            { u: 0.80, v: 0.03, a: -1.16, d: 62, r0: 60, r1: 168, lift: 44, lag: 0.06, end: 0.88, tw:  0.40, op: 0.68 },
+            // Right edge
+            { u: 1.00, v: 0.34, a: -0.22, d: 70, r0: 68, r1: 182, lift: 24, lag: 0.05, end: 0.91, tw: -0.34, op: 0.74 },
+            { u: 0.99, v: 0.68, a:  0.28, d: 64, r0: 62, r1: 170, lift: 20, lag: 0.08, end: 0.87, tw:  0.30, op: 0.68 },
+            // Bottom edge
+            { u: 0.26, v: 1.00, a:  1.72, d: 58, r0: 66, r1: 174, lift: 22, lag: 0.07, end: 0.89, tw:  0.22, op: 0.70 },
+            { u: 0.54, v: 0.98, a:  1.38, d: 68, r0: 78, r1: 198, lift: 24, lag: 0.04, end: 0.93, tw: -0.20, op: 0.78 },
+            { u: 0.78, v: 1.00, a:  1.06, d: 60, r0: 62, r1: 164, lift: 18, lag: 0.11, end: 0.90, tw:  0.38, op: 0.66 },
+            // Left edge
+            { u: 0.00, v: 0.36, a: -2.92, d: 74, r0: 66, r1: 180, lift: 28, lag: 0.06, end: 0.92, tw:  0.32, op: 0.74 },
+            { u: 0.01, v: 0.66, a:  2.76, d: 62, r0: 60, r1: 168, lift: 22, lag: 0.10, end: 0.86, tw: -0.36, op: 0.66 },
+            // Interior body
+            { u: 0.36, v: 0.44, a: -1.32, d: 34, r0: 96, r1: 236, lift: 32, lag: 0.01, end: 0.84, tw: -0.16, op: 0.78 },
+            { u: 0.66, v: 0.56, a: -0.58, d: 38, r0: 92, r1: 226, lift: 28, lag: 0.05, end: 0.86, tw:  0.18, op: 0.76 }
+        ]
+
+        readonly property var tendrilDefs: [
+            { u: 0.04, v: 0.08, a: -2.25, d0: 14, d1: 72, s0: 64, s1: 184, lift: 34, lag: 0.03, end: 0.94, rotOff:  28, curl:  0.54, op: 0.74 },
+            { u: 0.96, v: 0.10, a: -0.82, d0: 16, d1: 76, s0: 68, s1: 192, lift: 36, lag: 0.06, end: 0.96, rotOff: 112, curl: -0.50, op: 0.72 },
+            { u: 0.50, v: 0.02, a: -1.55, d0: 18, d1: 82, s0: 70, s1: 196, lift: 44, lag: 0.09, end: 0.98, rotOff: 214, curl:  0.46, op: 0.66 },
+            { u: 0.02, v: 0.88, a:  2.55, d0: 14, d1: 68, s0: 60, s1: 172, lift: 24, lag: 0.10, end: 0.90, rotOff:  74, curl: -0.48, op: 0.64 },
+            { u: 0.98, v: 0.86, a:  0.58, d0: 14, d1: 70, s0: 62, s1: 176, lift: 24, lag: 0.12, end: 0.92, rotOff: 268, curl:  0.52, op: 0.62 },
+            { u: 0.52, v: 0.98, a:  1.42, d0: 16, d1: 64, s0: 58, s1: 166, lift: 20, lag: 0.14, end: 0.88, rotOff: 162, curl: -0.42, op: 0.58 }
+        ]
+
+        readonly property var moteDefs: [
+            { u: 0.08, v: 0.06, dx: -34, dy: -66, lag: 0.02, end: 0.90, d: 5.0, sway:  9 },
+            { u: 0.34, v: 0.02, dx: -16, dy: -74, lag: 0.06, end: 0.94, d: 4.0, sway: -8 },
+            { u: 0.68, v: 0.04, dx:  24, dy: -68, lag: 0.04, end: 0.88, d: 4.5, sway:  7 },
+            { u: 0.94, v: 0.12, dx:  38, dy: -56, lag: 0.08, end: 0.96, d: 4.2, sway: -9 },
+            { u: 0.02, v: 0.48, dx: -44, dy: -50, lag: 0.10, end: 0.92, d: 3.8, sway:  8 },
+            { u: 0.98, v: 0.52, dx:  42, dy: -46, lag: 0.12, end: 0.90, d: 4.4, sway: -7 },
+            { u: 0.14, v: 0.94, dx: -28, dy: -58, lag: 0.09, end: 0.86, d: 4.0, sway:  6 },
+            { u: 0.46, v: 0.96, dx:  12, dy: -70, lag: 0.14, end: 0.98, d: 4.8, sway: -8 },
+            { u: 0.84, v: 0.92, dx:  32, dy: -52, lag: 0.11, end: 0.92, d: 3.6, sway:  9 },
+            { u: 0.50, v: 0.50, dx: -10, dy: -82, lag: 0.05, end: 0.95, d: 4.6, sway: -6 }
+        ]
+
+        function stopAnimation() {
+            windowDepartureSeq.stop();
+            windowDepartureWindow.visible = false;
+        }
+
+        function trigger(rect, depUseSun) {
+            if (!rect) {
+                return;
+            }
+            windowDepartureSeq.stop();
+            var clampedW = Math.max(32, Math.min(3200 - pad * 2, rect.width));
+            var clampedH = Math.max(32, Math.min(2000 - pad * 2, rect.height));
+            windowDepartureWindow.winX = pad;
+            windowDepartureWindow.winY = pad;
+            windowDepartureWindow.winW = clampedW;
+            windowDepartureWindow.winH = clampedH;
+            windowDepartureWindow.sizeScale = Math.max(0.75, Math.min(1.65, Math.sqrt(clampedW * clampedH) / 650));
+            windowDepartureWindow.useSun = !!depUseSun;
+            windowDepartureWindow.driftDir = (Math.random() < 0.5 ? -1 : 1) * (0.55 + Math.random() * 0.75);
+            windowDepartureWindow.seedA = (Math.random() - 0.5) * 0.30;
+            windowDepartureWindow.seedB = (Math.random() - 0.5) * 0.26;
+            windowDepartureWindow.progress = 0;
+            windowDepartureWindow.loggedFrame = false;
+            var targetX = Math.round(rect.x - pad);
+            var targetY = Math.round(rect.y - pad);
+            windowDepartureWindow.width = Math.round(clampedW + pad * 2);
+            windowDepartureWindow.height = Math.round(clampedH + pad * 2);
+            windowDepartureWindow.x = targetX;
+            windowDepartureWindow.y = targetY;
+            windowDepartureWindow.visible = true;
+            windowDepartureWindow.x = targetX;
+            windowDepartureWindow.y = targetY;
+            windowDepartureSeq.restart();
+        }
+
+        onSceneGraphError: (error, message) => {
+            console.warn("Sunbeam window FX: departure sceneGraphError:", message);
+        }
+
+        onFrameSwapped: {
+            if (windowDepartureWindow.visible && !windowDepartureWindow.loggedFrame) {
+                windowDepartureWindow.loggedFrame = true;
+                console.info("Sunbeam window FX: departure frameSwapped at", windowDepartureWindow.x, windowDepartureWindow.y);
+            }
+        }
+
+        SequentialAnimation {
+            id: windowDepartureSeq
+            NumberAnimation {
+                target: windowDepartureWindow
+                property: "progress"
+                from: 0.0
+                to: 1.0
+                duration: root.windowDepartureDurationMs
+                easing.type: Easing.Linear
+            }
+            ScriptAction {
+                script: {
+                    windowDepartureWindow.visible = false;
+                }
+            }
+        }
+
+        // 1. 4 soft shadow-core washes across interior quadrants (0.02 -> 0.82)
+        Repeater {
+            model: windowDepartureWindow.quadDefs
+            delegate: Image {
+                required property var modelData
+                readonly property real span: modelData.end - modelData.lag
+                readonly property real t: Math.max(0, Math.min(1, (windowDepartureWindow.progress - modelData.lag) / span))
+                readonly property real e: root.easeOutCubic(t)
+                readonly property real sz: (modelData.s0 + (modelData.s1 - modelData.s0) * e) * windowDepartureWindow.sizeScale
+                source: windowDepartureWindow.useSun ? root.sunShadowCoreSvg : root.moonShadowCoreSvg
+                sourceSize: Qt.size(128, 128)
+                smooth: true
+                visible: windowDepartureWindow.progress > modelData.lag && windowDepartureWindow.progress < modelData.end
+                width: sz
+                height: sz
+                x: windowDepartureWindow.winX + windowDepartureWindow.winW * modelData.u + windowDepartureWindow.driftDir * 14 * e - width / 2
+                y: windowDepartureWindow.winY + windowDepartureWindow.winH * modelData.v - modelData.lift * e - height / 2
+                opacity: root.smoothFade(t, 0.16) * modelData.op
+            }
+        }
+
+        // 2. 16 asymmetric billowing smoke puffs around edges, corners, and body
+        Repeater {
+            model: windowDepartureWindow.puffDefs
+            delegate: Image {
+                required property var modelData
+                readonly property real span: modelData.end - modelData.lag
+                readonly property real lt: Math.max(0, Math.min(1, (windowDepartureWindow.progress - modelData.lag) / span))
+                readonly property real e: root.easeOutCubic(lt)
+                readonly property real ang: modelData.a + windowDepartureWindow.seedA + modelData.tw * e
+                readonly property real dist: modelData.d * e * windowDepartureWindow.sizeScale
+                readonly property real sz: (modelData.r0 + (modelData.r1 - modelData.r0) * e) * windowDepartureWindow.sizeScale
+                source: windowDepartureWindow.useSun ? root.sunSmokePuffSvg : root.moonSmokePuffSvg
+                sourceSize: Qt.size(128, 128)
+                smooth: true
+                visible: windowDepartureWindow.progress > modelData.lag && windowDepartureWindow.progress < modelData.end
+                width: sz
+                height: sz
+                x: windowDepartureWindow.winX + windowDepartureWindow.winW * modelData.u + Math.cos(ang) * dist + windowDepartureWindow.driftDir * 16 * e - width / 2
+                y: windowDepartureWindow.winY + windowDepartureWindow.winH * modelData.v + Math.sin(ang) * dist - modelData.lift * e - height / 2
+                rotation: (modelData.a + windowDepartureWindow.seedB + modelData.tw * e * 1.4) * 57.2958
+                opacity: root.smoothFade(lt, 0.16) * modelData.op
+            }
+        }
+
+        // 3. 6 staggered curling mist tendrils off corners and edges
+        Repeater {
+            model: windowDepartureWindow.tendrilDefs
+            delegate: Image {
+                required property var modelData
+                readonly property real span: modelData.end - modelData.lag
+                readonly property real lt: Math.max(0, Math.min(1, (windowDepartureWindow.progress - modelData.lag) / span))
+                readonly property real e: root.easeOutCubic(lt)
+                readonly property real ang: modelData.a + windowDepartureWindow.seedA * 0.8 + modelData.curl * e
+                readonly property real dist: (modelData.d0 + (modelData.d1 - modelData.d0) * e) * windowDepartureWindow.sizeScale
+                readonly property real sz: (modelData.s0 + (modelData.s1 - modelData.s0) * e) * windowDepartureWindow.sizeScale
+                source: windowDepartureWindow.useSun ? root.sunTendrilSvg : root.moonTendrilSvg
+                sourceSize: Qt.size(128, 128)
+                smooth: true
+                visible: windowDepartureWindow.progress > modelData.lag && windowDepartureWindow.progress < modelData.end
+                width: sz
+                height: sz
+                x: windowDepartureWindow.winX + windowDepartureWindow.winW * modelData.u + Math.cos(ang) * dist + windowDepartureWindow.driftDir * 12 * e - width / 2
+                y: windowDepartureWindow.winY + windowDepartureWindow.winH * modelData.v + Math.sin(ang) * dist - modelData.lift * e - height / 2
+                rotation: modelData.rotOff + modelData.curl * e * 52 + windowDepartureWindow.seedB * 40
+                opacity: root.smoothFade(lt, 0.22) * modelData.op
+            }
+        }
+
+        // 4. 10 scattered ghostly motes drifting upward along the window outline
+        Repeater {
+            model: windowDepartureWindow.moteDefs
+            delegate: Rectangle {
+                required property var modelData
+                readonly property real span: modelData.end - modelData.lag
+                readonly property real mt: Math.max(0, Math.min(1, (windowDepartureWindow.progress - modelData.lag) / span))
+                readonly property real me: root.easeOutCubic(mt)
+                visible: windowDepartureWindow.progress > modelData.lag && windowDepartureWindow.progress < modelData.end
+                width: modelData.d
+                height: modelData.d
+                radius: modelData.d / 2
+                color: windowDepartureWindow.useSun ? root.sunMoteColor : root.moonMoteColor
+                x: windowDepartureWindow.winX + windowDepartureWindow.winW * modelData.u + modelData.dx * me + windowDepartureWindow.driftDir * 10 * me + Math.sin(mt * Math.PI * 2) * modelData.sway - width / 2
+                y: windowDepartureWindow.winY + windowDepartureWindow.winH * modelData.v + modelData.dy * me - height / 2
+                opacity: root.smoothFade(mt, 0.22) * 0.80
+            }
+        }
+
+        // 5. Spectral dissolving window silhouette lifting slightly (0.00 -> 0.34)
+        Rectangle {
+            readonly property real p: Math.max(0, Math.min(1, windowDepartureWindow.progress / 0.34))
+            readonly property real e: root.easeOutCubic(p)
+            visible: windowDepartureWindow.progress < 0.34
+            x: windowDepartureWindow.winX
+            y: windowDepartureWindow.winY - 10 * e
+            width: windowDepartureWindow.winW
+            height: windowDepartureWindow.winH
+            radius: 10
+            scale: 1.0 + 0.03 * e
+            color: windowDepartureWindow.useSun ? "#28e8aa38" : "#2e6b4fa8"
+            border.color: windowDepartureWindow.useSun ? "#ffeaa0" : "#c8bce8"
+            border.width: 2.5
+            opacity: (1 - Math.pow(p, 1.35)) * 0.90
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 2
+                height: Math.min(30, Math.max(12, parent.height * 0.12))
+                radius: 8
+                color: windowDepartureWindow.useSun ? "#40ffeaa0" : "#40c8bce8"
+            }
+        }
+    }
+
+    property QuickWindow.Window windowArrivalOverlay: QuickWindow.Window {
+        id: windowArrivalWindow
+        flags: Qt.ToolTip | Qt.BypassWindowManagerHint | Qt.FramelessWindowHint | Qt.WindowTransparentForInput
+        color: "transparent"
+        width: 400
+        height: 300
+        visible: false
+
+        readonly property int pad: 96
+        property real progress: 0
+        property real winX: pad
+        property real winY: pad
+        property real winW: 200
+        property real winH: 100
+        property real sizeScale: 1.0
+        property real approachAngle: Math.PI
+        property real seedA: 0
+        property real seedB: 0
+        property bool useSun: false
+        property bool loggedFrame: false
+
+        readonly property var quadDefs: [
+            { u: 0.25, v: 0.28, s0: 270, s1: 120, lag: 0.04, end: 0.74, op: 0.50 },
+            { u: 0.75, v: 0.28, s0: 260, s1: 115, lag: 0.06, end: 0.76, op: 0.46 },
+            { u: 0.30, v: 0.74, s0: 285, s1: 125, lag: 0.05, end: 0.75, op: 0.52 },
+            { u: 0.72, v: 0.72, s0: 265, s1: 118, lag: 0.08, end: 0.76, op: 0.44 }
+        ]
+
+        readonly property var puffDefs: [
+            // Corners
+            { u: 0.02, v: 0.04, aOff: -0.22, r0: 96, s0: 186, s1: 58, lag: 0.00, end: 0.60, curl:  0.42, op: 0.78 },
+            { u: 0.98, v: 0.04, aOff:  0.34, r0: 92, s0: 180, s1: 56, lag: 0.02, end: 0.58, curl: -0.36, op: 0.80 },
+            { u: 0.02, v: 0.96, aOff: -0.92, r0: 88, s0: 174, s1: 52, lag: 0.04, end: 0.62, curl:  0.50, op: 0.74 },
+            { u: 0.98, v: 0.96, aOff:  0.96, r0: 90, s0: 178, s1: 54, lag: 0.03, end: 0.61, curl: -0.46, op: 0.76 },
+            // Top edge
+            { u: 0.28, v: 0.02, aOff: -0.58, r0: 82, s0: 168, s1: 50, lag: 0.05, end: 0.60, curl:  0.34, op: 0.72 },
+            { u: 0.56, v: 0.00, aOff:  0.08, r0: 98, s0: 196, s1: 60, lag: 0.01, end: 0.56, curl: -0.28, op: 0.82 },
+            { u: 0.80, v: 0.03, aOff:  0.54, r0: 80, s0: 162, s1: 48, lag: 0.07, end: 0.63, curl:  0.40, op: 0.68 },
+            // Right edge
+            { u: 1.00, v: 0.34, aOff:  0.18, r0: 86, s0: 176, s1: 52, lag: 0.06, end: 0.62, curl: -0.38, op: 0.74 },
+            { u: 0.99, v: 0.68, aOff:  0.72, r0: 78, s0: 164, s1: 48, lag: 0.09, end: 0.64, curl:  0.44, op: 0.68 },
+            // Bottom edge
+            { u: 0.26, v: 1.00, aOff: -1.42, r0: 80, s0: 168, s1: 50, lag: 0.08, end: 0.61, curl:  0.32, op: 0.70 },
+            { u: 0.54, v: 0.98, aOff:  1.48, r0: 90, s0: 188, s1: 58, lag: 0.04, end: 0.59, curl: -0.26, op: 0.78 },
+            { u: 0.78, v: 1.00, aOff:  1.88, r0: 76, s0: 158, s1: 46, lag: 0.11, end: 0.64, curl:  0.48, op: 0.64 },
+            // Left edge
+            { u: 0.00, v: 0.36, aOff: -0.44, r0: 88, s0: 174, s1: 52, lag: 0.06, end: 0.60, curl:  0.36, op: 0.74 },
+            { u: 0.01, v: 0.66, aOff: -1.86, r0: 78, s0: 162, s1: 48, lag: 0.10, end: 0.63, curl: -0.42, op: 0.66 },
+            // Interior body
+            { u: 0.36, v: 0.44, aOff:  0.04, r0: 66, s0: 224, s1: 78, lag: 0.03, end: 0.58, curl: -0.20, op: 0.78 },
+            { u: 0.66, v: 0.56, aOff: -0.14, r0: 62, s0: 214, s1: 74, lag: 0.07, end: 0.62, curl:  0.22, op: 0.74 }
+        ]
+
+        readonly property var tendrilDefs: [
+            { u: 0.04, v: 0.08, aOff: -0.35, r0: 82, r1: 10, s0: 176, s1: 56, lag: 0.00, end: 0.60, curl:  0.64, rotOff:  24, op: 0.74 },
+            { u: 0.96, v: 0.10, aOff:  0.88, r0: 76, r1:  9, s0: 168, s1: 52, lag: 0.05, end: 0.64, curl: -0.58, rotOff: 146, op: 0.68 },
+            { u: 0.50, v: 0.02, aOff: -1.12, r0: 72, r1:  8, s0: 160, s1: 48, lag: 0.08, end: 0.66, curl:  0.52, rotOff: 262, op: 0.62 },
+            { u: 0.02, v: 0.88, aOff: -2.05, r0: 74, r1: 10, s0: 162, s1: 50, lag: 0.09, end: 0.62, curl: -0.54, rotOff:  88, op: 0.60 },
+            { u: 0.98, v: 0.86, aOff:  1.65, r0: 70, r1:  8, s0: 156, s1: 48, lag: 0.11, end: 0.65, curl:  0.50, rotOff: 198, op: 0.58 },
+            { u: 0.52, v: 0.98, aOff:  0.24, r0: 68, r1:  9, s0: 150, s1: 46, lag: 0.13, end: 0.66, curl: -0.46, rotOff: 312, op: 0.54 }
+        ]
+
+        readonly property var moteDefs: [
+            { u: 0.08, v: 0.06, aOff: -0.18, r0: 88, lag: 0.04, end: 0.60, curl:  0.45, d: 4.8 },
+            { u: 0.34, v: 0.02, aOff:  0.52, r0: 76, lag: 0.08, end: 0.62, curl: -0.38, d: 4.0 },
+            { u: 0.68, v: 0.04, aOff: -1.24, r0: 72, lag: 0.10, end: 0.64, curl:  0.52, d: 4.4 },
+            { u: 0.94, v: 0.12, aOff:  1.78, r0: 68, lag: 0.12, end: 0.63, curl: -0.44, d: 3.8 },
+            { u: 0.02, v: 0.48, aOff:  0.14, r0: 82, lag: 0.06, end: 0.58, curl:  0.30, d: 4.2 },
+            { u: 0.98, v: 0.52, aOff: -0.76, r0: 78, lag: 0.09, end: 0.65, curl: -0.36, d: 4.0 },
+            { u: 0.14, v: 0.94, aOff:  1.16, r0: 70, lag: 0.11, end: 0.62, curl:  0.42, d: 4.4 },
+            { u: 0.46, v: 0.96, aOff: -2.14, r0: 74, lag: 0.13, end: 0.66, curl: -0.48, d: 3.6 },
+            { u: 0.84, v: 0.92, aOff:  0.64, r0: 66, lag: 0.07, end: 0.61, curl:  0.34, d: 4.2 },
+            { u: 0.50, v: 0.50, aOff: -0.32, r0: 84, lag: 0.05, end: 0.64, curl: -0.28, d: 4.6 }
+        ]
+
+        readonly property var cornerDefs: [
+            { u: 0.0, v: 0.0 },
+            { u: 1.0, v: 0.0 },
+            { u: 0.0, v: 1.0 },
+            { u: 1.0, v: 1.0 }
+        ]
+
+        function stopAnimation() {
+            windowArrivalSeq.stop();
+            windowArrivalWindow.visible = false;
+        }
+
+        function trigger(rect, incomingAngle, arrUseSun) {
+            if (!rect) {
+                return;
+            }
+            windowArrivalSeq.stop();
+            var clampedW = Math.max(32, Math.min(3200 - pad * 2, rect.width));
+            var clampedH = Math.max(32, Math.min(2000 - pad * 2, rect.height));
+            windowArrivalWindow.winX = pad;
+            windowArrivalWindow.winY = pad;
+            windowArrivalWindow.winW = clampedW;
+            windowArrivalWindow.winH = clampedH;
+            windowArrivalWindow.sizeScale = Math.max(0.75, Math.min(1.65, Math.sqrt(clampedW * clampedH) / 650));
+            windowArrivalWindow.useSun = !!arrUseSun;
+            windowArrivalWindow.approachAngle = (typeof incomingAngle === "number" && !isNaN(incomingAngle)) ? incomingAngle : Math.PI;
+            windowArrivalWindow.seedA = (Math.random() - 0.5) * 0.28;
+            windowArrivalWindow.seedB = (Math.random() - 0.5) * 0.24;
+            windowArrivalWindow.progress = 0;
+            windowArrivalWindow.loggedFrame = false;
+            var targetX = Math.round(rect.x - pad);
+            var targetY = Math.round(rect.y - pad);
+            windowArrivalWindow.width = Math.round(clampedW + pad * 2);
+            windowArrivalWindow.height = Math.round(clampedH + pad * 2);
+            windowArrivalWindow.x = targetX;
+            windowArrivalWindow.y = targetY;
+            windowArrivalWindow.visible = true;
+            windowArrivalWindow.x = targetX;
+            windowArrivalWindow.y = targetY;
+            windowArrivalSeq.restart();
+        }
+
+        onSceneGraphError: (error, message) => {
+            console.warn("Sunbeam window FX: arrival sceneGraphError:", message);
+        }
+
+        onFrameSwapped: {
+            if (windowArrivalWindow.visible && !windowArrivalWindow.loggedFrame) {
+                windowArrivalWindow.loggedFrame = true;
+                console.info("Sunbeam window FX: arrival frameSwapped at", windowArrivalWindow.x, windowArrivalWindow.y);
+            }
+        }
+
+        SequentialAnimation {
+            id: windowArrivalSeq
+            NumberAnimation {
+                target: windowArrivalWindow
+                property: "progress"
+                from: 0.0
+                to: 1.0
+                duration: root.windowArrivalDurationMs
+                easing.type: Easing.Linear
+            }
+            ScriptAction {
+                script: {
+                    windowArrivalWindow.visible = false;
+                }
+            }
+        }
+
+        // 1. 4 soft shadow-core pools condensing into the window quadrants (0.04 -> 0.76)
+        Repeater {
+            model: windowArrivalWindow.quadDefs
+            delegate: Image {
+                required property var modelData
+                readonly property real span: modelData.end - modelData.lag
+                readonly property real gt: Math.max(0, Math.min(1, (windowArrivalWindow.progress - modelData.lag) / span))
+                readonly property real e: root.easeInOutCubic(gt)
+                readonly property real sz: (modelData.s0 + (modelData.s1 - modelData.s0) * e) * windowArrivalWindow.sizeScale
+                source: windowArrivalWindow.useSun ? root.sunShadowCoreSvg : root.moonShadowCoreSvg
+                sourceSize: Qt.size(128, 128)
+                smooth: true
+                visible: windowArrivalWindow.progress > modelData.lag && windowArrivalWindow.progress < modelData.end
+                width: sz
+                height: sz
+                x: windowArrivalWindow.winX + windowArrivalWindow.winW * modelData.u + Math.cos(windowArrivalWindow.approachAngle) * 18 * (1 - e) - width / 2
+                y: windowArrivalWindow.winY + windowArrivalWindow.winH * modelData.v + Math.sin(windowArrivalWindow.approachAngle) * 18 * (1 - e) - height / 2
+                opacity: Math.sin(gt * Math.PI) * modelData.op
+            }
+        }
+
+        // 2. 16 asymmetric inward-sweeping smoke puffs biased toward approachAngle
+        Repeater {
+            model: windowArrivalWindow.puffDefs
+            delegate: Image {
+                required property var modelData
+                readonly property real span: modelData.end - modelData.lag
+                readonly property real lt: Math.max(0, Math.min(1, (windowArrivalWindow.progress - modelData.lag) / span))
+                readonly property real pull: root.easeInOutCubic(lt)
+                readonly property real ang: windowArrivalWindow.approachAngle + modelData.aOff + windowArrivalWindow.seedA + (1 - pull) * modelData.curl
+                readonly property real r: modelData.r0 * (1 - pull) * windowArrivalWindow.sizeScale
+                readonly property real sz: (modelData.s0 + (modelData.s1 - modelData.s0) * pull) * windowArrivalWindow.sizeScale
+                readonly property real alphaIn: Math.min(1, lt * 3.0)
+                readonly property real alphaOut: lt > 0.74 ? (1 - lt) / 0.26 : 1
+                source: windowArrivalWindow.useSun ? root.sunSmokePuffSvg : root.moonSmokePuffSvg
+                sourceSize: Qt.size(128, 128)
+                smooth: true
+                visible: windowArrivalWindow.progress > modelData.lag && windowArrivalWindow.progress < modelData.end
+                width: sz
+                height: sz
+                x: windowArrivalWindow.winX + windowArrivalWindow.winW * modelData.u + Math.cos(ang) * r - width / 2
+                y: windowArrivalWindow.winY + windowArrivalWindow.winH * modelData.v + Math.sin(ang) * r - height / 2
+                rotation: (ang + pull * 0.9 + windowArrivalWindow.seedB) * 57.2958
+                opacity: alphaIn * alphaOut * modelData.op
+            }
+        }
+
+        // 3. 6 inward-curling mist tendrils pulling toward the window edges
+        Repeater {
+            model: windowArrivalWindow.tendrilDefs
+            delegate: Image {
+                required property var modelData
+                readonly property real span: modelData.end - modelData.lag
+                readonly property real lt: Math.max(0, Math.min(1, (windowArrivalWindow.progress - modelData.lag) / span))
+                readonly property real tIn: root.easeInOutCubic(lt)
+                readonly property real ang: windowArrivalWindow.approachAngle + modelData.aOff + windowArrivalWindow.seedA * 0.7 + (1 - tIn) * modelData.curl
+                readonly property real dist: (modelData.r0 + (modelData.r1 - modelData.r0) * tIn) * windowArrivalWindow.sizeScale
+                readonly property real sz: (modelData.s0 + (modelData.s1 - modelData.s0) * tIn) * windowArrivalWindow.sizeScale
+                source: windowArrivalWindow.useSun ? root.sunTendrilSvg : root.moonTendrilSvg
+                sourceSize: Qt.size(128, 128)
+                smooth: true
+                visible: windowArrivalWindow.progress > modelData.lag && windowArrivalWindow.progress < modelData.end
+                width: sz
+                height: sz
+                x: windowArrivalWindow.winX + windowArrivalWindow.winW * modelData.u + Math.cos(ang) * dist - width / 2
+                y: windowArrivalWindow.winY + windowArrivalWindow.winH * modelData.v + Math.sin(ang) * dist - height / 2
+                rotation: modelData.rotOff + (ang - windowArrivalWindow.approachAngle) * 57.2958
+                opacity: Math.sin(lt * Math.PI) * modelData.op
+            }
+        }
+
+        // 4. 10 ghostly motes accelerating inward to the window outline (0.04 -> 0.66)
+        Repeater {
+            model: windowArrivalWindow.moteDefs
+            delegate: Rectangle {
+                required property var modelData
+                readonly property real span: modelData.end - modelData.lag
+                readonly property real mot: Math.max(0, Math.min(1, (windowArrivalWindow.progress - modelData.lag) / span))
+                readonly property real mPull: root.easeInCubic(mot)
+                readonly property real ma: windowArrivalWindow.approachAngle + modelData.aOff + windowArrivalWindow.seedB + (1 - mPull) * modelData.curl
+                readonly property real mr: modelData.r0 * (1 - mPull) * windowArrivalWindow.sizeScale
+                visible: windowArrivalWindow.progress > modelData.lag && windowArrivalWindow.progress < modelData.end
+                width: modelData.d
+                height: modelData.d
+                radius: modelData.d / 2
+                color: windowArrivalWindow.useSun ? root.sunMoteColor : root.moonMoteColor
+                x: windowArrivalWindow.winX + windowArrivalWindow.winW * modelData.u + Math.cos(ma) * mr - width / 2
+                y: windowArrivalWindow.winY + windowArrivalWindow.winH * modelData.v + Math.sin(ma) * mr - height / 2
+                opacity: Math.sin(mot * Math.PI) * 0.80
+            }
+        }
+
+        // 5. 4 subtle corner glimmers blooming briefly (0.46 -> 0.86)
+        Repeater {
+            model: windowArrivalWindow.cornerDefs
+            delegate: Image {
+                required property var modelData
+                readonly property real pt: Math.max(0, Math.min(1, (windowArrivalWindow.progress - 0.46) / 0.40))
+                readonly property real sz: (34 + 68 * root.easeOutCubic(pt)) * windowArrivalWindow.sizeScale
+                source: windowArrivalWindow.useSun ? root.sunGlowCoreSvg : root.moonGlowCoreSvg
+                sourceSize: Qt.size(128, 128)
+                smooth: true
+                visible: windowArrivalWindow.progress >= 0.46 && windowArrivalWindow.progress <= 0.86
+                width: sz
+                height: sz
+                x: windowArrivalWindow.winX + windowArrivalWindow.winW * modelData.u - width / 2
+                y: windowArrivalWindow.winY + windowArrivalWindow.winH * modelData.v - height / 2
+                opacity: Math.sin(pt * Math.PI) * 0.62
+            }
+        }
+
+        // 6. Spectral coalescing window frame tightening onto settled geometry (0.42 -> 1.00)
+        Rectangle {
+            readonly property real ct: Math.max(0, Math.min(1, (windowArrivalWindow.progress - 0.42) / 0.58))
+            readonly property real settle: root.easeOutCubic(Math.min(1, ct / 0.45))
+            readonly property real fadeIn: root.easeOutCubic(Math.min(1, ct / 0.40))
+            readonly property real fadeOut: ct > 0.46 ? Math.pow(1 - (ct - 0.46) / 0.54, 1.45) : 1
+            visible: windowArrivalWindow.progress >= 0.42 && ct < 1
+            x: windowArrivalWindow.winX
+            y: windowArrivalWindow.winY
+            width: windowArrivalWindow.winW
+            height: windowArrivalWindow.winH
+            radius: 10
+            scale: 1.035 - 0.035 * settle
+            color: windowArrivalWindow.useSun ? "#24e8aa38" : "#2a6b4fa8"
+            border.color: windowArrivalWindow.useSun ? "#ffeaa0" : "#c8bce8"
+            border.width: 2.5
+            opacity: fadeIn * fadeOut * 0.92
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 2
+                height: Math.min(30, Math.max(12, parent.height * 0.12))
+                radius: 8
+                color: windowArrivalWindow.useSun ? "#38ffeaa0" : "#38c8bce8"
+            }
+        }
+    }
+
     property Connections workspaceConnections: Connections {
         target: Workspace
         function onCursorPosChanged() {
+            if (!root.cursorEnabled) {
+                return;
+            }
             var pos = Workspace.cursorPos;
             var screen = Workspace.screenAt(pos);
             var screenName = screen ? screen.name : "";
@@ -783,6 +1632,22 @@ QtObject {
             root.lastScreenName = screenName;
             root.lastMoveMs = nowMs;
         }
+
+        function onWindowAdded(w) {
+            if (!root.windowEnabled) {
+                return;
+            }
+            root.trackWindow(w);
+        }
+
+        function onWindowRemoved(w) {
+            if (!root.windowEnabled || !w) {
+                return;
+            }
+            try {
+                root.untrackWindow(String(w.internalId));
+            } catch (e) {}
+        }
     }
 
     Component.onCompleted: {
@@ -792,12 +1657,33 @@ QtObject {
         root.lastScreenName = s ? s.name : "";
         root.lastMoveMs = 0;
         root.initialized = true;
-        console.info("Sunbeam cursor FX: QML ready for", root.targetOutput, "initialScreen=", root.lastScreenName);
+        if (root.windowEnabled) {
+            try {
+                var wins = Workspace.windowList();
+                for (var i = 0; i < wins.length; ++i) {
+                    root.trackWindow(wins[i]);
+                }
+            } catch (e) {
+                console.warn("Sunbeam window FX: failed to enumerate initial windows:", e);
+            }
+        }
+        console.info(
+            "Sunbeam cursor FX: QML ready for",
+            root.targetOutput,
+            "cursor=", root.cursorEnabled,
+            "window=", root.windowEnabled,
+            "initialScreen=", root.lastScreenName
+        );
     }
 
     Component.onDestruction: {
+        windowArrivalDelayTimer.stop();
+        root.pendingWindowArrival = null;
+        root.untrackAllWindows();
         departureWindow.stopAnimation();
         arrivalWindow.stopAnimation();
+        windowDepartureWindow.stopAnimation();
+        windowArrivalWindow.stopAnimation();
     }
 }
 )QML";
@@ -805,11 +1691,17 @@ QtObject {
     std::string script(tmpl);
     script = replace_all(std::move(script), "__TARGET_OUTPUT__", json_quote(params.target_output));
     script = replace_all(std::move(script), "__FX_STYLE__", json_quote(style_to_string(params.style)));
+    script = replace_all(std::move(script), "__CURSOR_ENABLED__", params.cursor_enabled ? "true" : "false");
+    script = replace_all(std::move(script), "__WINDOW_ENABLED__", params.window_enabled ? "true" : "false");
     script = replace_all(std::move(script), "__OVERLAY_SIZE__", std::to_string(overlay_size));
     script = replace_all(std::move(script), "__DEPARTURE_MS__", std::to_string(dep_ms));
     script = replace_all(std::move(script), "__ARRIVAL_DELAY_MS__", std::to_string(arr_delay_ms));
     script = replace_all(std::move(script), "__ARRIVAL_MS__", std::to_string(arr_ms));
     script = replace_all(std::move(script), "__COOLDOWN_MS__", std::to_string(cooldown_ms));
+    script = replace_all(std::move(script), "__WINDOW_DEPARTURE_MS__", std::to_string(win_dep_ms));
+    script = replace_all(std::move(script), "__WINDOW_ARRIVAL_DELAY_MS__", std::to_string(win_arr_delay_ms));
+    script = replace_all(std::move(script), "__WINDOW_ARRIVAL_MS__", std::to_string(win_arr_ms));
+    script = replace_all(std::move(script), "__WINDOW_COOLDOWN_MS__", std::to_string(win_cooldown_ms));
     return script;
   }
 
@@ -826,11 +1718,13 @@ QtObject {
       bool stop_requested = false;
       bool reconcile_dirty = false;
       bool enabled = true;
+      bool window_enabled = true;
       bool session_active = false;
       std::string desired_output;
       style_t desired_style = style_t::sun_to_moon;
 
       std::atomic<bool> fast_enabled {true};
+      std::atomic<bool> fast_window_enabled {true};
       std::atomic<int> fast_style {static_cast<int>(style_t::sun_to_moon)};
 
       // Worker-owned KWin/GDBus state
@@ -839,6 +1733,8 @@ QtObject {
       int loaded_script_id = -1;
       std::string loaded_output;
       style_t loaded_style = style_t::sun_to_moon;
+      bool loaded_cursor_enabled = true;
+      bool loaded_window_enabled = true;
       std::string loaded_script_path;
       std::uint64_t load_seq = 0;
     };
@@ -1140,7 +2036,13 @@ QtObject {
       st.loaded_output.clear();
     }
 
-    void load_for_output(runtime_state_t &st, const std::string &output, style_t style) {
+    void load_for_output(
+      runtime_state_t &st,
+      const std::string &output,
+      style_t style,
+      bool cursor_enabled,
+      bool window_enabled
+    ) {
       GDBusConnection *conn = ensure_dbus_conn(st);
       if (!conn) {
         return;
@@ -1153,6 +2055,8 @@ QtObject {
       qml_script_params_t params;
       params.target_output = output;
       params.style = style;
+      params.cursor_enabled = cursor_enabled;
+      params.window_enabled = window_enabled;
       const std::string qml = generate_kwin_qml_script(params);
       const std::string path = write_temp_qml(st, qml);
       if (path.empty()) {
@@ -1177,8 +2081,13 @@ QtObject {
       st.loaded_script_path = path;
       st.loaded_output = output;
       st.loaded_style = style;
+      st.loaded_cursor_enabled = cursor_enabled;
+      st.loaded_window_enabled = window_enabled;
       BOOST_LOG(info) << "Sunbeam cursor FX: loaded KWin declarative script for output ["
-                      << output << "] style [" << style_to_string(style) << "] from [" << path << "]";
+                      << output << "] style [" << style_to_string(style)
+                      << "] cursor [" << (cursor_enabled ? "ON" : "OFF")
+                      << "] window [" << (window_enabled ? "ON" : "OFF")
+                      << "] from [" << path << "]";
     }
 
     void worker_loop() {
@@ -1187,6 +2096,8 @@ QtObject {
       for (;;) {
         bool want_stop = false;
         bool want_active = false;
+        bool want_cursor_enabled = true;
+        bool want_window_enabled = true;
         std::string want_output;
         style_t want_style = style_t::sun_to_moon;
 
@@ -1197,7 +2108,9 @@ QtObject {
           });
           want_stop = st.stop_requested;
           st.reconcile_dirty = false;
-          want_active = !want_stop && st.enabled && st.session_active && !st.desired_output.empty();
+          want_cursor_enabled = st.enabled;
+          want_window_enabled = st.window_enabled;
+          want_active = !want_stop && (want_cursor_enabled || want_window_enabled) && st.session_active && !st.desired_output.empty();
           want_output = want_active ? st.desired_output : std::string {};
           want_style = st.desired_style;
         }
@@ -1209,8 +2122,13 @@ QtObject {
 
         if (!want_active) {
           unload_current(st);
-        } else if (st.loaded_output != want_output || st.loaded_style != want_style) {
-          load_for_output(st, want_output, want_style);
+        } else if (
+          st.loaded_output != want_output ||
+          st.loaded_style != want_style ||
+          st.loaded_cursor_enabled != want_cursor_enabled ||
+          st.loaded_window_enabled != want_window_enabled
+        ) {
+          load_for_output(st, want_output, want_style, want_cursor_enabled, want_window_enabled);
         }
       }
 
@@ -1228,7 +2146,7 @@ QtObject {
       return;
     }
     st.stop_requested = false;
-    st.reconcile_dirty = st.enabled && st.session_active && !st.desired_output.empty();
+    st.reconcile_dirty = (st.enabled || st.window_enabled) && st.session_active && !st.desired_output.empty();
     st.running = true;
     st.worker = std::thread(worker_loop);
   }
@@ -1309,6 +2227,27 @@ QtObject {
     return rt().fast_enabled.load(std::memory_order_acquire);
   }
 
+  void set_window_enabled(bool enabled) {
+    auto &st = rt();
+    bool changed = false;
+    {
+      std::lock_guard lg {st.mutex};
+      if (st.window_enabled != enabled) {
+        st.window_enabled = enabled;
+        st.fast_window_enabled.store(enabled, std::memory_order_release);
+        st.reconcile_dirty = true;
+        changed = true;
+      }
+    }
+    if (changed) {
+      st.cv.notify_one();
+    }
+  }
+
+  bool is_window_enabled() {
+    return rt().fast_window_enabled.load(std::memory_order_acquire);
+  }
+
   void set_style(style_t style) {
     auto &st = rt();
     bool changed = false;
@@ -1332,6 +2271,7 @@ QtObject {
 #else
   namespace {
     std::atomic<bool> g_enabled {true};
+    std::atomic<bool> g_window_enabled {true};
     std::atomic<int> g_style {static_cast<int>(style_t::sun_to_moon)};
   }  // namespace
 
@@ -1349,6 +2289,14 @@ QtObject {
 
   bool is_enabled() {
     return g_enabled.load(std::memory_order_acquire);
+  }
+
+  void set_window_enabled(bool enabled) {
+    g_window_enabled.store(enabled, std::memory_order_release);
+  }
+
+  bool is_window_enabled() {
+    return g_window_enabled.load(std::memory_order_acquire);
   }
 
   void set_style(style_t style) {

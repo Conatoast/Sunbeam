@@ -810,6 +810,10 @@ namespace system_tray {
     sunbeam::settings::set_cursor_teleport_fx(!sunbeam::settings::cursor_teleport_fx_enabled());
   }
 
+  void tray_window_fx_toggle_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_window_teleport_fx(!sunbeam::settings::window_teleport_fx_enabled());
+  }
+
   void tray_cursor_fx_sun_to_moon_cb(struct tray_menu * /*item*/) {
     sunbeam::settings::set_cursor_teleport_style(sunbeam::cursor_fx::style_t::sun_to_moon);
   }
@@ -873,9 +877,11 @@ namespace system_tray {
         }
 
         const bool fx_on = sunbeam::settings::cursor_teleport_fx_enabled();
+        const bool win_fx_on = sunbeam::settings::window_teleport_fx_enabled();
         const auto fx_style = sunbeam::settings::cursor_teleport_style();
         std::vector<menu_item_t> sub {
-          menu_item_t::toggle("Enabled", fx_on, tray_cursor_fx_toggle_cb),
+          menu_item_t::toggle("Cursor Teleport", fx_on, tray_cursor_fx_toggle_cb),
+          menu_item_t::toggle("Window Teleport", win_fx_on, tray_window_fx_toggle_cb),
           menu_item_t::separator(),
           menu_item_t::toggle(
             "Sunbeam -> Moonbeam (Gold -> Purple)",
@@ -888,7 +894,7 @@ namespace system_tray {
             tray_cursor_fx_moon_to_sun_cb
           ),
         };
-        items.push_back(menu_item_t::submenu_item("Cursor Teleport FX", std::move(sub)));
+        items.push_back(menu_item_t::submenu_item("Teleport FX", std::move(sub)));
       });
     });
   }

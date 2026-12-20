@@ -47,6 +47,7 @@ TEST(SunbeamSettingsTests, DefaultsToDisabledAndSerializesSchema) {
     sunbeam::settings::DEFAULT_DIAGNOSTICS_TIMEOUT_MINUTES
   );
   EXPECT_TRUE(json.at("effects").at("cursorTeleport").get<bool>());
+  EXPECT_TRUE(json.at("effects").at("windowTeleport").get<bool>());
   EXPECT_EQ(json.at("effects").at("cursorTeleportStyle").get<std::string>(), "sun_to_moon");
   EXPECT_TRUE(json.contains("virtualDisplay"));
   EXPECT_TRUE(json.at("virtualDisplay").at("enabled").get<bool>());
@@ -200,6 +201,44 @@ TEST(SunbeamSettingsTests, PatchesCursorTeleportEffectAndValidatesTypes) {
   EXPECT_EQ(sunbeam::settings::cursor_teleport_style(), sunbeam::cursor_fx::style_t::moon_to_sun);
   EXPECT_EQ(sunbeam::cursor_fx::get_style(), sunbeam::cursor_fx::style_t::moon_to_sun);
   EXPECT_FALSE(sunbeam::settings::cursor_teleport_fx_enabled());
+
+  std::filesystem::remove(tmp_path, ec);
+  sunbeam::settings::testing::reset();
+}
+
+TEST(SunbeamSettingsTests, PatchesWindowTeleportEffectAndPersists) {
+  sunbeam::settings::testing::reset();
+  EXPECT_TRUE(sunbeam::settings::window_teleport_fx_enabled());
+  EXPECT_TRUE(sunbeam::cursor_fx::is_window_enabled());
+
+  const std::filesystem::path tmp_path = std::filesystem::temp_directory_path() / "sunbeam_window_fx_settings_test.json";
+  std::error_code ec;
+  std::filesystem::remove(tmp_path, ec);
+  sunbeam::settings::testing::set_settings_path_override(tmp_path);
+
+  std::string out;
+  std::string err;
+  ASSERT_TRUE(sunbeam::settings::apply_patch_json(
+    R"({"effects":{"windowTeleport":false}})",
+    out,
+    err
+  )) << err;
+  EXPECT_FALSE(sunbeam::settings::window_teleport_fx_enabled());
+  EXPECT_FALSE(sunbeam::cursor_fx::is_window_enabled());
+  EXPECT_FALSE(nlohmann::json::parse(out).at("effects").at("windowTeleport").get<bool>());
+
+  EXPECT_FALSE(sunbeam::settings::apply_patch_json(R"({"effects":{"windowTeleport":"yes"}})", out, err));
+  EXPECT_FALSE(err.empty());
+  EXPECT_FALSE(sunbeam::settings::window_teleport_fx_enabled());
+
+  // Persistence round-trip
+  sunbeam::settings::testing::reset();
+  EXPECT_TRUE(sunbeam::settings::window_teleport_fx_enabled());
+  EXPECT_TRUE(sunbeam::cursor_fx::is_window_enabled());
+  sunbeam::settings::testing::set_settings_path_override(tmp_path);
+  sunbeam::settings::init();
+  EXPECT_FALSE(sunbeam::settings::window_teleport_fx_enabled());
+  EXPECT_FALSE(sunbeam::cursor_fx::is_window_enabled());
 
   std::filesystem::remove(tmp_path, ec);
   sunbeam::settings::testing::reset();

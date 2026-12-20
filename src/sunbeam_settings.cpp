@@ -39,6 +39,8 @@ namespace sunbeam::settings {
       std::atomic<bool> fast_text_input_logging {false};
       bool cursor_teleport_fx = true;
       std::atomic<bool> fast_cursor_teleport_fx {true};
+      bool window_teleport_fx = true;
+      std::atomic<bool> fast_window_teleport_fx {true};
       sunbeam::cursor_fx::style_t cursor_teleport_style = sunbeam::cursor_fx::style_t::sun_to_moon;
       std::atomic<int> fast_cursor_teleport_style {static_cast<int>(sunbeam::cursor_fx::style_t::sun_to_moon)};
       sunbeam::virtual_display::config_t virtual_display_cfg {};
@@ -84,6 +86,7 @@ namespace sunbeam::settings {
         {"schemaVersion", 1},
         {"effects", {
                       {"cursorTeleport", st.cursor_teleport_fx},
+                      {"windowTeleport", st.window_teleport_fx},
                       {"cursorTeleportStyle", sunbeam::cursor_fx::style_to_string(st.cursor_teleport_style)},
                     }},
         {"virtualDisplay", {
@@ -207,6 +210,7 @@ namespace sunbeam::settings {
   void init() {
     auto &st = state();
     bool loaded_enabled = true;
+    bool loaded_window_enabled = true;
     sunbeam::cursor_fx::style_t loaded_style = sunbeam::cursor_fx::style_t::sun_to_moon;
     sunbeam::virtual_display::config_t loaded_vd_cfg {};
     fs::path path;
@@ -224,6 +228,10 @@ namespace sunbeam::settings {
               if (effects.contains("cursorTeleport") && effects["cursorTeleport"].is_boolean()) {
                 st.cursor_teleport_fx = effects["cursorTeleport"].get<bool>();
                 st.fast_cursor_teleport_fx.store(st.cursor_teleport_fx, std::memory_order_release);
+              }
+              if (effects.contains("windowTeleport") && effects["windowTeleport"].is_boolean()) {
+                st.window_teleport_fx = effects["windowTeleport"].get<bool>();
+                st.fast_window_teleport_fx.store(st.window_teleport_fx, std::memory_order_release);
               }
               if (effects.contains("cursorTeleportStyle") && effects["cursorTeleportStyle"].is_string()) {
                 sunbeam::cursor_fx::style_t parsed = sunbeam::cursor_fx::style_t::sun_to_moon;
@@ -253,14 +261,17 @@ namespace sunbeam::settings {
         }
       }
       loaded_enabled = st.cursor_teleport_fx;
+      loaded_window_enabled = st.window_teleport_fx;
       loaded_style = st.cursor_teleport_style;
       loaded_vd_cfg = st.virtual_display_cfg;
     }
     sunbeam::cursor_fx::set_enabled(loaded_enabled);
+    sunbeam::cursor_fx::set_window_enabled(loaded_window_enabled);
     sunbeam::cursor_fx::set_style(loaded_style);
     sunbeam::virtual_display::set_config(loaded_vd_cfg);
     if (!path.empty()) {
       BOOST_LOG(info) << "Sunbeam settings: cursorTeleport=" << (loaded_enabled ? "ON" : "OFF")
+                      << " windowTeleport=" << (loaded_window_enabled ? "ON" : "OFF")
                       << " style=" << sunbeam::cursor_fx::style_to_string(loaded_style)
                       << " virtualDisplay=" << (loaded_vd_cfg.enabled ? "ON" : "OFF")
                       << " scale=" << sunbeam::virtual_display::scale_mode_to_string(loaded_vd_cfg.scale_mode)
@@ -282,6 +293,23 @@ namespace sunbeam::settings {
     }
     sunbeam::cursor_fx::set_enabled(enabled);
     BOOST_LOG(info) << "Sunbeam effects: cursorTeleport=" << (enabled ? "ON" : "OFF");
+    notify_changed();
+  }
+
+  bool window_teleport_fx_enabled() {
+    return state().fast_window_teleport_fx.load(std::memory_order_acquire);
+  }
+
+  void set_window_teleport_fx(bool enabled) {
+    auto &st = state();
+    {
+      std::lock_guard lg {st.mutex};
+      st.window_teleport_fx = enabled;
+      st.fast_window_teleport_fx.store(enabled, std::memory_order_release);
+      persist_effects_locked(st);
+    }
+    sunbeam::cursor_fx::set_window_enabled(enabled);
+    BOOST_LOG(info) << "Sunbeam effects: windowTeleport=" << (enabled ? "ON" : "OFF");
     notify_changed();
   }
 
@@ -380,6 +408,7 @@ namespace sunbeam::settings {
                       }},
       {"effects", {
                     {"cursorTeleport", cursor_teleport_fx_enabled()},
+                    {"windowTeleport", window_teleport_fx_enabled()},
                     {"cursorTeleportStyle", sunbeam::cursor_fx::style_to_string(cursor_teleport_style())},
                   }},
       {"virtualDisplay", {
@@ -434,6 +463,8 @@ namespace sunbeam::settings {
 
     bool has_cursor_fx_update = false;
     bool new_cursor_fx = true;
+    bool has_window_fx_update = false;
+    bool new_window_fx = true;
     bool has_cursor_style_update = false;
     sunbeam::cursor_fx::style_t new_cursor_style = sunbeam::cursor_fx::style_t::sun_to_moon;
 
@@ -450,6 +481,14 @@ namespace sunbeam::settings {
         }
         has_cursor_fx_update = true;
         new_cursor_fx = effects["cursorTeleport"].get<bool>();
+      }
+      if (effects.contains("windowTeleport")) {
+        if (!effects["windowTeleport"].is_boolean()) {
+          out_error = "Field 'effects.windowTeleport' must be a boolean";
+          return false;
+        }
+        has_window_fx_update = true;
+        new_window_fx = effects["windowTeleport"].get<bool>();
       }
       if (effects.contains("cursorTeleportStyle")) {
         if (!effects["cursorTeleportStyle"].is_string()) {
@@ -514,6 +553,9 @@ namespace sunbeam::settings {
     if (has_cursor_fx_update) {
       set_cursor_teleport_fx(new_cursor_fx);
     }
+    if (has_window_fx_update) {
+      set_window_teleport_fx(new_window_fx);
+    }
     if (has_cursor_style_update) {
       set_cursor_teleport_style(new_cursor_style);
     }
@@ -566,6 +608,8 @@ namespace sunbeam::settings {
         st.fast_text_input_logging.store(false, std::memory_order_release);
         st.cursor_teleport_fx = true;
         st.fast_cursor_teleport_fx.store(true, std::memory_order_release);
+        st.window_teleport_fx = true;
+        st.fast_window_teleport_fx.store(true, std::memory_order_release);
         st.cursor_teleport_style = sunbeam::cursor_fx::style_t::sun_to_moon;
         st.fast_cursor_teleport_style.store(static_cast<int>(sunbeam::cursor_fx::style_t::sun_to_moon), std::memory_order_release);
         st.virtual_display_cfg = sunbeam::virtual_display::config_t {};
@@ -574,6 +618,7 @@ namespace sunbeam::settings {
         st.settings_path_override.clear();
       }
       sunbeam::cursor_fx::set_enabled(true);
+      sunbeam::cursor_fx::set_window_enabled(true);
       sunbeam::cursor_fx::set_style(sunbeam::cursor_fx::style_t::sun_to_moon);
       sunbeam::virtual_display::testing::reset();
     }

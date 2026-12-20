@@ -58,6 +58,16 @@ namespace sunbeam::settings {
   void set_cursor_teleport_fx(bool enabled);
 
   /**
+   * @brief Return whether the window-teleport smoke dissolve/coalescence effect is enabled.
+   */
+  bool window_teleport_fx_enabled();
+
+  /**
+   * @brief Enable or disable the window-teleport smoke dissolve/coalescence effect.
+   */
+  void set_window_teleport_fx(bool enabled);
+
+  /**
    * @brief Return the active cursor-teleport visual style.
    */
   sunbeam::cursor_fx::style_t cursor_teleport_style();

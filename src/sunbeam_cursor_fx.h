@@ -24,6 +24,12 @@ namespace sunbeam::cursor_fx {
    */
   bool parse_style(std::string_view value, style_t &out_style);
 
+  enum class window_direction_t {
+    none,
+    to_stream,    ///< Window moved from a PC monitor onto target_output
+    from_stream,  ///< Window moved from target_output onto a PC monitor
+  };
+
   struct rect_t {
     double x = 0.0;
     double y = 0.0;
@@ -47,6 +53,21 @@ namespace sunbeam::cursor_fx {
     double ms_since_last_trigger = 1000.0;
   };
 
+  struct window_transition_sample_t {
+    std::string prev_screen;
+    std::string curr_screen;
+    std::string target_output;
+    rect_t prev_rect {};
+    rect_t curr_rect {};
+    bool normal_or_dialog = true;
+    bool excluded_window = false;
+    bool interactive_move = false;
+    bool interactive_resize = false;
+    bool minimized = false;
+    double ms_since_interactive_move = 10000.0;
+    double ms_since_last_trigger = 1000.0;
+  };
+
   struct qml_script_params_t {
     std::string target_output;
     int overlay_size_px = 260;
@@ -55,7 +76,27 @@ namespace sunbeam::cursor_fx {
     int arrival_duration_ms = 580;
     int cooldown_ms = 240;
     style_t style = style_t::sun_to_moon;
+    bool cursor_enabled = true;
+    bool window_enabled = true;
+    int window_departure_duration_ms = 680;
+    int window_arrival_delay_ms = 35;
+    int window_arrival_duration_ms = 640;
+    int window_cooldown_ms = 320;
   };
+
+  /**
+   * @brief Return true when the given side (stream vs PC) should render with the Sunbeam gold palette.
+   */
+  bool use_sun_palette(style_t style, bool is_stream_side);
+
+  /**
+   * @brief Classify a window's screen transition relative to target_output.
+   */
+  window_direction_t classify_window_direction(
+    std::string_view prev_screen,
+    std::string_view curr_screen,
+    std::string_view target_output
+  );
 
   /**
    * @brief Shortest Euclidean distance from point p to the outer boundary of rect r (0 if inside).
@@ -74,8 +115,14 @@ namespace sunbeam::cursor_fx {
   bool should_trigger_teleport_fx(const transition_sample_t &sample);
 
   /**
+   * @brief Return true when a window transition represents a non-drag jump between target_output
+   *        and another monitor.
+   */
+  bool should_trigger_window_teleport_fx(const window_transition_sample_t &sample);
+
+  /**
    * @brief Generate the self-contained KWin 6 Declarative QML script that watches
-   *        Workspace.cursorPosChanged and plays departure dissolve + arrival coalescence.
+   *        Workspace.cursorPosChanged and window output changes to play teleport VFX.
    */
   std::string generate_kwin_qml_script(const qml_script_params_t &params);
 
@@ -108,6 +155,16 @@ namespace sunbeam::cursor_fx {
    * @brief Return whether cursor teleport VFX is currently enabled.
    */
   bool is_enabled();
+
+  /**
+   * @brief Enable or disable the window teleport VFX during active streams (non-blocking).
+   */
+  void set_window_enabled(bool enabled);
+
+  /**
+   * @brief Return whether window teleport VFX is currently enabled.
+   */
+  bool is_window_enabled();
 
   /**
    * @brief Set the active cursor teleport visual style (non-blocking; reloads KWin script if active).
