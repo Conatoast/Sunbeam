@@ -280,10 +280,10 @@ include_directories(SYSTEM "${CMAKE_BINARY_DIR}/generated-src")
 
 # Copy Sunbeam tray icons to the build assets directory
 set(SUNBEAM_TRAY_ICONS
-        sunbeam-tray.svg
-        sunbeam-tray-playing.svg
-        sunbeam-tray-pausing.svg
-        sunbeam-tray-locked.svg)
+        sunbeam-tray.png
+        sunbeam-tray-playing.png
+        sunbeam-tray-pausing.png
+        sunbeam-tray-locked.png)
 set(_sunbeam_tray_copy_commands)
 foreach(_icon IN LISTS SUNBEAM_TRAY_ICONS)
     list(APPEND _sunbeam_tray_copy_commands

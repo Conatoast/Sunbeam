@@ -65,22 +65,22 @@ TEST(SunbeamTrayTests, BrandingConstantsUseSunbeamIdentity) {
   EXPECT_STREQ(sunbeam::tray::DESKTOP_FILE, "sunbeam.desktop");
 }
 
-TEST(SunbeamTrayTests, TrayIconsExistAndAreValidSvg) {
+TEST(SunbeamTrayTests, TrayIconsExistAndAreValidPng) {
   const std::array<const char *, 4> icon_paths {
     sunbeam::tray::ICON_IDLE,
     sunbeam::tray::ICON_LOCKED,
     sunbeam::tray::ICON_PLAYING,
     sunbeam::tray::ICON_PAUSING,
   };
+  constexpr std::string_view png_magic {"\x89PNG\r\n\x1a\n", 8};
 
   for (const char *path : icon_paths) {
     ASSERT_NE(path, nullptr);
     const std::filesystem::path fs_path {path};
     EXPECT_TRUE(std::filesystem::is_regular_file(fs_path)) << "Missing icon: " << path;
     const std::string content = read_text(fs_path);
-    EXPECT_FALSE(content.empty()) << "Empty icon: " << path;
-    EXPECT_NE(content.find("<svg"), std::string::npos) << "Invalid SVG header: " << path;
-    EXPECT_NE(content.find("</svg>"), std::string::npos) << "Missing SVG closing tag: " << path;
+    ASSERT_GE(content.size(), png_magic.size()) << "Truncated icon: " << path;
+    EXPECT_EQ(std::string_view {content}.substr(0, png_magic.size()), png_magic) << "Invalid PNG header: " << path;
   }
 }
 

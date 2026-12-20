@@ -24,10 +24,10 @@ namespace sunbeam::tray {
   inline constexpr const char *APP_ID = "sunbeam";  ///< Technical application identifier for D-Bus and desktop integration.
   inline constexpr const char *DESKTOP_FILE = "sunbeam.desktop";  ///< Desktop file name registered with the tray backend.
 
-  inline constexpr const char *ICON_IDLE = SUNSHINE_ASSETS_DIR "/sunbeam-tray.svg";  ///< Default idle Sunbeam tray icon path.
-  inline constexpr const char *ICON_LOCKED = SUNSHINE_ASSETS_DIR "/sunbeam-tray-locked.svg";  ///< Pairing/locked Sunbeam tray icon path.
-  inline constexpr const char *ICON_PLAYING = SUNSHINE_ASSETS_DIR "/sunbeam-tray-playing.svg";  ///< Streaming Sunbeam tray icon path.
-  inline constexpr const char *ICON_PAUSING = SUNSHINE_ASSETS_DIR "/sunbeam-tray-pausing.svg";  ///< Paused Sunbeam tray icon path.
+  inline constexpr const char *ICON_IDLE = SUNSHINE_ASSETS_DIR "/sunbeam-tray.png";  ///< Default idle Sunbeam tray icon path.
+  inline constexpr const char *ICON_LOCKED = SUNSHINE_ASSETS_DIR "/sunbeam-tray-locked.png";  ///< Pairing/locked Sunbeam tray icon path.
+  inline constexpr const char *ICON_PLAYING = SUNSHINE_ASSETS_DIR "/sunbeam-tray-playing.png";  ///< Streaming Sunbeam tray icon path.
+  inline constexpr const char *ICON_PAUSING = SUNSHINE_ASSETS_DIR "/sunbeam-tray-pausing.png";  ///< Paused Sunbeam tray icon path.
 
   /**
    * @brief Format a raw version string into a tray menu label.
