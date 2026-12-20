@@ -37,6 +37,7 @@
 // local includes
 #include "logging.h"
 #include "sunbeam_cursor_fx.h"
+#include "sunbeam_window_poof_qsb.h"
 
 namespace fs = std::filesystem;
 
@@ -462,7 +463,6 @@ namespace sunbeam::cursor_fx {
 
     static constexpr const char *tmpl = R"QML(
 import QtQuick
-import QtQuick.Effects
 import QtQuick.Window as QuickWindow
 import org.kde.kwin
 
@@ -523,116 +523,6 @@ QtObject {
 
     function useSunPalette(isStreamSide) {
         return root.fxStyle === "sun_to_moon" ? !isStreamSide : isStreamSide;
-    }
-
-    function makeRng(seed) {
-        var a = (seed | 0) >>> 0;
-        return function() {
-            a = (a + 0x6D2B79F5) >>> 0;
-            var t = Math.imul(a ^ (a >>> 15), 1 | a);
-            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-        };
-    }
-
-    function hash2(ix, iy, seed) {
-        var h = (ix * 374761393 + iy * 668265263 + seed * 1442695041) | 0;
-        h = Math.imul(h ^ (h >>> 13), 1274126177);
-        return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-    }
-
-    function vnoise(x, y, seed) {
-        var ix = Math.floor(x), iy = Math.floor(y);
-        var fx = x - ix, fy = y - iy;
-        var ux = fx * fx * (3 - 2 * fx);
-        var uy = fy * fy * (3 - 2 * fy);
-        var a = root.hash2(ix, iy, seed);
-        var b = root.hash2(ix + 1, iy, seed);
-        var c = root.hash2(ix, iy + 1, seed);
-        var d = root.hash2(ix + 1, iy + 1, seed);
-        return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
-    }
-
-    function fbm2(x, y, seed) {
-        return root.vnoise(x, y, seed) * 0.56
-             + root.vnoise(x * 2.03 + 17.3, y * 2.03 + 17.3, seed + 31) * 0.30
-             + root.vnoise(x * 4.11 + 34.6, y * 4.11 + 34.6, seed + 62) * 0.14;
-    }
-
-    function buildCurlField(gw, gh, scaleX, scaleY, seed) {
-        var n = gw * gh;
-        var pot = new Float32Array(n);
-        for (var j = 0; j < gh; ++j) {
-            for (var i = 0; i < gw; ++i) {
-                pot[j * gw + i] = root.fbm2(i * scaleX, j * scaleY, seed);
-            }
-        }
-        var vx = new Float32Array(n);
-        var vy = new Float32Array(n);
-        for (var j2 = 0; j2 < gh; ++j2) {
-            var jm = j2 > 0 ? j2 - 1 : 0;
-            var jp = j2 + 1 < gh ? j2 + 1 : gh - 1;
-            for (var i2 = 0; i2 < gw; ++i2) {
-                var im = i2 > 0 ? i2 - 1 : 0;
-                var ip = i2 + 1 < gw ? i2 + 1 : gw - 1;
-                var idx = j2 * gw + i2;
-                vx[idx] = (pot[jp * gw + i2] - pot[jm * gw + i2]) * 4.5;
-                vy[idx] = -(pot[j2 * gw + ip] - pot[j2 * gw + im]) * 4.5;
-            }
-        }
-        return { gw: gw, gh: gh, vx: vx, vy: vy };
-    }
-
-    function sampleWindowPoint(rx, ry, rw, rh, rng, seed) {
-        // 72% power-law edge curtain (tight halo hugging the perimeter)
-        if (rng() < 0.72) {
-            var perim = (rw + rh);
-            var pick = rng() * perim;
-            var horiz = pick < rw;
-            var side = rng() < 0.5 ? 0 : 1;
-            var u = rng();
-            var depth = Math.pow(u, 2.8) * Math.min(rw, rh) * 0.24;
-            var feather = (rng() - 0.5) * 4.5;
-            var x, y;
-            if (horiz) {
-                x = rx + rng() * rw;
-                y = side === 0 ? (ry + depth + feather) : (ry + rh - depth + feather);
-            } else {
-                x = side === 0 ? (rx + depth + feather) : (rx + rw - depth + feather);
-                y = ry + rng() * rh;
-            }
-            return [x, y, 0.78 + (1.0 - u) * 0.22, 1, u];
-        }
-        // 28% fBm-clustered interior filaments (organic bands rather than uniform speckle)
-        var bestX = rx + rng() * rw;
-        var bestY = ry + rng() * rh;
-        for (var k = 0; k < 3; ++k) {
-            var un = rng();
-            var vn = rng();
-            if (root.fbm2(un * 3.0 + 1.1, vn * 2.4 + 2.3, seed + 41) > 0.46) {
-                bestX = rx + un * rw;
-                bestY = ry + vn * rh;
-                break;
-            }
-            bestX = rx + un * rw;
-            bestY = ry + vn * rh;
-        }
-        return [bestX, bestY, 0.42 + rng() * 0.34, 0, 1.0];
-    }
-
-    function windowPalette(useSun) {
-        if (useSun) {
-            return {
-                grainHi: ["#945210", "#e49e26", "#ffd258", "#ffeea6"],
-                grainLo: ["rgba(148,82,16,0.44)", "rgba(228,158,38,0.44)", "rgba(255,210,88,0.44)", "rgba(255,238,166,0.44)"],
-                trail: ["rgba(182,114,24,0.24)", "rgba(236,172,48,0.32)", "rgba(255,216,102,0.28)"]
-            };
-        }
-        return {
-            grainHi: ["#2c125c", "#6c38ce", "#9c62f0", "#bc8cfa"],
-            grainLo: ["rgba(44,18,92,0.48)", "rgba(108,56,206,0.46)", "rgba(156,98,240,0.46)", "rgba(188,140,250,0.44)"],
-            trail: ["rgba(64,28,134,0.28)", "rgba(116,60,214,0.34)", "rgba(164,108,244,0.30)"]
-        };
     }
 
     function classifyWindowDirection(prevScreen, currScreen) {
@@ -1572,30 +1462,17 @@ QtObject {
         height: 400
         visible: false
 
-        readonly property int pad: 160
-        property real winX: pad
-        property real winY: pad
+        readonly property int pad: 180
+        property real progress: 0
         property real winW: 200
         property real winH: 100
-        property real simScale: 1.0
-        property int simW: 600
-        property int simH: 400
+        property real departAngle: 0
+        property real seed: 1.0
         property bool useSun: true
-        property bool isPowder: false
         property bool loggedFrame: false
-        property bool needClearTrail: true
-        property bool paintPending: false
-        property real elapsedSec: 0
-        property real lastFrameMs: 0
-        property real lastDt: 0.016
-        property real durSec: root.windowDepartureDurationMs / 1000.0
-        property var sim: null
 
         function stopAnimation() {
-            depFrameTimer.stop();
-            windowDepartureWindow.sim = null;
-            windowDepartureWindow.needClearTrail = true;
-            windowDepartureWindow.paintPending = false;
+            windowDepartureSeq.stop();
             windowDepartureWindow.visible = false;
         }
 
@@ -1603,205 +1480,27 @@ QtObject {
             if (!rect) {
                 return;
             }
-            windowDepartureWindow.stopAnimation();
+            windowDepartureSeq.stop();
             var clampedW = Math.max(32, Math.min(3200 - pad * 2, rect.width));
             var clampedH = Math.max(32, Math.min(2000 - pad * 2, rect.height));
-            var overlayW = Math.round(clampedW + pad * 2);
-            var overlayH = Math.round(clampedH + pad * 2);
-            var scale = Math.min(1.0, 760.0 / Math.max(overlayW, overlayH));
-            var sw = Math.max(64, Math.round(overlayW * scale));
-            var sh = Math.max(64, Math.round(overlayH * scale));
             var ang = (typeof outAngle === "number" && !isNaN(outAngle)) ? outAngle : 0;
-            var dirX = Math.cos(ang);
-            var dirY = Math.sin(ang);
-            var sweepRight = dirX >= 0;
-            var powder = (root.windowFxStyle === "wind_powder");
-            var seed = Math.floor(Math.random() * 1000000);
-            var rng = root.makeRng(seed);
-
-            var rx = pad * scale;
-            var ry = pad * scale;
-            var rw = clampedW * scale;
-            var rh = clampedH * scale;
-            var areaFactor = Math.max(0.80, Math.min(1.15, Math.sqrt(clampedW * clampedH) / 1500));
-            var count = Math.max(450, Math.min(6000, Math.round((powder ? 2050 : 1900) * areaFactor * root.windowDensityScale)));
-            var field = root.buildCurlField(56, 36, 0.09, 0.09, seed);
-
-            // Contiguous tier slices eliminate full-array rescans in onPaint
-            var s0 = 0;
-            var s1 = Math.round(count * 0.26);
-            var s2 = Math.round(count * 0.68);
-            var s3 = Math.round(count * 0.92);
-            var s4 = count;
-
-            var x = new Float32Array(count);
-            var y = new Float32Array(count);
-            var px = new Float32Array(count);
-            var py = new Float32Array(count);
-            var vx = new Float32Array(count);
-            var vy = new Float32Array(count);
-            var bright = new Float32Array(count);
-            var timing = new Float32Array(count);
-            var life = new Float32Array(count);
-            var mass = new Float32Array(count);
-            var age = new Float32Array(count);
-            var flake = new Uint8Array(count);
-            var active = new Uint8Array(count);
-            var alpha = new Float32Array(count);
-
-            for (var i = 0; i < count; ++i) {
-                var pt = root.sampleWindowPoint(rx, ry, rw, rh, rng, seed);
-                var sx = pt[0], sy = pt[1], b = pt[2], edgeDepth = pt[4];
-                x[i] = px[i] = sx;
-                y[i] = py[i] = sy;
-                bright[i] = b * (0.62 + rng() * 0.45);
-                var un = rw > 0 ? Math.max(0, Math.min(1, (sx - rx) / rw)) : 0.5;
-                var vn = rh > 0 ? Math.max(0, Math.min(1, (sy - ry) / rh)) : 0.5;
-                var sweep = sweepRight ? un : (1.0 - un);
-
-                if (powder) {
-                    var n = root.fbm2(un * 4.2 + 1.3, vn * 3.6 + 2.7, seed + 17);
-                    var rawU = n * 0.50 + sweep * 0.34 + edgeDepth * 0.12 + (rng() - 0.5) * 0.08;
-                    timing[i] = Math.max(0.0, Math.min(0.82, rawU)) * 0.78;
-                    mass[i] = 0.44 + Math.pow(rng(), 1.5) * 1.9;
-                    life[i] = 0.90 + rng() * 0.95;
-                    flake[i] = rng() < 0.28 ? 1 : 0;
-                    active[i] = 0;
-                } else {
-                    timing[i] = sweep * 0.24 + edgeDepth * 0.14 + rng() * 0.12;
-                    mass[i] = 0.76 + rng() * 0.52;
-                    life[i] = 0.95 + rng() * 0.95;
-                    flake[i] = 0;
-                    active[i] = 0;
-                }
-            }
-
-            windowDepartureWindow.winX = pad;
-            windowDepartureWindow.winY = pad;
             windowDepartureWindow.winW = clampedW;
             windowDepartureWindow.winH = clampedH;
+            windowDepartureWindow.departAngle = ang;
             windowDepartureWindow.useSun = !!depUseSun;
-            windowDepartureWindow.isPowder = powder;
-            windowDepartureWindow.simScale = scale;
-            windowDepartureWindow.simW = sw;
-            windowDepartureWindow.simH = sh;
-            windowDepartureWindow.durSec = root.windowDepartureDurationMs / 1000.0;
-            windowDepartureWindow.elapsedSec = 0;
-            windowDepartureWindow.lastFrameMs = Date.now();
-            windowDepartureWindow.lastDt = 0.016;
-            windowDepartureWindow.needClearTrail = true;
-            windowDepartureWindow.paintPending = true;
+            windowDepartureWindow.seed = 1.0 + Math.random() * 999.0;
+            windowDepartureWindow.progress = 0;
             windowDepartureWindow.loggedFrame = false;
-            windowDepartureWindow.sim = {
-                count: count,
-                tStarts: [s0, s1, s2],
-                tEnds: [s1, s2, s4],
-                hStarts: [Math.round(count * 0.45), s2, s3],
-                hEnds: [s2, s3, s4],
-                dirX: dirX, dirY: dirY,
-                field: field,
-                invW: (field.gw - 2) / sw,
-                invH: (field.gh - 2) / sh,
-                gwMax: field.gw - 2,
-                ghMax: field.gh - 2,
-                x: x, y: y, px: px, py: py,
-                vx: vx, vy: vy,
-                bright: bright, timing: timing,
-                life: life, mass: mass, age: age,
-                flake: flake, active: active, alpha: alpha
-            };
-
             var targetX = Math.round(rect.x - pad);
             var targetY = Math.round(rect.y - pad);
-            windowDepartureWindow.width = overlayW;
-            windowDepartureWindow.height = overlayH;
+            windowDepartureWindow.width = Math.round(clampedW + pad * 2);
+            windowDepartureWindow.height = Math.round(clampedH + pad * 2);
             windowDepartureWindow.x = targetX;
             windowDepartureWindow.y = targetY;
             windowDepartureWindow.visible = true;
             windowDepartureWindow.x = targetX;
             windowDepartureWindow.y = targetY;
-            depCanvas.requestPaint();
-            depFrameTimer.restart();
-        }
-
-        function stepSimulation(dt) {
-            var s = windowDepartureWindow.sim;
-            if (!s) {
-                return;
-            }
-            var t = windowDepartureWindow.elapsedSec;
-            var powder = windowDepartureWindow.isPowder;
-            var fvx = s.field.vx, fvy = s.field.vy;
-            var gw = s.field.gw;
-            var invW = s.invW, invH = s.invH;
-            var gwMax = s.gwMax, ghMax = s.ghMax;
-            var x = s.x, y = s.y, px = s.px, py = s.py;
-            var vx = s.vx, vy = s.vy;
-            var timing = s.timing, life = s.life, mass = s.mass, age = s.age;
-            var bright = s.bright, active = s.active, alpha = s.alpha;
-            var dirX = s.dirX, dirY = s.dirY;
-            var drag = powder ? Math.pow(0.955, dt * 60) : 1.0;
-
-            for (var i = 0; i < s.count; ++i) {
-                if (powder) {
-                    if (!active[i] && t >= timing[i]) {
-                        active[i] = 1;
-                        var m0 = mass[i];
-                        vx[i] = dirX * (16 + Math.random() * 20) / m0;
-                        vy[i] = (dirY * 10 - 10 - Math.random() * 18) / m0;
-                    }
-                    if (!active[i]) {
-                        alpha[i] = -1.0; // sentinel: clinging to eroding edge
-                        continue;
-                    }
-                    age[i] += dt;
-                    var ltP = age[i] / life[i];
-                    if (ltP >= 1.0) {
-                        alpha[i] = 0.0;
-                        continue;
-                    }
-                    var oxP = x[i], oyP = y[i];
-                    var gxP = oxP * invW; if (gxP < 0) gxP = 0; else if (gxP > gwMax) gxP = gwMax;
-                    var gyP = oyP * invH; if (gyP < 0) gyP = 0; else if (gyP > ghMax) gyP = ghMax;
-                    var giP = gxP | 0, gjP = gyP | 0;
-                    var fxP = gxP - giP, fyP = gyP - gjP;
-                    var k00P = gjP * gw + giP;
-                    var cvxP = (fvx[k00P] + (fvx[k00P + 1] - fvx[k00P]) * fxP) * (1 - fyP)
-                             + (fvx[k00P + gw] + (fvx[k00P + gw + 1] - fvx[k00P + gw]) * fxP) * fyP;
-                    var cvyP = (fvy[k00P] + (fvy[k00P + 1] - fvy[k00P]) * fxP) * (1 - fyP)
-                             + (fvy[k00P + gw] + (fvy[k00P + gw + 1] - fvy[k00P + gw]) * fxP) * fyP;
-                    var mP = mass[i];
-                    vx[i] = (vx[i] + (dirX * 44 + cvxP * 68) / mP * dt) * drag;
-                    vy[i] = (vy[i] + (dirY * 16 - 22 + mP * 10 + cvyP * 58) / mP * dt) * drag;
-                    px[i] = oxP; py[i] = oyP;
-                    x[i] = oxP + vx[i] * dt;
-                    y[i] = oyP + vy[i] * dt;
-                    alpha[i] = Math.sin(ltP * Math.PI) * (1.0 - ltP * 0.35) * bright[i];
-                } else {
-                    var lt = (t - timing[i]) / life[i];
-                    if (lt <= 0.0 || lt >= 1.0) {
-                        alpha[i] = 0.0;
-                        active[i] = 0;
-                        continue;
-                    }
-                    var ox = x[i], oy = y[i];
-                    var gx = ox * invW; if (gx < 0) gx = 0; else if (gx > gwMax) gx = gwMax;
-                    var gy = oy * invH; if (gy < 0) gy = 0; else if (gy > ghMax) gy = ghMax;
-                    var gi = gx | 0, gj = gy | 0;
-                    var fx = gx - gi, fy = gy - gj;
-                    var k00 = gj * gw + gi;
-                    var cvx = (fvx[k00] + (fvx[k00 + 1] - fvx[k00]) * fx) * (1 - fy)
-                            + (fvx[k00 + gw] + (fvx[k00 + gw + 1] - fvx[k00 + gw]) * fx) * fy;
-                    var cvy = (fvy[k00] + (fvy[k00 + 1] - fvy[k00]) * fx) * (1 - fy)
-                            + (fvy[k00 + gw] + (fvy[k00 + gw + 1] - fvy[k00 + gw]) * fx) * fy;
-                    var m = mass[i];
-                    px[i] = ox; py[i] = oy;
-                    x[i] = ox + (dirX * 26 + cvx * 68) / m * dt;
-                    y[i] = oy + (dirY * 10 - 18 + cvy * 68) / m * dt;
-                    active[i] = 1;
-                    alpha[i] = Math.sin(lt * Math.PI) * Math.pow(1.0 - lt, 0.55) * bright[i];
-                }
-            }
+            windowDepartureSeq.restart();
         }
 
         onSceneGraphError: (error, message) => {
@@ -1815,178 +1514,42 @@ QtObject {
             }
         }
 
-        Timer {
-            id: depFrameTimer
-            interval: 16
-            repeat: true
-            onTriggered: {
-                if (!windowDepartureWindow.visible || !windowDepartureWindow.sim) {
-                    depFrameTimer.stop();
-                    return;
+        SequentialAnimation {
+            id: windowDepartureSeq
+            NumberAnimation {
+                target: windowDepartureWindow
+                property: "progress"
+                from: 0.0
+                to: 1.0
+                duration: root.windowDepartureDurationMs
+                easing.type: Easing.Linear
+            }
+            ScriptAction {
+                script: {
+                    windowDepartureWindow.visible = false;
                 }
-                if (windowDepartureWindow.paintPending) {
-                    return;
-                }
-                var now = Date.now();
-                var dt = Math.max(0.008, Math.min(0.05, (now - windowDepartureWindow.lastFrameMs) / 1000.0));
-                windowDepartureWindow.lastFrameMs = now;
-                windowDepartureWindow.lastDt = dt;
-                windowDepartureWindow.elapsedSec += dt;
-                if (windowDepartureWindow.elapsedSec >= windowDepartureWindow.durSec + 0.15) {
-                    windowDepartureWindow.stopAnimation();
-                    return;
-                }
-                windowDepartureWindow.stepSimulation(dt);
-                windowDepartureWindow.paintPending = true;
-                depCanvas.requestPaint();
             }
         }
 
-        // GPU shader volumetric mist veil binding fine particles into a cohesive luminous cloud
-        MultiEffect {
-            id: depGlowEffect
-            width: depCanvas.width
-            height: depCanvas.height
-            scale: depCanvas.scale
-            transformOrigin: Item.TopLeft
-            source: depCanvas
-            autoPaddingEnabled: false
-            blurEnabled: true
-            blur: 0.56
-            blurMax: 28
-            saturation: 0.34
-            opacity: 0.64
-            visible: windowDepartureWindow.visible
-            z: 0
-        }
-
-        // Single contiguous-slice batched Canvas (trail persistence + crisp fine micro-grain heads)
-        Canvas {
-            id: depCanvas
-            width: windowDepartureWindow.simW
-            height: windowDepartureWindow.simH
-            scale: 1.0 / windowDepartureWindow.simScale
-            transformOrigin: Item.TopLeft
-            smooth: true
-            z: 1
-            renderTarget: Canvas.Image
-            renderStrategy: Canvas.Cooperative
-
-            onPaint: {
-                var ctx = getContext("2d");
-                if (!ctx) {
-                    return;
+        ShaderEffect {
+            id: depShader
+            anchors.fill: parent
+            property real progress: windowDepartureWindow.progress
+            property real useSun: windowDepartureWindow.useSun ? 1.0 : 0.0
+            property real isArrival: 0.0
+            property real mode: root.windowFxStyle === "wind_powder" ? 1.0 : 0.0
+            property real density: root.windowDensityScale
+            property real grainSize: root.windowParticleSizeScale
+            property real seed: windowDepartureWindow.seed
+            property vector2d winOrigin: Qt.vector2d(windowDepartureWindow.pad, windowDepartureWindow.pad)
+            property vector2d winSize: Qt.vector2d(windowDepartureWindow.winW, windowDepartureWindow.winH)
+            property vector2d overlaySize: Qt.vector2d(windowDepartureWindow.width, windowDepartureWindow.height)
+            property vector2d travelDir: Qt.vector2d(Math.cos(windowDepartureWindow.departAngle), Math.sin(windowDepartureWindow.departAngle))
+            fragmentShader: Qt.resolvedUrl("window_poof.frag.qsb")
+            onStatusChanged: {
+                if (status === ShaderEffect.Error) {
+                    console.warn("Sunbeam window FX: departure shader error:", log);
                 }
-                if (windowDepartureWindow.needClearTrail) {
-                    ctx.clearRect(0, 0, width, height);
-                    windowDepartureWindow.needClearTrail = false;
-                }
-                var s = windowDepartureWindow.sim;
-                if (!s || !windowDepartureWindow.visible) {
-                    return;
-                }
-                var powder = windowDepartureWindow.isPowder;
-                var keep = powder ? 0.84 : 0.87;
-                var fade = 1.0 - Math.pow(keep, windowDepartureWindow.lastDt * 60.0);
-                ctx.save();
-                ctx.globalCompositeOperation = "destination-out";
-                ctx.fillStyle = "rgba(0,0,0," + fade.toFixed(4) + ")";
-                ctx.fillRect(0, 0, width, height);
-                ctx.restore();
-
-                ctx.save();
-                ctx.globalCompositeOperation = "source-over";
-                ctx.lineCap = "butt";
-                var pal = root.windowPalette(windowDepartureWindow.useSun);
-                var sz = root.windowParticleSizeScale;
-                var x = s.x, y = s.y, px = s.px, py = s.py;
-                var active = s.active, alpha = s.alpha, flake = s.flake;
-                var tStarts = s.tStarts, tEnds = s.tEnds;
-                var lw = [Math.max(0.45, 1.05 * sz), Math.max(0.42, 0.90 * sz), Math.max(0.38, 0.78 * sz)];
-                for (var tIdx = 0; tIdx < 3; ++tIdx) {
-                    ctx.strokeStyle = pal.trail[tIdx];
-                    ctx.lineWidth = lw[tIdx];
-                    ctx.beginPath();
-                    var te = tEnds[tIdx];
-                    for (var i = tStarts[tIdx]; i < te; ++i) {
-                        if (!active[i] || alpha[i] < 0.04) continue;
-                        var ox = px[i], oy = py[i], nx = x[i], ny = y[i];
-                        if (ox === nx && oy === ny) continue;
-                        ctx.moveTo(ox, oy);
-                        ctx.lineTo(nx, ny);
-                    }
-                    ctx.stroke();
-                }
-
-                // 3 contiguous micro-grain head stroke passes for the luminous upper 55% (shadow tier 0 stays soft trail depth)
-                var hStarts = s.hStarts, hEnds = s.hEnds;
-                var hwNorm = 0.56 * sz;
-                var hwFlake = 1.10 * sz;
-                ctx.lineWidth = Math.max(0.50, 1.25 * sz);
-                for (var g = 0; g < 3; ++g) {
-                    ctx.strokeStyle = pal.grainHi[g + 1];
-                    ctx.beginPath();
-                    var he = hEnds[g];
-                    for (var j = hStarts[g]; j < he; ++j) {
-                        if (!active[j] || alpha[j] < 0.06) continue;
-                        var hw = flake[j] ? hwFlake : hwNorm;
-                        var gx = x[j], gy = y[j];
-                        ctx.moveTo(gx - hw, gy);
-                        ctx.lineTo(gx + hw, gy);
-                    }
-                    ctx.stroke();
-                }
-
-                // Single batched clinging pre-release pass for wind_powder eroding edge (every 2nd particle, stops at 0.68s)
-                if (powder && windowDepartureWindow.elapsedSec < 0.68) {
-                    ctx.strokeStyle = pal.grainLo[2];
-                    ctx.lineWidth = Math.max(0.45, 0.95 * sz);
-                    ctx.beginPath();
-                    for (var c = 0; c < s.count; c += 2) {
-                        if (alpha[c] >= 0.0) continue;
-                        var cx = x[c], cy = y[c];
-                        ctx.moveTo(cx - hwNorm * 0.8, cy);
-                        ctx.lineTo(cx + hwNorm * 0.8, cy);
-                    }
-                    ctx.stroke();
-                }
-                ctx.restore();
-            }
-
-            onPainted: {
-                windowDepartureWindow.paintPending = false;
-            }
-        }
-
-        // Native GPU hairline unraveling frame fading over first 0.36s
-        Item {
-            readonly property real p: Math.max(0.0, Math.min(1.0, windowDepartureWindow.elapsedSec / 0.36))
-            readonly property real e: root.easeOutQuart(p)
-            visible: windowDepartureWindow.visible && windowDepartureWindow.elapsedSec < 0.36
-            x: windowDepartureWindow.winX
-            y: windowDepartureWindow.winY
-            width: windowDepartureWindow.winW
-            height: windowDepartureWindow.winH
-            scale: 1.0 + 0.014 * e
-            opacity: Math.pow(1.0 - p, 1.85)
-            z: 2
-
-            Rectangle {
-                anchors.fill: parent
-                anchors.margins: -3
-                radius: 10
-                color: "transparent"
-                border.color: windowDepartureWindow.useSun ? "#e49e26" : "#743cd6"
-                border.width: 3.5
-                opacity: 0.22
-            }
-
-            Rectangle {
-                anchors.fill: parent
-                radius: 8
-                color: windowDepartureWindow.useSun ? "#14e49e26" : "#184c229a"
-                border.color: windowDepartureWindow.useSun ? "#ffd258" : "#9c62f0"
-                border.width: 1.25
             }
         }
     }
@@ -1999,30 +1562,17 @@ QtObject {
         height: 400
         visible: false
 
-        readonly property int pad: 160
-        property real winX: pad
-        property real winY: pad
+        readonly property int pad: 180
+        property real progress: 0
         property real winW: 200
         property real winH: 100
-        property real simScale: 1.0
-        property int simW: 600
-        property int simH: 400
+        property real travelAngle: 0
+        property real seed: 1.0
         property bool useSun: false
-        property bool isPowder: false
         property bool loggedFrame: false
-        property bool needClearTrail: true
-        property bool paintPending: false
-        property real elapsedSec: 0
-        property real lastFrameMs: 0
-        property real lastDt: 0.016
-        property real durSec: root.windowArrivalDurationMs / 1000.0
-        property var sim: null
 
         function stopAnimation() {
-            arrFrameTimer.stop();
-            windowArrivalWindow.sim = null;
-            windowArrivalWindow.needClearTrail = true;
-            windowArrivalWindow.paintPending = false;
+            windowArrivalSeq.stop();
             windowArrivalWindow.visible = false;
         }
 
@@ -2030,200 +1580,27 @@ QtObject {
             if (!rect) {
                 return;
             }
-            windowArrivalWindow.stopAnimation();
+            windowArrivalSeq.stop();
             var clampedW = Math.max(32, Math.min(3200 - pad * 2, rect.width));
             var clampedH = Math.max(32, Math.min(2000 - pad * 2, rect.height));
-            var overlayW = Math.round(clampedW + pad * 2);
-            var overlayH = Math.round(clampedH + pad * 2);
-            var scale = Math.min(1.0, 760.0 / Math.max(overlayW, overlayH));
-            var sw = Math.max(64, Math.round(overlayW * scale));
-            var sh = Math.max(64, Math.round(overlayH * scale));
             var inAng = (typeof incomingAngle === "number" && !isNaN(incomingAngle)) ? incomingAngle : Math.PI;
-            var backX = Math.cos(inAng);
-            var backY = Math.sin(inAng);
-            var powder = (root.windowFxStyle === "wind_powder");
-            var seed = Math.floor(Math.random() * 1000000);
-            var rng = root.makeRng(seed);
-
-            var rx = pad * scale;
-            var ry = pad * scale;
-            var rw = clampedW * scale;
-            var rh = clampedH * scale;
-            var areaFactor = Math.max(0.80, Math.min(1.15, Math.sqrt(clampedW * clampedH) / 1500));
-            var count = Math.max(450, Math.min(6000, Math.round((powder ? 2050 : 1900) * areaFactor * root.windowDensityScale)));
-            var revFrames = 22;
-            var field = root.buildCurlField(56, 36, 0.09, 0.09, seed + 503);
-            var fvx = field.vx, fvy = field.vy;
-            var gw = field.gw;
-            var invW = (gw - 2) / sw;
-            var invH = (field.gh - 2) / sh;
-            var gwMax = gw - 2, ghMax = field.gh - 2;
-
-            var s0 = 0;
-            var s1 = Math.round(count * 0.26);
-            var s2 = Math.round(count * 0.68);
-            var s3 = Math.round(count * 0.92);
-            var s4 = count;
-
-            var histX = new Float32Array(count * revFrames);
-            var histY = new Float32Array(count * revFrames);
-            var x = new Float32Array(count);
-            var y = new Float32Array(count);
-            var px = new Float32Array(count);
-            var py = new Float32Array(count);
-            var bright = new Float32Array(count);
-            var lag = new Float32Array(count);
-            var isEdge = new Uint8Array(count);
-            var flake = new Uint8Array(count);
-            var active = new Uint8Array(count);
-            var alpha = new Float32Array(count);
-            var escape = new Uint8Array(count);
-            var escVx = new Float32Array(count);
-            var escVy = new Float32Array(count);
-
-            for (var i = 0; i < count; ++i) {
-                var pt = root.sampleWindowPoint(rx, ry, rw, rh, rng, seed + 503);
-                var tx = pt[0], ty = pt[1], b = pt[2], edgeFlag = pt[3];
-                isEdge[i] = edgeFlag;
-                bright[i] = b * (0.62 + rng() * 0.45);
-                lag[i] = (edgeFlag ? 0.0 : 0.06) + rng() * (powder ? 0.22 : 0.20);
-                flake[i] = (powder && rng() < 0.26) ? 1 : 0;
-                if (!powder && rng() < 0.13) {
-                    escape[i] = 1;
-                    escVx[i] = (rng() - 0.5) * 30;
-                    escVy[i] = -(20 + rng() * 44);
-                }
-
-                var mass = powder ? (0.46 + Math.pow(rng(), 1.5) * 1.9) : (0.76 + rng() * 0.52);
-                var hx = tx, hy = ty;
-                var hvx = 0, hvy = 0;
-                var base = i * revFrames;
-                for (var f = 0; f < revFrames; ++f) {
-                    histX[base + f] = hx;
-                    histY[base + f] = hy;
-                    var gx = hx * invW; if (gx < 0) gx = 0; else if (gx > gwMax) gx = gwMax;
-                    var gy = hy * invH; if (gy < 0) gy = 0; else if (gy > ghMax) gy = ghMax;
-                    var k = (gy | 0) * gw + (gx | 0);
-                    if (powder) {
-                        var dtP = 0.032;
-                        hvx = (hvx + (backX * 68 + fvx[k] * 78) / mass * dtP) * 0.95;
-                        hvy = (hvy + (backY * 30 - 10 + mass * 7 + fvy[k] * 64) / mass * dtP) * 0.95;
-                        hx += hvx * dtP * 2.2;
-                        hy += hvy * dtP * 2.2;
-                    } else {
-                        var dtC = 0.038;
-                        hx += (backX * 24 + fvx[k] * 64) / mass * dtC;
-                        hy += (backY * 12 + 12 + fvy[k] * 64) / mass * dtC;
-                    }
-                }
-                x[i] = px[i] = histX[base + revFrames - 1];
-                y[i] = py[i] = histY[base + revFrames - 1];
-                active[i] = 0;
-            }
-
-            windowArrivalWindow.winX = pad;
-            windowArrivalWindow.winY = pad;
             windowArrivalWindow.winW = clampedW;
             windowArrivalWindow.winH = clampedH;
+            windowArrivalWindow.travelAngle = inAng + Math.PI;
             windowArrivalWindow.useSun = !!arrUseSun;
-            windowArrivalWindow.isPowder = powder;
-            windowArrivalWindow.simScale = scale;
-            windowArrivalWindow.simW = sw;
-            windowArrivalWindow.simH = sh;
-            windowArrivalWindow.durSec = root.windowArrivalDurationMs / 1000.0;
-            windowArrivalWindow.elapsedSec = 0;
-            windowArrivalWindow.lastFrameMs = Date.now();
-            windowArrivalWindow.lastDt = 0.016;
-            windowArrivalWindow.needClearTrail = true;
-            windowArrivalWindow.paintPending = true;
+            windowArrivalWindow.seed = 1.0 + Math.random() * 999.0;
+            windowArrivalWindow.progress = 0;
             windowArrivalWindow.loggedFrame = false;
-            windowArrivalWindow.sim = {
-                count: count,
-                tStarts: [s0, s1, s2],
-                tEnds: [s1, s2, s4],
-                hStarts: [Math.round(count * 0.45), s2, s3],
-                hEnds: [s2, s3, s4],
-                revFrames: revFrames,
-                activeDur: powder ? 1.45 : 1.42,
-                histX: histX, histY: histY,
-                x: x, y: y, px: px, py: py,
-                bright: bright, lag: lag, isEdge: isEdge,
-                flake: flake, active: active, alpha: alpha,
-                escape: escape, escVx: escVx, escVy: escVy
-            };
-
             var targetX = Math.round(rect.x - pad);
             var targetY = Math.round(rect.y - pad);
-            windowArrivalWindow.width = overlayW;
-            windowArrivalWindow.height = overlayH;
+            windowArrivalWindow.width = Math.round(clampedW + pad * 2);
+            windowArrivalWindow.height = Math.round(clampedH + pad * 2);
             windowArrivalWindow.x = targetX;
             windowArrivalWindow.y = targetY;
             windowArrivalWindow.visible = true;
             windowArrivalWindow.x = targetX;
             windowArrivalWindow.y = targetY;
-            arrCanvas.requestPaint();
-            arrFrameTimer.restart();
-        }
-
-        function stepSimulation() {
-            var s = windowArrivalWindow.sim;
-            if (!s) {
-                return;
-            }
-            var t = windowArrivalWindow.elapsedSec;
-            var powder = windowArrivalWindow.isPowder;
-            var arrDur = s.activeDur;
-            var rf = s.revFrames;
-            var rfLast = rf - 1;
-            var histX = s.histX, histY = s.histY;
-            var x = s.x, y = s.y, px = s.px, py = s.py;
-            var lag = s.lag, bright = s.bright, active = s.active, alpha = s.alpha, isEdge = s.isEdge;
-            var escape = s.escape, escVx = s.escVx, escVy = s.escVy;
-
-            for (var i = 0; i < s.count; ++i) {
-                var lt = (t - lag[i]) / arrDur;
-                if (lt <= 0.0 || lt >= 1.25) {
-                    active[i] = 0;
-                    alpha[i] = 0.0;
-                    continue;
-                }
-                var base = i * rf;
-                if (lt <= 1.0) {
-                    // Edge-tightening convergence: edge particles snap smoothly onto the perimeter as lt -> 1.0
-                    var powExp = isEdge[i] ? (powder ? 1.62 : 1.58) : (powder ? 1.38 : 1.28);
-                    var k = Math.pow(1.0 - lt, powExp);
-                    var fPos = k * rfLast;
-                    var fIdx = fPos | 0;
-                    if (fIdx >= rfLast) fIdx = rfLast - 1;
-                    var frac = fPos - fIdx;
-                    var nx = histX[base + fIdx] + (histX[base + fIdx + 1] - histX[base + fIdx]) * frac;
-                    var ny = histY[base + fIdx] + (histY[base + fIdx + 1] - histY[base + fIdx]) * frac;
-                    if (active[i]) {
-                        px[i] = x[i]; py[i] = y[i];
-                    } else {
-                        px[i] = nx; py[i] = ny;
-                    }
-                    x[i] = nx; y[i] = ny;
-                    active[i] = 1;
-                    var edgeBoost = (isEdge[i] && lt > 0.68) ? (1.0 + (lt - 0.68) * 1.1) : 1.0;
-                    alpha[i] = Math.sin(lt * Math.PI) * bright[i] * edgeBoost;
-                } else if (escape[i]) {
-                    var et = lt - 1.0;
-                    var ex = histX[base] + escVx[i] * et;
-                    var ey = histY[base] + escVy[i] * et;
-                    if (active[i]) {
-                        px[i] = x[i]; py[i] = y[i];
-                    } else {
-                        px[i] = ex; py[i] = ey;
-                    }
-                    x[i] = ex; y[i] = ey;
-                    active[i] = 1;
-                    alpha[i] = (1.0 - et / 0.25) * bright[i] * 0.65;
-                } else {
-                    active[i] = 0;
-                    alpha[i] = 0.0;
-                }
-            }
+            windowArrivalSeq.restart();
         }
 
         onSceneGraphError: (error, message) => {
@@ -2237,167 +1614,42 @@ QtObject {
             }
         }
 
-        Timer {
-            id: arrFrameTimer
-            interval: 16
-            repeat: true
-            onTriggered: {
-                if (!windowArrivalWindow.visible || !windowArrivalWindow.sim) {
-                    arrFrameTimer.stop();
-                    return;
+        SequentialAnimation {
+            id: windowArrivalSeq
+            NumberAnimation {
+                target: windowArrivalWindow
+                property: "progress"
+                from: 0.0
+                to: 1.0
+                duration: root.windowArrivalDurationMs
+                easing.type: Easing.Linear
+            }
+            ScriptAction {
+                script: {
+                    windowArrivalWindow.visible = false;
                 }
-                if (windowArrivalWindow.paintPending) {
-                    return;
-                }
-                var now = Date.now();
-                var dt = Math.max(0.008, Math.min(0.05, (now - windowArrivalWindow.lastFrameMs) / 1000.0));
-                windowArrivalWindow.lastFrameMs = now;
-                windowArrivalWindow.lastDt = dt;
-                windowArrivalWindow.elapsedSec += dt;
-                if (windowArrivalWindow.elapsedSec >= windowArrivalWindow.durSec + 0.15) {
-                    windowArrivalWindow.stopAnimation();
-                    return;
-                }
-                windowArrivalWindow.stepSimulation();
-                windowArrivalWindow.paintPending = true;
-                arrCanvas.requestPaint();
             }
         }
 
-        // GPU shader volumetric mist veil binding arriving particles into a cohesive luminous halo
-        MultiEffect {
-            id: arrGlowEffect
-            width: arrCanvas.width
-            height: arrCanvas.height
-            scale: arrCanvas.scale
-            transformOrigin: Item.TopLeft
-            source: arrCanvas
-            autoPaddingEnabled: false
-            blurEnabled: true
-            blur: 0.56
-            blurMax: 28
-            saturation: 0.34
-            opacity: 0.64
-            visible: windowArrivalWindow.visible
-            z: 0
-        }
-
-        // Single contiguous-slice batched Canvas (trail persistence + crisp fine micro-grain heads)
-        Canvas {
-            id: arrCanvas
-            width: windowArrivalWindow.simW
-            height: windowArrivalWindow.simH
-            scale: 1.0 / windowArrivalWindow.simScale
-            transformOrigin: Item.TopLeft
-            smooth: true
-            z: 1
-            renderTarget: Canvas.Image
-            renderStrategy: Canvas.Cooperative
-
-            onPaint: {
-                var ctx = getContext("2d");
-                if (!ctx) {
-                    return;
+        ShaderEffect {
+            id: arrShader
+            anchors.fill: parent
+            property real progress: windowArrivalWindow.progress
+            property real useSun: windowArrivalWindow.useSun ? 1.0 : 0.0
+            property real isArrival: 1.0
+            property real mode: root.windowFxStyle === "wind_powder" ? 1.0 : 0.0
+            property real density: root.windowDensityScale
+            property real grainSize: root.windowParticleSizeScale
+            property real seed: windowArrivalWindow.seed
+            property vector2d winOrigin: Qt.vector2d(windowArrivalWindow.pad, windowArrivalWindow.pad)
+            property vector2d winSize: Qt.vector2d(windowArrivalWindow.winW, windowArrivalWindow.winH)
+            property vector2d overlaySize: Qt.vector2d(windowArrivalWindow.width, windowArrivalWindow.height)
+            property vector2d travelDir: Qt.vector2d(Math.cos(windowArrivalWindow.travelAngle), Math.sin(windowArrivalWindow.travelAngle))
+            fragmentShader: Qt.resolvedUrl("window_poof.frag.qsb")
+            onStatusChanged: {
+                if (status === ShaderEffect.Error) {
+                    console.warn("Sunbeam window FX: arrival shader error:", log);
                 }
-                if (windowArrivalWindow.needClearTrail) {
-                    ctx.clearRect(0, 0, width, height);
-                    windowArrivalWindow.needClearTrail = false;
-                }
-                var s = windowArrivalWindow.sim;
-                if (!s || !windowArrivalWindow.visible) {
-                    return;
-                }
-                var keep = windowArrivalWindow.isPowder ? 0.84 : 0.87;
-                var fade = 1.0 - Math.pow(keep, windowArrivalWindow.lastDt * 60.0);
-                ctx.save();
-                ctx.globalCompositeOperation = "destination-out";
-                ctx.fillStyle = "rgba(0,0,0," + fade.toFixed(4) + ")";
-                ctx.fillRect(0, 0, width, height);
-                ctx.restore();
-
-                ctx.save();
-                ctx.globalCompositeOperation = "source-over";
-                ctx.lineCap = "butt";
-                var pal = root.windowPalette(windowArrivalWindow.useSun);
-                var sz = root.windowParticleSizeScale;
-                var x = s.x, y = s.y, px = s.px, py = s.py;
-                var active = s.active, alpha = s.alpha, flake = s.flake;
-                var tStarts = s.tStarts, tEnds = s.tEnds;
-                var lw = [Math.max(0.45, 1.05 * sz), Math.max(0.42, 0.90 * sz), Math.max(0.38, 0.78 * sz)];
-                for (var tIdx = 0; tIdx < 3; ++tIdx) {
-                    ctx.strokeStyle = pal.trail[tIdx];
-                    ctx.lineWidth = lw[tIdx];
-                    ctx.beginPath();
-                    var te = tEnds[tIdx];
-                    for (var i = tStarts[tIdx]; i < te; ++i) {
-                        if (!active[i] || alpha[i] < 0.04) continue;
-                        var ox = px[i], oy = py[i], nx = x[i], ny = y[i];
-                        if (ox === nx && oy === ny) continue;
-                        ctx.moveTo(ox, oy);
-                        ctx.lineTo(nx, ny);
-                    }
-                    ctx.stroke();
-                }
-
-                // 3 contiguous micro-grain head stroke passes for the luminous upper 55% (shadow tier 0 stays soft trail depth)
-                var hStarts = s.hStarts, hEnds = s.hEnds;
-                var hwNorm = 0.56 * sz;
-                var hwFlake = 1.10 * sz;
-                ctx.lineWidth = Math.max(0.50, 1.25 * sz);
-                for (var g = 0; g < 3; ++g) {
-                    ctx.strokeStyle = pal.grainHi[g + 1];
-                    ctx.beginPath();
-                    var he = hEnds[g];
-                    for (var j = hStarts[g]; j < he; ++j) {
-                        if (!active[j] || alpha[j] < 0.06) continue;
-                        var hw = flake[j] ? hwFlake : hwNorm;
-                        var gx = x[j], gy = y[j];
-                        ctx.moveTo(gx - hw, gy);
-                        ctx.lineTo(gx + hw, gy);
-                    }
-                    ctx.stroke();
-                }
-                ctx.restore();
-            }
-
-            onPainted: {
-                windowArrivalWindow.paintPending = false;
-            }
-        }
-
-        // Native GPU hairline rim crystallization (0.18 -> 0.88 of duration)
-        Item {
-            readonly property real normT: windowArrivalWindow.elapsedSec / Math.max(0.1, windowArrivalWindow.durSec)
-            readonly property real p: Math.max(0.0, Math.min(1.0, (normT - 0.18) / 0.70))
-            readonly property real settle: root.easeOutQuart(Math.min(1.0, p / 0.45))
-            readonly property real alphaCurve: p < 0.28
-                ? (0.16 + 0.68 * root.easeOutCubic(p / 0.28))
-                : (0.84 * Math.pow(1.0 - (p - 0.28) / 0.72, 1.75))
-            visible: windowArrivalWindow.visible && normT >= 0.18 && normT <= 0.88
-            x: windowArrivalWindow.winX
-            y: windowArrivalWindow.winY
-            width: windowArrivalWindow.winW
-            height: windowArrivalWindow.winH
-            scale: 1.016 - 0.016 * settle
-            opacity: alphaCurve
-            z: 2
-
-            Rectangle {
-                anchors.fill: parent
-                anchors.margins: -3
-                radius: 10
-                color: "transparent"
-                border.color: windowArrivalWindow.useSun ? "#e49e26" : "#743cd6"
-                border.width: 3.5
-                opacity: 0.24
-            }
-
-            Rectangle {
-                anchors.fill: parent
-                radius: 8
-                color: windowArrivalWindow.useSun ? "#12e49e26" : "#164c229a"
-                border.color: windowArrivalWindow.useSun ? "#ffd258" : "#9c62f0"
-                border.width: 1.25
             }
         }
     }
@@ -2793,6 +2045,27 @@ QtObject {
         remaining -= static_cast<std::size_t>(n);
       }
       close(fd);
+
+      const fs::path qsb_path = load_dir / "window_poof.frag.qsb";
+      const int qsb_fd = open(qsb_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+      if (qsb_fd < 0) {
+        fs::remove_all(load_dir, ec);
+        return {};
+      }
+      const unsigned char *qptr = k_window_poof_frag_qsb;
+      std::size_t qrem = k_window_poof_frag_qsb_size;
+      while (qrem > 0) {
+        const ssize_t n = write(qsb_fd, qptr, qrem);
+        if (n <= 0) {
+          close(qsb_fd);
+          fs::remove_all(load_dir, ec);
+          return {};
+        }
+        qptr += n;
+        qrem -= static_cast<std::size_t>(n);
+      }
+      close(qsb_fd);
+
       return path.string();
     }
 
