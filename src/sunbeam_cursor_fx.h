@@ -127,9 +127,9 @@ namespace sunbeam::cursor_fx {
     bool window_enabled = true;
     bool dual_cursor_enabled = true;
     std::string dbus_service;
-    int window_departure_duration_ms = 1600;
+    int window_departure_duration_ms = 2050;
     int window_arrival_delay_ms = 45;
-    int window_arrival_duration_ms = 1550;
+    int window_arrival_duration_ms = 1950;
     int window_cooldown_ms = 320;
   };
 
