@@ -90,6 +90,8 @@
   #include "process.h"
   #include "src/entry_handler.h"
   #include "string_hash.h"
+  #include "sunbeam_cursor_fx.h"
+  #include "sunbeam_settings.h"
   #include "sunbeam_tray.h"
   #include "system_tray.h"
   #include "thread_safe.h"
@@ -744,6 +746,57 @@ namespace system_tray {
    * @param stop_token Stop token supplied by the managed tray worker, or an empty token for direct initialization.
    * @return Zero when initialization succeeds; otherwise, a non-zero error code.
    */
+  #ifdef __linux__
+  void refresh_cursor_fx_tray_menu() {
+    const std::scoped_lock lock(tray_state_mutex());
+    tray.menu = sunbeam::tray::rebuild_tray_menu(sunbeam_tray_callbacks());
+    if (tray_initialized_state().load()) {
+      tray_update(&tray);
+    }
+  }
+
+  void tray_cursor_fx_toggle_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_cursor_teleport_fx(!sunbeam::settings::cursor_teleport_fx_enabled());
+    refresh_cursor_fx_tray_menu();
+  }
+
+  void tray_cursor_fx_sun_to_moon_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_cursor_teleport_style(sunbeam::cursor_fx::style_t::sun_to_moon);
+    refresh_cursor_fx_tray_menu();
+  }
+
+  void tray_cursor_fx_moon_to_sun_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_cursor_teleport_style(sunbeam::cursor_fx::style_t::moon_to_sun);
+    refresh_cursor_fx_tray_menu();
+  }
+
+  void register_cursor_fx_tray_extension_once() {
+    static std::once_flag once;
+    std::call_once(once, []() {
+      sunbeam::tray::register_menu_extension([](std::vector<sunbeam::tray::menu_item_t> &items) {
+        using sunbeam::tray::menu_item_t;
+        const bool fx_on = sunbeam::settings::cursor_teleport_fx_enabled();
+        const auto fx_style = sunbeam::settings::cursor_teleport_style();
+        std::vector<menu_item_t> sub {
+          menu_item_t::toggle("Enabled", fx_on, tray_cursor_fx_toggle_cb),
+          menu_item_t::separator(),
+          menu_item_t::toggle(
+            "Sunbeam -> Moonbeam (Gold -> Purple)",
+            fx_style == sunbeam::cursor_fx::style_t::sun_to_moon,
+            tray_cursor_fx_sun_to_moon_cb
+          ),
+          menu_item_t::toggle(
+            "Moonbeam -> Sunbeam (Purple -> Gold)",
+            fx_style == sunbeam::cursor_fx::style_t::moon_to_sun,
+            tray_cursor_fx_moon_to_sun_cb
+          ),
+        };
+        items.push_back(menu_item_t::submenu_item("Cursor Teleport FX", std::move(sub)));
+      });
+    });
+  }
+  #endif
+
   int init_tray_with_stop_token(const std::stop_token stop_token) {
   #ifdef _WIN32
     // If we're running as SYSTEM, Explorer.exe will not have permission to open our thread handle
@@ -821,6 +874,9 @@ namespace system_tray {
       if (stop_token.stop_requested()) {
         return 1;
       }
+  #ifdef __linux__
+      register_cursor_fx_tray_extension_once();
+  #endif
       tray.menu = sunbeam::tray::rebuild_tray_menu(sunbeam_tray_callbacks());
   #ifdef __APPLE__
       const int result = tray_init_with_options(&tray, TRAY_OPTION_TEMPLATE_ICON);

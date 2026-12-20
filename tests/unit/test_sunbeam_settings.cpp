@@ -8,12 +8,14 @@
 
 // standard includes
 #include <chrono>
+#include <filesystem>
 #include <string>
 
 // lib includes
 #include <nlohmann/json.hpp>
 
 // local includes
+#include <src/sunbeam_cursor_fx.h>
 #include <src/sunbeam_settings.h>
 
 using namespace std::chrono_literals;
@@ -44,6 +46,7 @@ TEST(SunbeamSettingsTests, DefaultsToDisabledAndSerializesSchema) {
     sunbeam::settings::DEFAULT_DIAGNOSTICS_TIMEOUT_MINUTES
   );
   EXPECT_TRUE(json.at("effects").at("cursorTeleport").get<bool>());
+  EXPECT_EQ(json.at("effects").at("cursorTeleportStyle").get<std::string>(), "sun_to_moon");
   sunbeam::settings::testing::reset();
 }
 
@@ -157,5 +160,41 @@ TEST(SunbeamSettingsTests, PatchesCursorTeleportEffectAndValidatesTypes) {
   )) << err;
   EXPECT_TRUE(sunbeam::settings::cursor_teleport_fx_enabled());
   EXPECT_TRUE(nlohmann::json::parse(out).at("effects").at("cursorTeleport").get<bool>());
+
+  // Style toggle + validation + persistence round-trip
+  const std::filesystem::path tmp_path = std::filesystem::temp_directory_path() / "sunbeam_settings_test.json";
+  std::error_code ec;
+  std::filesystem::remove(tmp_path, ec);
+  sunbeam::settings::testing::set_settings_path_override(tmp_path);
+
+  EXPECT_EQ(sunbeam::settings::cursor_teleport_style(), sunbeam::cursor_fx::style_t::sun_to_moon);
+  EXPECT_EQ(sunbeam::cursor_fx::get_style(), sunbeam::cursor_fx::style_t::sun_to_moon);
+
+  ASSERT_TRUE(sunbeam::settings::apply_patch_json(
+    R"({"effects":{"cursorTeleportStyle":"moon_to_sun","cursorTeleport":false}})",
+    out,
+    err
+  )) << err;
+  EXPECT_EQ(sunbeam::settings::cursor_teleport_style(), sunbeam::cursor_fx::style_t::moon_to_sun);
+  EXPECT_EQ(sunbeam::cursor_fx::get_style(), sunbeam::cursor_fx::style_t::moon_to_sun);
+  EXPECT_FALSE(sunbeam::settings::cursor_teleport_fx_enabled());
+  EXPECT_EQ(nlohmann::json::parse(out).at("effects").at("cursorTeleportStyle").get<std::string>(), "moon_to_sun");
+
+  EXPECT_FALSE(sunbeam::settings::apply_patch_json(R"({"effects":{"cursorTeleportStyle":"rainbow"}})", out, err));
+  EXPECT_FALSE(err.empty());
+  EXPECT_FALSE(sunbeam::settings::apply_patch_json(R"({"effects":{"cursorTeleportStyle":123}})", out, err));
+  EXPECT_FALSE(err.empty());
+  EXPECT_EQ(sunbeam::settings::cursor_teleport_style(), sunbeam::cursor_fx::style_t::moon_to_sun);
+
+  // Simulate process restart by resetting memory state and calling init() against the same temp file.
+  sunbeam::settings::testing::reset();
+  EXPECT_EQ(sunbeam::settings::cursor_teleport_style(), sunbeam::cursor_fx::style_t::sun_to_moon);
+  sunbeam::settings::testing::set_settings_path_override(tmp_path);
+  sunbeam::settings::init();
+  EXPECT_EQ(sunbeam::settings::cursor_teleport_style(), sunbeam::cursor_fx::style_t::moon_to_sun);
+  EXPECT_EQ(sunbeam::cursor_fx::get_style(), sunbeam::cursor_fx::style_t::moon_to_sun);
+  EXPECT_FALSE(sunbeam::settings::cursor_teleport_fx_enabled());
+
+  std::filesystem::remove(tmp_path, ec);
   sunbeam::settings::testing::reset();
 }

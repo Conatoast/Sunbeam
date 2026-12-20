@@ -9,6 +9,21 @@
 #include <string_view>
 
 namespace sunbeam::cursor_fx {
+  enum class style_t {
+    sun_to_moon,  ///< Sunbeam golden sunlight departure on PC -> Moonbeam dark purple coalescence on Fold (default)
+    moon_to_sun,  ///< Moonbeam dark purple departure on PC -> Sunbeam golden sunlight coalescence on Fold
+  };
+
+  /**
+   * @brief Return the canonical string identifier for a cursor teleport style.
+   */
+  std::string_view style_to_string(style_t style);
+
+  /**
+   * @brief Parse a canonical style string ("sun_to_moon" or "moon_to_sun").
+   */
+  bool parse_style(std::string_view value, style_t &out_style);
+
   struct rect_t {
     double x = 0.0;
     double y = 0.0;
@@ -39,6 +54,7 @@ namespace sunbeam::cursor_fx {
     int arrival_delay_ms = 35;
     int arrival_duration_ms = 580;
     int cooldown_ms = 240;
+    style_t style = style_t::sun_to_moon;
   };
 
   /**
@@ -92,4 +108,14 @@ namespace sunbeam::cursor_fx {
    * @brief Return whether cursor teleport VFX is currently enabled.
    */
   bool is_enabled();
+
+  /**
+   * @brief Set the active cursor teleport visual style (non-blocking; reloads KWin script if active).
+   */
+  void set_style(style_t style);
+
+  /**
+   * @brief Return the active cursor teleport visual style.
+   */
+  style_t get_style();
 }  // namespace sunbeam::cursor_fx

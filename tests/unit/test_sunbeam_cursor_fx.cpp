@@ -130,8 +130,30 @@ TEST(SunbeamCursorFxTests, GeneratesValidQmlWithEscapedTargetAndOverlayFlags) {
   EXPECT_NE(qml.find("arrivalSeq"), std::string::npos);
   EXPECT_NE(qml.find("Component.onDestruction"), std::string::npos);
   EXPECT_NE(qml.find("data:image/svg+xml;utf8,"), std::string::npos);
-  EXPECT_NE(qml.find("cursorGhostSvg"), std::string::npos);
-  EXPECT_NE(qml.find("cursorMistSvg"), std::string::npos);
+  EXPECT_NE(qml.find("fxStyle: \"sun_to_moon\""), std::string::npos);
+  EXPECT_NE(qml.find("sunCursorGhostSvg"), std::string::npos);
+  EXPECT_NE(qml.find("sunCursorMistSvg"), std::string::npos);
+  EXPECT_NE(qml.find("sunSmokePuffSvg"), std::string::npos);
+  EXPECT_NE(qml.find("moonCursorGhostSvg"), std::string::npos);
+  EXPECT_NE(qml.find("moonCursorMistSvg"), std::string::npos);
+  EXPECT_NE(qml.find("moonSmokePuffSvg"), std::string::npos);
   EXPECT_EQ(qml.find("mistRingSvg"), std::string::npos);
   EXPECT_NE(qml.find(R"(targetOutput: "Virtual-\"Stream\"\\Main")"), std::string::npos);
+
+  params.style = sunbeam::cursor_fx::style_t::moon_to_sun;
+  const std::string reverse_qml = sunbeam::cursor_fx::generate_kwin_qml_script(params);
+  EXPECT_NE(reverse_qml.find("fxStyle: \"moon_to_sun\""), std::string::npos);
+}
+
+TEST(SunbeamCursorFxTests, ParsesAndFormatsFxStyles) {
+  EXPECT_EQ(sunbeam::cursor_fx::style_to_string(sunbeam::cursor_fx::style_t::sun_to_moon), "sun_to_moon");
+  EXPECT_EQ(sunbeam::cursor_fx::style_to_string(sunbeam::cursor_fx::style_t::moon_to_sun), "moon_to_sun");
+
+  sunbeam::cursor_fx::style_t out = sunbeam::cursor_fx::style_t::sun_to_moon;
+  EXPECT_TRUE(sunbeam::cursor_fx::parse_style("moon_to_sun", out));
+  EXPECT_EQ(out, sunbeam::cursor_fx::style_t::moon_to_sun);
+  EXPECT_TRUE(sunbeam::cursor_fx::parse_style("sun_to_moon", out));
+  EXPECT_EQ(out, sunbeam::cursor_fx::style_t::sun_to_moon);
+  EXPECT_FALSE(sunbeam::cursor_fx::parse_style("rainbow", out));
+  EXPECT_FALSE(sunbeam::cursor_fx::parse_style("", out));
 }

@@ -58,6 +58,28 @@ namespace sunbeam::cursor_fx {
     }
   }  // namespace
 
+  std::string_view style_to_string(style_t style) {
+    switch (style) {
+      case style_t::moon_to_sun:
+        return "moon_to_sun";
+      case style_t::sun_to_moon:
+      default:
+        return "sun_to_moon";
+    }
+  }
+
+  bool parse_style(std::string_view value, style_t &out_style) {
+    if (value == "sun_to_moon") {
+      out_style = style_t::sun_to_moon;
+      return true;
+    }
+    if (value == "moon_to_sun") {
+      out_style = style_t::moon_to_sun;
+      return true;
+    }
+    return false;
+  }
+
   double distance_point_to_rect(const point_t &p, const rect_t &r) {
     if (r.width <= 0.0 || r.height <= 0.0) {
       return 0.0;
@@ -128,6 +150,7 @@ QtObject {
     id: root
 
     readonly property string targetOutput: __TARGET_OUTPUT__
+    readonly property string fxStyle: __FX_STYLE__
     readonly property int overlaySize: __OVERLAY_SIZE__
     readonly property int departureDurationMs: __DEPARTURE_MS__
     readonly property int arrivalDelayMs: __ARRIVAL_DELAY_MS__
@@ -135,13 +158,25 @@ QtObject {
     readonly property int cooldownMs: __COOLDOWN_MS__
 
     // Pure GPU scene-graph sprites using inline SVG data URIs ('%23' encodes '#' for url(#id)).
-    // Cursor tip in cursorGhostSvg sits at exact center (32,32) so placing centered at (cx,cy) locks to hotspot.
-    readonly property string cursorGhostSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><linearGradient id='cg' x1='32' y1='32' x2='48' y2='54' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(236,232,250)' stop-opacity='0.95'/><stop offset='0.48' stop-color='rgb(164,150,218)' stop-opacity='0.88'/><stop offset='1' stop-color='rgb(92,76,144)' stop-opacity='0.80'/></linearGradient></defs><path d='M32 32 L32 51.5 L36.6 47.0 L39.9 54.0 L43.0 52.5 L39.7 45.6 L46.2 45.2 Z' fill='url(%23cg)' stroke='rgb(14,10,26)' stroke-width='1.8' stroke-linejoin='round'/></svg>"
-    readonly property string cursorMistSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'><defs><radialGradient id='cm1' cx='51' cy='54' r='16' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(206,198,238)' stop-opacity='0.64'/><stop offset='0.45' stop-color='rgb(138,124,196)' stop-opacity='0.42'/><stop offset='1' stop-color='rgb(72,56,112)' stop-opacity='0'/></radialGradient><radialGradient id='cm2' cx='55' cy='62' r='18' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(112,96,162)' stop-opacity='0.66'/><stop offset='0.52' stop-color='rgb(56,42,88)' stop-opacity='0.36'/><stop offset='1' stop-color='rgb(24,18,40)' stop-opacity='0'/></radialGradient><radialGradient id='cm3' cx='63' cy='70' r='16' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(76,60,118)' stop-opacity='0.58'/><stop offset='0.55' stop-color='rgb(36,26,60)' stop-opacity='0.30'/><stop offset='1' stop-color='rgb(12,9,24)' stop-opacity='0'/></radialGradient><radialGradient id='cm4' cx='58' cy='76' r='12' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(92,76,144)' stop-opacity='0.50'/><stop offset='1' stop-color='rgb(24,18,40)' stop-opacity='0'/></radialGradient></defs><circle cx='51' cy='54' r='16' fill='url(%23cm1)'/><circle cx='55' cy='62' r='18' fill='url(%23cm2)'/><circle cx='63' cy='70' r='16' fill='url(%23cm3)'/><circle cx='58' cy='76' r='12' fill='url(%23cm4)'/></svg>"
-    readonly property string smokePuffSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><radialGradient id='a' cx='52' cy='54' r='48' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(68,54,104)' stop-opacity='0.78'/><stop offset='0.40' stop-color='rgb(96,80,144)' stop-opacity='0.46'/><stop offset='0.72' stop-color='rgb(138,124,196)' stop-opacity='0.18'/><stop offset='1' stop-color='rgb(148,134,202)' stop-opacity='0'/></radialGradient><radialGradient id='b' cx='78' cy='62' r='38' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(56,44,92)' stop-opacity='0.64'/><stop offset='0.48' stop-color='rgb(112,96,160)' stop-opacity='0.34'/><stop offset='0.80' stop-color='rgb(148,134,202)' stop-opacity='0.12'/><stop offset='1' stop-color='rgb(148,134,202)' stop-opacity='0'/></radialGradient><radialGradient id='c' cx='60' cy='78' r='34' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(48,36,80)' stop-opacity='0.58'/><stop offset='0.55' stop-color='rgb(104,88,152)' stop-opacity='0.26'/><stop offset='1' stop-color='rgb(148,134,202)' stop-opacity='0'/></radialGradient></defs><circle cx='52' cy='54' r='48' fill='url(%23a)'/><circle cx='78' cy='62' r='38' fill='url(%23b)'/><circle cx='60' cy='78' r='34' fill='url(%23c)'/></svg>"
-    readonly property string shadowCoreSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><radialGradient id='s' cx='64' cy='64' r='56' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(8,6,16)' stop-opacity='0.86'/><stop offset='0.45' stop-color='rgb(24,18,40)' stop-opacity='0.50'/><stop offset='0.78' stop-color='rgb(24,18,40)' stop-opacity='0.14'/><stop offset='1' stop-color='rgb(24,18,40)' stop-opacity='0'/></radialGradient></defs><circle cx='64' cy='64' r='56' fill='url(%23s)'/></svg>"
-    readonly property string tendrilSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><linearGradient id='tm' x1='16' y1='102' x2='112' y2='22' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(138,124,196)' stop-opacity='0'/><stop offset='0.22' stop-color='rgb(148,134,206)' stop-opacity='0.26'/><stop offset='0.65' stop-color='rgb(120,104,176)' stop-opacity='0.14'/><stop offset='1' stop-color='rgb(120,104,176)' stop-opacity='0'/></linearGradient><linearGradient id='td' x1='20' y1='98' x2='106' y2='26' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(18,13,34)' stop-opacity='0'/><stop offset='0.26' stop-color='rgb(14,10,26)' stop-opacity='0.44'/><stop offset='0.68' stop-color='rgb(26,18,46)' stop-opacity='0.20'/><stop offset='1' stop-color='rgb(26,18,46)' stop-opacity='0'/></linearGradient></defs><path d='M16 102 C 30 74, 54 54, 80 38 C 94 30, 106 24, 112 22' fill='none' stroke='url(%23tm)' stroke-width='26' stroke-linecap='round'/><path d='M16 102 C 30 74, 54 54, 80 38 C 94 30, 106 24, 112 22' fill='none' stroke='url(%23tm)' stroke-width='14' stroke-linecap='round'/><path d='M18 100 C 32 74, 56 54, 80 38 C 94 30, 104 26, 108 24' fill='none' stroke='url(%23td)' stroke-width='7' stroke-linecap='round'/></svg>"
-    readonly property string glowCoreSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><radialGradient id='g' cx='64' cy='64' r='60' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(220,214,248)' stop-opacity='0.86'/><stop offset='0.28' stop-color='rgb(152,136,208)' stop-opacity='0.52'/><stop offset='0.64' stop-color='rgb(24,18,40)' stop-opacity='0.28'/><stop offset='1' stop-color='rgb(10,7,18)' stop-opacity='0'/></radialGradient></defs><circle cx='64' cy='64' r='60' fill='url(%23g)'/></svg>"
+    // Cursor tip in *CursorGhostSvg sits at exact center (32,32) so placing centered at (cx,cy) locks to hotspot.
+
+    // Sunbeam golden sunlight palette
+    readonly property string sunCursorGhostSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><linearGradient id='scg' x1='32' y1='32' x2='48' y2='54' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(255,248,220)' stop-opacity='0.96'/><stop offset='0.48' stop-color='rgb(248,202,88)' stop-opacity='0.90'/><stop offset='1' stop-color='rgb(186,122,34)' stop-opacity='0.82'/></linearGradient></defs><path d='M32 32 L32 51.5 L36.6 47.0 L39.9 54.0 L43.0 52.5 L39.7 45.6 L46.2 45.2 Z' fill='url(%23scg)' stroke='rgb(32,20,8)' stroke-width='1.8' stroke-linejoin='round'/></svg>"
+    readonly property string sunCursorMistSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'><defs><radialGradient id='scm1' cx='51' cy='54' r='16' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(255,232,148)' stop-opacity='0.72'/><stop offset='0.45' stop-color='rgb(232,174,62)' stop-opacity='0.44'/><stop offset='1' stop-color='rgb(168,108,28)' stop-opacity='0'/></radialGradient><radialGradient id='scm2' cx='55' cy='62' r='18' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(232,174,62)' stop-opacity='0.64'/><stop offset='0.52' stop-color='rgb(168,108,28)' stop-opacity='0.34'/><stop offset='1' stop-color='rgb(78,48,14)' stop-opacity='0'/></radialGradient><radialGradient id='scm3' cx='63' cy='70' r='16' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(208,144,44)' stop-opacity='0.56'/><stop offset='0.55' stop-color='rgb(122,76,20)' stop-opacity='0.28'/><stop offset='1' stop-color='rgb(48,28,8)' stop-opacity='0'/></radialGradient><radialGradient id='scm4' cx='58' cy='76' r='12' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(246,198,86)' stop-opacity='0.48'/><stop offset='1' stop-color='rgb(78,48,14)' stop-opacity='0'/></radialGradient></defs><circle cx='51' cy='54' r='16' fill='url(%23scm1)'/><circle cx='55' cy='62' r='18' fill='url(%23scm2)'/><circle cx='63' cy='70' r='16' fill='url(%23scm3)'/><circle cx='58' cy='76' r='12' fill='url(%23scm4)'/></svg>"
+    readonly property string sunSmokePuffSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><radialGradient id='sa' cx='52' cy='54' r='48' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(236,184,72)' stop-opacity='0.72'/><stop offset='0.40' stop-color='rgb(208,144,44)' stop-opacity='0.42'/><stop offset='0.72' stop-color='rgb(252,226,138)' stop-opacity='0.16'/><stop offset='1' stop-color='rgb(252,226,138)' stop-opacity='0'/></radialGradient><radialGradient id='sb' cx='78' cy='62' r='38' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(218,158,52)' stop-opacity='0.60'/><stop offset='0.48' stop-color='rgb(186,120,32)' stop-opacity='0.32'/><stop offset='0.80' stop-color='rgb(246,204,104)' stop-opacity='0.12'/><stop offset='1' stop-color='rgb(246,204,104)' stop-opacity='0'/></radialGradient><radialGradient id='sc' cx='60' cy='78' r='34' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(188,128,36)' stop-opacity='0.52'/><stop offset='0.55' stop-color='rgb(232,178,66)' stop-opacity='0.24'/><stop offset='1' stop-color='rgb(252,226,138)' stop-opacity='0'/></radialGradient></defs><circle cx='52' cy='54' r='48' fill='url(%23sa)'/><circle cx='78' cy='62' r='38' fill='url(%23sb)'/><circle cx='60' cy='78' r='34' fill='url(%23sc)'/></svg>"
+    readonly property string sunShadowCoreSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><radialGradient id='ss' cx='64' cy='64' r='56' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(30,18,6)' stop-opacity='0.68'/><stop offset='0.45' stop-color='rgb(78,48,14)' stop-opacity='0.34'/><stop offset='0.78' stop-color='rgb(78,48,14)' stop-opacity='0.10'/><stop offset='1' stop-color='rgb(78,48,14)' stop-opacity='0'/></radialGradient></defs><circle cx='64' cy='64' r='56' fill='url(%23ss)'/></svg>"
+    readonly property string sunTendrilSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><linearGradient id='stm' x1='16' y1='102' x2='112' y2='22' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(252,222,126)' stop-opacity='0'/><stop offset='0.22' stop-color='rgb(252,222,126)' stop-opacity='0.28'/><stop offset='0.65' stop-color='rgb(232,170,58)' stop-opacity='0.18'/><stop offset='1' stop-color='rgb(232,170,58)' stop-opacity='0'/></linearGradient><linearGradient id='std' x1='20' y1='98' x2='106' y2='26' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(74,44,12)' stop-opacity='0'/><stop offset='0.26' stop-color='rgb(74,44,12)' stop-opacity='0.34'/><stop offset='0.68' stop-color='rgb(112,68,18)' stop-opacity='0.16'/><stop offset='1' stop-color='rgb(112,68,18)' stop-opacity='0'/></linearGradient></defs><path d='M16 102 C 30 74, 54 54, 80 38 C 94 30, 106 24, 112 22' fill='none' stroke='url(%23stm)' stroke-width='26' stroke-linecap='round'/><path d='M16 102 C 30 74, 54 54, 80 38 C 94 30, 106 24, 112 22' fill='none' stroke='url(%23stm)' stroke-width='14' stroke-linecap='round'/><path d='M18 100 C 32 74, 56 54, 80 38 C 94 30, 104 26, 108 24' fill='none' stroke='url(%23std)' stroke-width='7' stroke-linecap='round'/></svg>"
+    readonly property string sunGlowCoreSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><radialGradient id='sg' cx='64' cy='64' r='60' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(255,250,224)' stop-opacity='0.90'/><stop offset='0.28' stop-color='rgb(246,198,86)' stop-opacity='0.56'/><stop offset='0.64' stop-color='rgb(156,96,24)' stop-opacity='0.22'/><stop offset='1' stop-color='rgb(78,48,14)' stop-opacity='0'/></radialGradient></defs><circle cx='64' cy='64' r='60' fill='url(%23sg)'/></svg>"
+    readonly property string sunMoteColor: "#fff0b8"
+
+    // Moonbeam darker shadow-purple palette
+    readonly property string moonCursorGhostSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><linearGradient id='mcg' x1='32' y1='32' x2='48' y2='54' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(214,206,236)' stop-opacity='0.94'/><stop offset='0.48' stop-color='rgb(122,102,174)' stop-opacity='0.88'/><stop offset='1' stop-color='rgb(58,42,96)' stop-opacity='0.84'/></linearGradient></defs><path d='M32 32 L32 51.5 L36.6 47.0 L39.9 54.0 L43.0 52.5 L39.7 45.6 L46.2 45.2 Z' fill='url(%23mcg)' stroke='rgb(10,7,18)' stroke-width='1.8' stroke-linejoin='round'/></svg>"
+    readonly property string moonCursorMistSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'><defs><radialGradient id='mcm1' cx='51' cy='54' r='16' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(142,122,192)' stop-opacity='0.64'/><stop offset='0.45' stop-color='rgb(74,54,116)' stop-opacity='0.44'/><stop offset='1' stop-color='rgb(32,20,56)' stop-opacity='0'/></radialGradient><radialGradient id='mcm2' cx='55' cy='62' r='18' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(74,54,116)' stop-opacity='0.70'/><stop offset='0.52' stop-color='rgb(38,26,64)' stop-opacity='0.42'/><stop offset='1' stop-color='rgb(14,10,24)' stop-opacity='0'/></radialGradient><radialGradient id='mcm3' cx='63' cy='70' r='16' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(50,36,82)' stop-opacity='0.64'/><stop offset='0.55' stop-color='rgb(24,16,42)' stop-opacity='0.34'/><stop offset='1' stop-color='rgb(8,6,16)' stop-opacity='0'/></radialGradient><radialGradient id='mcm4' cx='58' cy='76' r='12' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(64,46,104)' stop-opacity='0.54'/><stop offset='1' stop-color='rgb(16,10,28)' stop-opacity='0'/></radialGradient></defs><circle cx='51' cy='54' r='16' fill='url(%23mcm1)'/><circle cx='55' cy='62' r='18' fill='url(%23mcm2)'/><circle cx='63' cy='70' r='16' fill='url(%23mcm3)'/><circle cx='58' cy='76' r='12' fill='url(%23mcm4)'/></svg>"
+    readonly property string moonSmokePuffSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><radialGradient id='ma' cx='52' cy='54' r='48' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(44,32,74)' stop-opacity='0.82'/><stop offset='0.40' stop-color='rgb(74,56,118)' stop-opacity='0.48'/><stop offset='0.72' stop-color='rgb(112,92,164)' stop-opacity='0.18'/><stop offset='1' stop-color='rgb(112,92,164)' stop-opacity='0'/></radialGradient><radialGradient id='mb' cx='78' cy='62' r='38' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(36,24,62)' stop-opacity='0.72'/><stop offset='0.48' stop-color='rgb(78,60,122)' stop-opacity='0.38'/><stop offset='0.80' stop-color='rgb(116,96,168)' stop-opacity='0.12'/><stop offset='1' stop-color='rgb(116,96,168)' stop-opacity='0'/></radialGradient><radialGradient id='mc' cx='60' cy='78' r='34' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(30,20,52)' stop-opacity='0.64'/><stop offset='0.55' stop-color='rgb(68,50,108)' stop-opacity='0.30'/><stop offset='1' stop-color='rgb(112,92,164)' stop-opacity='0'/></radialGradient></defs><circle cx='52' cy='54' r='48' fill='url(%23ma)'/><circle cx='78' cy='62' r='38' fill='url(%23mb)'/><circle cx='60' cy='78' r='34' fill='url(%23mc)'/></svg>"
+    readonly property string moonShadowCoreSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><radialGradient id='ms' cx='64' cy='64' r='56' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(6,4,12)' stop-opacity='0.90'/><stop offset='0.45' stop-color='rgb(22,14,38)' stop-opacity='0.56'/><stop offset='0.78' stop-color='rgb(22,14,38)' stop-opacity='0.16'/><stop offset='1' stop-color='rgb(22,14,38)' stop-opacity='0'/></radialGradient></defs><circle cx='64' cy='64' r='56' fill='url(%23ms)'/></svg>"
+    readonly property string moonTendrilSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><linearGradient id='mtm' x1='16' y1='102' x2='112' y2='22' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(112,92,164)' stop-opacity='0'/><stop offset='0.22' stop-color='rgb(112,92,164)' stop-opacity='0.24'/><stop offset='0.65' stop-color='rgb(84,64,132)' stop-opacity='0.14'/><stop offset='1' stop-color='rgb(84,64,132)' stop-opacity='0'/></linearGradient><linearGradient id='mtd' x1='20' y1='98' x2='106' y2='26' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(10,7,20)' stop-opacity='0'/><stop offset='0.26' stop-color='rgb(10,7,20)' stop-opacity='0.52'/><stop offset='0.68' stop-color='rgb(20,14,36)' stop-opacity='0.24'/><stop offset='1' stop-color='rgb(20,14,36)' stop-opacity='0'/></linearGradient></defs><path d='M16 102 C 30 74, 54 54, 80 38 C 94 30, 106 24, 112 22' fill='none' stroke='url(%23mtm)' stroke-width='26' stroke-linecap='round'/><path d='M16 102 C 30 74, 54 54, 80 38 C 94 30, 106 24, 112 22' fill='none' stroke='url(%23mtm)' stroke-width='14' stroke-linecap='round'/><path d='M18 100 C 32 74, 56 54, 80 38 C 94 30, 104 26, 108 24' fill='none' stroke='url(%23mtd)' stroke-width='7' stroke-linecap='round'/></svg>"
+    readonly property string moonGlowCoreSvg: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><defs><radialGradient id='mg' cx='64' cy='64' r='60' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='rgb(206,196,238)' stop-opacity='0.78'/><stop offset='0.28' stop-color='rgb(116,96,168)' stop-opacity='0.44'/><stop offset='0.64' stop-color='rgb(16,10,28)' stop-opacity='0.28'/><stop offset='1' stop-color='rgb(6,4,12)' stop-opacity='0'/></radialGradient></defs><circle cx='64' cy='64' r='60' fill='url(%23mg)'/></svg>"
+    readonly property string moonMoteColor: "#c8bce8"
 
     property point lastPos: Qt.point(0, 0)
     property string lastScreenName: ""
@@ -233,6 +268,7 @@ QtObject {
         property real seedA: 0
         property real seedB: 0
         property bool loggedFrame: false
+        readonly property bool useSun: root.fxStyle === "sun_to_moon"
         readonly property real cx: width * 0.5
         readonly property real cy: height * 0.5
         // Smoke erupts from the cursor body just down-right of the exact arrow hotspot.
@@ -327,7 +363,7 @@ QtObject {
             readonly property real t: Math.max(0, Math.min(1, (departureWindow.progress - 0.02) / 0.83))
             readonly property real e: root.easeOutCubic(t)
             readonly property real sz: 44 + 62 * e
-            source: root.shadowCoreSvg
+            source: departureWindow.useSun ? root.sunShadowCoreSvg : root.moonShadowCoreSvg
             sourceSize: Qt.size(128, 128)
             smooth: true
             visible: departureWindow.progress >= 0.02 && t < 1
@@ -343,7 +379,7 @@ QtObject {
             readonly property real t: Math.max(0, Math.min(1, (departureWindow.progress - 0.03) / 0.41))
             readonly property real e: root.easeOutCubic(t)
             readonly property real sc: 0.92 + 0.80 * e
-            source: root.cursorMistSvg
+            source: departureWindow.useSun ? root.sunCursorMistSvg : root.moonCursorMistSvg
             sourceSize: Qt.size(96, 96)
             smooth: true
             visible: departureWindow.progress >= 0.03 && departureWindow.progress <= 0.44
@@ -360,7 +396,7 @@ QtObject {
         Image {
             readonly property real p: Math.max(0, Math.min(1, (departureWindow.progress - 0.02) / 0.22))
             readonly property real sz: 18 + 20 * root.easeOutCubic(p)
-            source: root.glowCoreSvg
+            source: departureWindow.useSun ? root.sunGlowCoreSvg : root.moonGlowCoreSvg
             sourceSize: Qt.size(128, 128)
             smooth: true
             visible: departureWindow.progress >= 0.02 && departureWindow.progress < 0.24
@@ -382,7 +418,7 @@ QtObject {
                 readonly property real ang: modelData.a + departureWindow.seedA + modelData.tw * e
                 readonly property real dist: modelData.d * e
                 readonly property real sz: modelData.r0 + (modelData.r1 - modelData.r0) * e
-                source: root.smokePuffSvg
+                source: departureWindow.useSun ? root.sunSmokePuffSvg : root.moonSmokePuffSvg
                 sourceSize: Qt.size(128, 128)
                 smooth: true
                 visible: departureWindow.progress > modelData.lag && departureWindow.progress < modelData.end
@@ -406,7 +442,7 @@ QtObject {
                 readonly property real ang: modelData.a + departureWindow.seedA * 0.8 + modelData.curl * e
                 readonly property real dist: modelData.d0 + (modelData.d1 - modelData.d0) * e
                 readonly property real sz: modelData.s0 + (modelData.s1 - modelData.s0) * e
-                source: root.tendrilSvg
+                source: departureWindow.useSun ? root.sunTendrilSvg : root.moonTendrilSvg
                 sourceSize: Qt.size(128, 128)
                 smooth: true
                 visible: departureWindow.progress > modelData.lag && departureWindow.progress < modelData.end
@@ -431,7 +467,7 @@ QtObject {
                 width: modelData.d
                 height: modelData.d
                 radius: modelData.d / 2
-                color: "#dad4f4"
+                color: departureWindow.useSun ? root.sunMoteColor : root.moonMoteColor
                 x: departureWindow.bodyX + modelData.ox + modelData.dx * me + departureWindow.driftDir * 10 * me + Math.sin(mt * Math.PI * 2) * modelData.sway - width / 2
                 y: departureWindow.bodyY + modelData.oy + modelData.dy * me - height / 2
                 opacity: root.smoothFade(mt, 0.22) * 0.78
@@ -442,7 +478,7 @@ QtObject {
         Image {
             readonly property real p: Math.max(0, Math.min(1, departureWindow.progress / 0.28))
             readonly property real e: root.easeOutCubic(p)
-            source: root.cursorGhostSvg
+            source: departureWindow.useSun ? root.sunCursorGhostSvg : root.moonCursorGhostSvg
             sourceSize: Qt.size(64, 64)
             smooth: true
             visible: departureWindow.progress < 0.28
@@ -469,6 +505,7 @@ QtObject {
         property real seedA: 0
         property real seedB: 0
         property bool loggedFrame: false
+        readonly property bool useSun: root.fxStyle === "moon_to_sun"
         readonly property real cx: width * 0.5
         readonly property real cy: height * 0.5
 
@@ -560,7 +597,7 @@ QtObject {
             readonly property real gt: Math.max(0, Math.min(1, (arrivalWindow.progress - 0.04) / 0.74))
             readonly property real e: root.easeInOutCubic(gt)
             readonly property real sz: 68 * (1 - e * 0.36) + 18
-            source: root.shadowCoreSvg
+            source: arrivalWindow.useSun ? root.sunShadowCoreSvg : root.moonShadowCoreSvg
             sourceSize: Qt.size(128, 128)
             smooth: true
             visible: arrivalWindow.progress >= 0.04 && arrivalWindow.progress <= 0.78
@@ -584,7 +621,7 @@ QtObject {
                 readonly property real sz: modelData.s0 + (modelData.s1 - modelData.s0) * pull
                 readonly property real alphaIn: Math.min(1, lt * 3.0)
                 readonly property real alphaOut: lt > 0.74 ? (1 - lt) / 0.26 : 1
-                source: root.smokePuffSvg
+                source: arrivalWindow.useSun ? root.sunSmokePuffSvg : root.moonSmokePuffSvg
                 sourceSize: Qt.size(128, 128)
                 smooth: true
                 visible: arrivalWindow.progress > modelData.lag && arrivalWindow.progress < modelData.end
@@ -608,7 +645,7 @@ QtObject {
                 readonly property real ang: arrivalWindow.approachAngle + modelData.aOff + arrivalWindow.seedA * 0.7 + (1 - tIn) * modelData.curl
                 readonly property real dist: modelData.r0 + (modelData.r1 - modelData.r0) * tIn
                 readonly property real sz: modelData.s0 + (modelData.s1 - modelData.s0) * tIn
-                source: root.tendrilSvg
+                source: arrivalWindow.useSun ? root.sunTendrilSvg : root.moonTendrilSvg
                 sourceSize: Qt.size(128, 128)
                 smooth: true
                 visible: arrivalWindow.progress > modelData.lag && arrivalWindow.progress < modelData.end
@@ -626,7 +663,7 @@ QtObject {
             readonly property real t: Math.max(0, Math.min(1, (arrivalWindow.progress - 0.28) / 0.50))
             readonly property real e: root.easeInOutCubic(t)
             readonly property real sc: 1.85 - 0.89 * e
-            source: root.cursorMistSvg
+            source: arrivalWindow.useSun ? root.sunCursorMistSvg : root.moonCursorMistSvg
             sourceSize: Qt.size(96, 96)
             smooth: true
             visible: arrivalWindow.progress >= 0.28 && arrivalWindow.progress <= 0.78
@@ -653,7 +690,7 @@ QtObject {
                 width: modelData.d
                 height: modelData.d
                 radius: modelData.d / 2
-                color: "#dad4f4"
+                color: arrivalWindow.useSun ? root.sunMoteColor : root.moonMoteColor
                 x: arrivalWindow.cx + modelData.tx + Math.cos(ma) * mr - width / 2
                 y: arrivalWindow.cy + modelData.ty + Math.sin(ma) * mr - height / 2
                 opacity: Math.sin(mot * Math.PI) * 0.78
@@ -664,7 +701,7 @@ QtObject {
         Image {
             readonly property real pt: Math.max(0, Math.min(1, (arrivalWindow.progress - 0.56) / 0.30))
             readonly property real sz: 12 + 30 * root.easeOutCubic(pt)
-            source: root.glowCoreSvg
+            source: arrivalWindow.useSun ? root.sunGlowCoreSvg : root.moonGlowCoreSvg
             sourceSize: Qt.size(128, 128)
             smooth: true
             visible: arrivalWindow.progress >= 0.56 && arrivalWindow.progress <= 0.86
@@ -681,7 +718,7 @@ QtObject {
             readonly property real settle: root.easeOutCubic(Math.min(1, ct / 0.45))
             readonly property real fadeIn: root.easeOutCubic(Math.min(1, ct / 0.42))
             readonly property real fadeOut: ct > 0.48 ? Math.pow(1 - (ct - 0.48) / 0.52, 1.45) : 1
-            source: root.cursorGhostSvg
+            source: arrivalWindow.useSun ? root.sunCursorGhostSvg : root.moonCursorGhostSvg
             sourceSize: Qt.size(64, 64)
             smooth: true
             visible: arrivalWindow.progress >= 0.48 && ct < 1
@@ -767,6 +804,7 @@ QtObject {
 
     std::string script(tmpl);
     script = replace_all(std::move(script), "__TARGET_OUTPUT__", json_quote(params.target_output));
+    script = replace_all(std::move(script), "__FX_STYLE__", json_quote(style_to_string(params.style)));
     script = replace_all(std::move(script), "__OVERLAY_SIZE__", std::to_string(overlay_size));
     script = replace_all(std::move(script), "__DEPARTURE_MS__", std::to_string(dep_ms));
     script = replace_all(std::move(script), "__ARRIVAL_DELAY_MS__", std::to_string(arr_delay_ms));
@@ -790,14 +828,17 @@ QtObject {
       bool enabled = true;
       bool session_active = false;
       std::string desired_output;
+      style_t desired_style = style_t::sun_to_moon;
 
       std::atomic<bool> fast_enabled {true};
+      std::atomic<int> fast_style {static_cast<int>(style_t::sun_to_moon)};
 
       // Worker-owned KWin/GDBus state
       GDBusConnection *dbus_conn = nullptr;
       bool dbus_warned = false;
       int loaded_script_id = -1;
       std::string loaded_output;
+      style_t loaded_style = style_t::sun_to_moon;
       std::string loaded_script_path;
       std::uint64_t load_seq = 0;
     };
@@ -1099,7 +1140,7 @@ QtObject {
       st.loaded_output.clear();
     }
 
-    void load_for_output(runtime_state_t &st, const std::string &output) {
+    void load_for_output(runtime_state_t &st, const std::string &output, style_t style) {
       GDBusConnection *conn = ensure_dbus_conn(st);
       if (!conn) {
         return;
@@ -1111,6 +1152,7 @@ QtObject {
 
       qml_script_params_t params;
       params.target_output = output;
+      params.style = style;
       const std::string qml = generate_kwin_qml_script(params);
       const std::string path = write_temp_qml(st, qml);
       if (path.empty()) {
@@ -1134,8 +1176,9 @@ QtObject {
       st.loaded_script_id = script_id;
       st.loaded_script_path = path;
       st.loaded_output = output;
+      st.loaded_style = style;
       BOOST_LOG(info) << "Sunbeam cursor FX: loaded KWin declarative script for output ["
-                      << output << "] from [" << path << "]";
+                      << output << "] style [" << style_to_string(style) << "] from [" << path << "]";
     }
 
     void worker_loop() {
@@ -1145,6 +1188,7 @@ QtObject {
         bool want_stop = false;
         bool want_active = false;
         std::string want_output;
+        style_t want_style = style_t::sun_to_moon;
 
         {
           std::unique_lock lk {st.mutex};
@@ -1155,6 +1199,7 @@ QtObject {
           st.reconcile_dirty = false;
           want_active = !want_stop && st.enabled && st.session_active && !st.desired_output.empty();
           want_output = want_active ? st.desired_output : std::string {};
+          want_style = st.desired_style;
         }
 
         if (want_stop) {
@@ -1164,8 +1209,8 @@ QtObject {
 
         if (!want_active) {
           unload_current(st);
-        } else if (st.loaded_output != want_output) {
-          load_for_output(st, want_output);
+        } else if (st.loaded_output != want_output || st.loaded_style != want_style) {
+          load_for_output(st, want_output, want_style);
         }
       }
 
@@ -1263,9 +1308,31 @@ QtObject {
   bool is_enabled() {
     return rt().fast_enabled.load(std::memory_order_acquire);
   }
+
+  void set_style(style_t style) {
+    auto &st = rt();
+    bool changed = false;
+    {
+      std::lock_guard lg {st.mutex};
+      if (st.desired_style != style) {
+        st.desired_style = style;
+        st.fast_style.store(static_cast<int>(style), std::memory_order_release);
+        st.reconcile_dirty = true;
+        changed = true;
+      }
+    }
+    if (changed) {
+      st.cv.notify_one();
+    }
+  }
+
+  style_t get_style() {
+    return static_cast<style_t>(rt().fast_style.load(std::memory_order_acquire));
+  }
 #else
   namespace {
     std::atomic<bool> g_enabled {true};
+    std::atomic<int> g_style {static_cast<int>(style_t::sun_to_moon)};
   }  // namespace
 
   void start() {}
@@ -1282,6 +1349,14 @@ QtObject {
 
   bool is_enabled() {
     return g_enabled.load(std::memory_order_acquire);
+  }
+
+  void set_style(style_t style) {
+    g_style.store(static_cast<int>(style), std::memory_order_release);
+  }
+
+  style_t get_style() {
+    return static_cast<style_t>(g_style.load(std::memory_order_acquire));
   }
 #endif
 }  // namespace sunbeam::cursor_fx

@@ -7,8 +7,12 @@
 // standard includes
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <string_view>
+
+// local includes
+#include "sunbeam_cursor_fx.h"
 
 namespace sunbeam::settings {
   constexpr int DEFAULT_DIAGNOSTICS_TIMEOUT_MINUTES = 15;
@@ -37,6 +41,11 @@ namespace sunbeam::settings {
   void set_text_input_diagnostics(bool enabled, int timeout_minutes = DEFAULT_DIAGNOSTICS_TIMEOUT_MINUTES);
 
   /**
+   * @brief Load persisted Sunbeam host settings from disk and sync runtime subsystems.
+   */
+  void init();
+
+  /**
    * @brief Return whether the cursor-teleport smoke dissolve/coalescence effect is enabled.
    */
   bool cursor_teleport_fx_enabled();
@@ -45,6 +54,16 @@ namespace sunbeam::settings {
    * @brief Enable or disable the cursor-teleport smoke dissolve/coalescence effect.
    */
   void set_cursor_teleport_fx(bool enabled);
+
+  /**
+   * @brief Return the active cursor-teleport visual style.
+   */
+  sunbeam::cursor_fx::style_t cursor_teleport_style();
+
+  /**
+   * @brief Set and persist the active cursor-teleport visual style.
+   */
+  void set_cursor_teleport_style(sunbeam::cursor_fx::style_t style);
 
   /**
    * @brief Serialize current Sunbeam host settings as JSON for GET /sunbeam-settings.
@@ -61,6 +80,7 @@ namespace sunbeam::settings {
   namespace testing {
     using clock_fn = std::chrono::steady_clock::time_point (*)();
     void set_clock(clock_fn fn);
+    void set_settings_path_override(const std::filesystem::path &path);
     void reset();
   }  // namespace testing
 #endif

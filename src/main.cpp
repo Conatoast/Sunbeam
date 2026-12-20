@@ -43,6 +43,7 @@
 #include "platform/permissions.h"
 #include "process.h"
 #include "sunbeam_cursor_fx.h"  // Sunbeam
+#include "sunbeam_settings.h"  // Sunbeam
 #include "sunbeam_text_input.h"  // Sunbeam
 #include "sunbeam_update.h"  // Sunbeam
 #include "system_tray.h"
@@ -462,6 +463,7 @@ int main(int argc, char *argv[]) {
   auto input_deinit_guard = input::init();
   // Sunbeam: initialize update status & running binary digest, then start text-input detector
   sunbeam::update::init();
+  sunbeam::settings::init();
   sunbeam::text_input::start();
   sunbeam::cursor_fx::start();
   auto sunbeam_text_input_guard = util::fail_guard([]() {
