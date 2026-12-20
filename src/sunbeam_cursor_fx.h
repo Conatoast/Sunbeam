@@ -27,6 +27,42 @@ namespace sunbeam::cursor_fx {
    */
   bool parse_style(std::string_view value, style_t &out_style);
 
+  enum class window_style_t {
+    curl_dust,    ///< Curl-Turbulence Micro-Dust particle simulation (default)
+    wind_powder,  ///< Wind-Swept Powder & Ash directional strip simulation
+  };
+
+  /**
+   * @brief Return the canonical string identifier for a window teleport FX style.
+   */
+  std::string_view window_style_to_string(window_style_t style);
+
+  /**
+   * @brief Parse a canonical window style string ("curl_dust" or "wind_powder").
+   */
+  bool parse_window_style(std::string_view value, window_style_t &out_style);
+
+  enum class particle_density_t {
+    low,     ///< 0.55x particle count
+    medium,  ///< 1.00x particle count (default)
+    high,    ///< 1.55x particle count
+  };
+
+  /**
+   * @brief Return the canonical string identifier for a window particle density level.
+   */
+  std::string_view particle_density_to_string(particle_density_t density);
+
+  /**
+   * @brief Parse a canonical particle density string ("low", "medium", or "high").
+   */
+  bool parse_particle_density(std::string_view value, particle_density_t &out_density);
+
+  /**
+   * @brief Return the multiplicative particle-count scale factor for a density level.
+   */
+  double particle_density_scale(particle_density_t density);
+
   enum class cursor_direction_t {
     none,
     to_stream,    ///< Cursor moved from a PC monitor onto target_output
@@ -85,13 +121,15 @@ namespace sunbeam::cursor_fx {
     int arrival_duration_ms = 580;
     int cooldown_ms = 240;
     style_t style = style_t::sun_to_moon;
+    window_style_t window_style = window_style_t::curl_dust;
+    particle_density_t window_density = particle_density_t::medium;
     bool cursor_enabled = true;
     bool window_enabled = true;
     bool dual_cursor_enabled = true;
     std::string dbus_service;
-    int window_departure_duration_ms = 1280;
-    int window_arrival_delay_ms = 60;
-    int window_arrival_duration_ms = 1220;
+    int window_departure_duration_ms = 1600;
+    int window_arrival_delay_ms = 45;
+    int window_arrival_duration_ms = 1550;
     int window_cooldown_ms = 320;
   };
 
@@ -275,4 +313,24 @@ namespace sunbeam::cursor_fx {
    * @brief Return the active cursor teleport visual style.
    */
   style_t get_style();
+
+  /**
+   * @brief Set the active window teleport particle FX style (non-blocking; reloads KWin script if active).
+   */
+  void set_window_style(window_style_t style);
+
+  /**
+   * @brief Return the active window teleport particle FX style.
+   */
+  window_style_t get_window_style();
+
+  /**
+   * @brief Set the active window teleport particle density level (non-blocking; reloads KWin script if active).
+   */
+  void set_window_density(particle_density_t density);
+
+  /**
+   * @brief Return the active window teleport particle density level.
+   */
+  particle_density_t get_window_density();
 }  // namespace sunbeam::cursor_fx

@@ -49,6 +49,8 @@ TEST(SunbeamSettingsTests, DefaultsToDisabledAndSerializesSchema) {
   EXPECT_TRUE(json.at("effects").at("cursorTeleport").get<bool>());
   EXPECT_TRUE(json.at("effects").at("windowTeleport").get<bool>());
   EXPECT_EQ(json.at("effects").at("cursorTeleportStyle").get<std::string>(), "sun_to_moon");
+  EXPECT_EQ(json.at("effects").at("windowTeleportStyle").get<std::string>(), "curl_dust");
+  EXPECT_EQ(json.at("effects").at("windowParticleDensity").get<std::string>(), "medium");
   EXPECT_TRUE(json.contains("virtualDisplay"));
   EXPECT_TRUE(json.at("virtualDisplay").at("enabled").get<bool>());
   EXPECT_EQ(json.at("virtualDisplay").at("outputName").get<std::string>(), "Virtual-Stream");
@@ -231,14 +233,43 @@ TEST(SunbeamSettingsTests, PatchesWindowTeleportEffectAndPersists) {
   EXPECT_FALSE(err.empty());
   EXPECT_FALSE(sunbeam::settings::window_teleport_fx_enabled());
 
+  ASSERT_TRUE(sunbeam::settings::apply_patch_json(
+    R"({"effects":{"windowTeleportStyle":"wind_powder","windowParticleDensity":"high"}})",
+    out,
+    err
+  )) << err;
+  EXPECT_EQ(sunbeam::settings::window_teleport_style(), sunbeam::cursor_fx::window_style_t::wind_powder);
+  EXPECT_EQ(sunbeam::cursor_fx::get_window_style(), sunbeam::cursor_fx::window_style_t::wind_powder);
+  EXPECT_EQ(sunbeam::settings::window_particle_density(), sunbeam::cursor_fx::particle_density_t::high);
+  EXPECT_EQ(sunbeam::cursor_fx::get_window_density(), sunbeam::cursor_fx::particle_density_t::high);
+  EXPECT_EQ(nlohmann::json::parse(out).at("effects").at("windowTeleportStyle").get<std::string>(), "wind_powder");
+  EXPECT_EQ(nlohmann::json::parse(out).at("effects").at("windowParticleDensity").get<std::string>(), "high");
+
+  EXPECT_FALSE(sunbeam::settings::apply_patch_json(R"({"effects":{"windowTeleportStyle":"ribbon"}})", out, err));
+  EXPECT_FALSE(err.empty());
+  EXPECT_FALSE(sunbeam::settings::apply_patch_json(R"({"effects":{"windowTeleportStyle":42}})", out, err));
+  EXPECT_FALSE(err.empty());
+  EXPECT_FALSE(sunbeam::settings::apply_patch_json(R"({"effects":{"windowParticleDensity":"extreme"}})", out, err));
+  EXPECT_FALSE(err.empty());
+  EXPECT_FALSE(sunbeam::settings::apply_patch_json(R"({"effects":{"windowParticleDensity":3}})", out, err));
+  EXPECT_FALSE(err.empty());
+  EXPECT_EQ(sunbeam::settings::window_teleport_style(), sunbeam::cursor_fx::window_style_t::wind_powder);
+  EXPECT_EQ(sunbeam::settings::window_particle_density(), sunbeam::cursor_fx::particle_density_t::high);
+
   // Persistence round-trip
   sunbeam::settings::testing::reset();
   EXPECT_TRUE(sunbeam::settings::window_teleport_fx_enabled());
   EXPECT_TRUE(sunbeam::cursor_fx::is_window_enabled());
+  EXPECT_EQ(sunbeam::settings::window_teleport_style(), sunbeam::cursor_fx::window_style_t::curl_dust);
+  EXPECT_EQ(sunbeam::settings::window_particle_density(), sunbeam::cursor_fx::particle_density_t::medium);
   sunbeam::settings::testing::set_settings_path_override(tmp_path);
   sunbeam::settings::init();
   EXPECT_FALSE(sunbeam::settings::window_teleport_fx_enabled());
   EXPECT_FALSE(sunbeam::cursor_fx::is_window_enabled());
+  EXPECT_EQ(sunbeam::settings::window_teleport_style(), sunbeam::cursor_fx::window_style_t::wind_powder);
+  EXPECT_EQ(sunbeam::cursor_fx::get_window_style(), sunbeam::cursor_fx::window_style_t::wind_powder);
+  EXPECT_EQ(sunbeam::settings::window_particle_density(), sunbeam::cursor_fx::particle_density_t::high);
+  EXPECT_EQ(sunbeam::cursor_fx::get_window_density(), sunbeam::cursor_fx::particle_density_t::high);
 
   std::filesystem::remove(tmp_path, ec);
   sunbeam::settings::testing::reset();

@@ -903,6 +903,26 @@ namespace system_tray {
     sunbeam::settings::set_cursor_teleport_style(sunbeam::cursor_fx::style_t::moon_to_sun);
   }
 
+  void tray_window_fx_curl_dust_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_window_teleport_style(sunbeam::cursor_fx::window_style_t::curl_dust);
+  }
+
+  void tray_window_fx_wind_powder_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_window_teleport_style(sunbeam::cursor_fx::window_style_t::wind_powder);
+  }
+
+  void tray_window_density_low_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_window_particle_density(sunbeam::cursor_fx::particle_density_t::low);
+  }
+
+  void tray_window_density_medium_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_window_particle_density(sunbeam::cursor_fx::particle_density_t::medium);
+  }
+
+  void tray_window_density_high_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_window_particle_density(sunbeam::cursor_fx::particle_density_t::high);
+  }
+
   void register_sunbeam_tray_extensions_once() {
     static std::once_flag once;
     std::call_once(once, []() {
@@ -1004,10 +1024,44 @@ namespace system_tray {
         const bool win_fx_on = sunbeam::settings::window_teleport_fx_enabled();
         const bool dual_on = sunbeam::settings::dual_cursor_memory_enabled();
         const auto fx_style = sunbeam::settings::cursor_teleport_style();
+        const auto win_style = sunbeam::settings::window_teleport_style();
+        const auto win_density = sunbeam::settings::window_particle_density();
+        std::vector<menu_item_t> win_style_sub {
+          menu_item_t::toggle(
+            "Curl Turbulence Dust",
+            win_style == sunbeam::cursor_fx::window_style_t::curl_dust,
+            tray_window_fx_curl_dust_cb
+          ),
+          menu_item_t::toggle(
+            "Wind-Swept Powder & Ash",
+            win_style == sunbeam::cursor_fx::window_style_t::wind_powder,
+            tray_window_fx_wind_powder_cb
+          ),
+        };
+        std::vector<menu_item_t> win_density_sub {
+          menu_item_t::toggle(
+            "Low",
+            win_density == sunbeam::cursor_fx::particle_density_t::low,
+            tray_window_density_low_cb
+          ),
+          menu_item_t::toggle(
+            "Medium",
+            win_density == sunbeam::cursor_fx::particle_density_t::medium,
+            tray_window_density_medium_cb
+          ),
+          menu_item_t::toggle(
+            "High",
+            win_density == sunbeam::cursor_fx::particle_density_t::high,
+            tray_window_density_high_cb
+          ),
+        };
         std::vector<menu_item_t> sub {
           menu_item_t::toggle("Cursor Teleport", fx_on, tray_cursor_fx_toggle_cb),
           menu_item_t::toggle("Window Teleport", win_fx_on, tray_window_fx_toggle_cb),
           menu_item_t::toggle("Dual Cursor Memory", dual_on, tray_dual_cursor_toggle_cb),
+          menu_item_t::separator(),
+          menu_item_t::submenu_item("Window Effect", std::move(win_style_sub)),
+          menu_item_t::submenu_item("Particle Density", std::move(win_density_sub)),
           menu_item_t::separator(),
           menu_item_t::toggle(
             "Sunbeam -> Moonbeam (Gold -> Purple)",

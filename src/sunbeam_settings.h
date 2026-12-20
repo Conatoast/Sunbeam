@@ -89,6 +89,26 @@ namespace sunbeam::settings {
   void set_cursor_teleport_style(sunbeam::cursor_fx::style_t style);
 
   /**
+   * @brief Return the active window-teleport particle FX style.
+   */
+  sunbeam::cursor_fx::window_style_t window_teleport_style();
+
+  /**
+   * @brief Set and persist the active window-teleport particle FX style.
+   */
+  void set_window_teleport_style(sunbeam::cursor_fx::window_style_t style);
+
+  /**
+   * @brief Return the active window-teleport particle density level.
+   */
+  sunbeam::cursor_fx::particle_density_t window_particle_density();
+
+  /**
+   * @brief Set and persist the active window-teleport particle density level.
+   */
+  void set_window_particle_density(sunbeam::cursor_fx::particle_density_t density);
+
+  /**
    * @brief Return whether built-in virtual display creation is enabled.
    */
   bool virtual_display_enabled();

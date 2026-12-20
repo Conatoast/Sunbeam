@@ -177,6 +177,33 @@ TEST(SunbeamCursorFxTests, ParsesAndFormatsFxStyles) {
   EXPECT_EQ(out, sunbeam::cursor_fx::style_t::sun_to_moon);
   EXPECT_FALSE(sunbeam::cursor_fx::parse_style("rainbow", out));
   EXPECT_FALSE(sunbeam::cursor_fx::parse_style("", out));
+
+  // Window particle styles
+  EXPECT_EQ(sunbeam::cursor_fx::window_style_to_string(sunbeam::cursor_fx::window_style_t::curl_dust), "curl_dust");
+  EXPECT_EQ(sunbeam::cursor_fx::window_style_to_string(sunbeam::cursor_fx::window_style_t::wind_powder), "wind_powder");
+  sunbeam::cursor_fx::window_style_t win_out = sunbeam::cursor_fx::window_style_t::curl_dust;
+  EXPECT_TRUE(sunbeam::cursor_fx::parse_window_style("wind_powder", win_out));
+  EXPECT_EQ(win_out, sunbeam::cursor_fx::window_style_t::wind_powder);
+  EXPECT_TRUE(sunbeam::cursor_fx::parse_window_style("curl_dust", win_out));
+  EXPECT_EQ(win_out, sunbeam::cursor_fx::window_style_t::curl_dust);
+  EXPECT_FALSE(sunbeam::cursor_fx::parse_window_style("silk_wisp", win_out));
+  EXPECT_FALSE(sunbeam::cursor_fx::parse_window_style("", win_out));
+
+  // Window particle density levels & scale factors
+  EXPECT_EQ(sunbeam::cursor_fx::particle_density_to_string(sunbeam::cursor_fx::particle_density_t::low), "low");
+  EXPECT_EQ(sunbeam::cursor_fx::particle_density_to_string(sunbeam::cursor_fx::particle_density_t::medium), "medium");
+  EXPECT_EQ(sunbeam::cursor_fx::particle_density_to_string(sunbeam::cursor_fx::particle_density_t::high), "high");
+  sunbeam::cursor_fx::particle_density_t den_out = sunbeam::cursor_fx::particle_density_t::medium;
+  EXPECT_TRUE(sunbeam::cursor_fx::parse_particle_density("low", den_out));
+  EXPECT_EQ(den_out, sunbeam::cursor_fx::particle_density_t::low);
+  EXPECT_TRUE(sunbeam::cursor_fx::parse_particle_density("high", den_out));
+  EXPECT_EQ(den_out, sunbeam::cursor_fx::particle_density_t::high);
+  EXPECT_TRUE(sunbeam::cursor_fx::parse_particle_density("medium", den_out));
+  EXPECT_EQ(den_out, sunbeam::cursor_fx::particle_density_t::medium);
+  EXPECT_FALSE(sunbeam::cursor_fx::parse_particle_density("ultra", den_out));
+  EXPECT_DOUBLE_EQ(sunbeam::cursor_fx::particle_density_scale(sunbeam::cursor_fx::particle_density_t::low), 0.55);
+  EXPECT_DOUBLE_EQ(sunbeam::cursor_fx::particle_density_scale(sunbeam::cursor_fx::particle_density_t::medium), 1.0);
+  EXPECT_DOUBLE_EQ(sunbeam::cursor_fx::particle_density_scale(sunbeam::cursor_fx::particle_density_t::high), 1.55);
 }
 
 TEST(SunbeamCursorFxTests, ClassifiesWindowDirectionsAndMirrorsPalettes) {
@@ -314,18 +341,25 @@ TEST(SunbeamCursorFxTests, GeneratesWindowTeleportOverlayAndFeatureFlags) {
   EXPECT_NE(qml.find("w.minimizedChanged.connect"), std::string::npos);
   EXPECT_NE(qml.find("w.outputChanged.connect"), std::string::npos);
   EXPECT_NE(qml.find("useSunPalette"), std::string::npos);
-  EXPECT_NE(qml.find("sunDustMistSvg"), std::string::npos);
-  EXPECT_NE(qml.find("moonDustMistSvg"), std::string::npos);
-  EXPECT_NE(qml.find("sunSilkWispSvg"), std::string::npos);
-  EXPECT_NE(qml.find("moonSilkWispSvg"), std::string::npos);
-  EXPECT_NE(qml.find("sunHaloSpeckSvg"), std::string::npos);
-  EXPECT_NE(qml.find("moonHaloSpeckSvg"), std::string::npos);
+  EXPECT_NE(qml.find("import QtQuick.Particles"), std::string::npos);
+  EXPECT_NE(qml.find("ParticleSystem"), std::string::npos);
+  EXPECT_NE(qml.find("Turbulence"), std::string::npos);
+  EXPECT_NE(qml.find("TrailEmitter"), std::string::npos);
+  EXPECT_NE(qml.find("ImageParticle"), std::string::npos);
+  EXPECT_NE(qml.find("windowFxStyle: \"curl_dust\""), std::string::npos);
+  EXPECT_NE(qml.find("windowDensityScale: 1.0"), std::string::npos);
+  EXPECT_NE(qml.find("dustGrainSvg"), std::string::npos);
+  EXPECT_NE(qml.find("ashFlakeSvg"), std::string::npos);
+  EXPECT_NE(qml.find("softMistDotSvg"), std::string::npos);
+  EXPECT_NE(qml.find("#6d3fc6"), std::string::npos);
   EXPECT_NE(qml.find("easeOutQuart"), std::string::npos);
   EXPECT_NE(qml.find("departAngle"), std::string::npos);
   EXPECT_NE(qml.find("untrackAllWindows()"), std::string::npos);
   EXPECT_EQ(qml.find("var wins = Workspace.windowList();"), std::string::npos);
   EXPECT_EQ(qml.find("__CURSOR_ENABLED__"), std::string::npos);
   EXPECT_EQ(qml.find("__WINDOW_ENABLED__"), std::string::npos);
+  EXPECT_EQ(qml.find("__WINDOW_FX_STYLE__"), std::string::npos);
+  EXPECT_EQ(qml.find("__WINDOW_DENSITY_SCALE__"), std::string::npos);
   EXPECT_EQ(qml.find("__WINDOW_DEPARTURE_MS__"), std::string::npos);
   EXPECT_EQ(qml.find("__WINDOW_ARRIVAL_DELAY_MS__"), std::string::npos);
   EXPECT_EQ(qml.find("__WINDOW_ARRIVAL_MS__"), std::string::npos);
@@ -335,6 +369,12 @@ TEST(SunbeamCursorFxTests, GeneratesWindowTeleportOverlayAndFeatureFlags) {
   EXPECT_NE(qml.find("ReportCursor"), std::string::npos);
   EXPECT_EQ(qml.find("__DUAL_CURSOR_ENABLED__"), std::string::npos);
   EXPECT_EQ(qml.find("__DBUS_SERVICE__"), std::string::npos);
+
+  params.window_style = sunbeam::cursor_fx::window_style_t::wind_powder;
+  params.window_density = sunbeam::cursor_fx::particle_density_t::high;
+  const std::string wind_qml = sunbeam::cursor_fx::generate_kwin_qml_script(params);
+  EXPECT_NE(wind_qml.find("windowFxStyle: \"wind_powder\""), std::string::npos);
+  EXPECT_NE(wind_qml.find("windowDensityScale: 1.55"), std::string::npos);
 }
 
 TEST(SunbeamCursorFxTests, DualCursorStateSnapsDeskAndStreamWithoutBreakingEdgeDrag) {

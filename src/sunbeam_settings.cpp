@@ -46,6 +46,10 @@ namespace sunbeam::settings {
       std::atomic<bool> fast_dual_cursor_memory {true};
       sunbeam::cursor_fx::style_t cursor_teleport_style = sunbeam::cursor_fx::style_t::sun_to_moon;
       std::atomic<int> fast_cursor_teleport_style {static_cast<int>(sunbeam::cursor_fx::style_t::sun_to_moon)};
+      sunbeam::cursor_fx::window_style_t window_teleport_style = sunbeam::cursor_fx::window_style_t::curl_dust;
+      std::atomic<int> fast_window_teleport_style {static_cast<int>(sunbeam::cursor_fx::window_style_t::curl_dust)};
+      sunbeam::cursor_fx::particle_density_t window_particle_density = sunbeam::cursor_fx::particle_density_t::medium;
+      std::atomic<int> fast_window_particle_density {static_cast<int>(sunbeam::cursor_fx::particle_density_t::medium)};
       sunbeam::virtual_display::config_t virtual_display_cfg {};
       sunbeam::isolated_session::config_t isolated_desktop_cfg {};
       std::function<void()> on_change_cb;
@@ -93,6 +97,8 @@ namespace sunbeam::settings {
                       {"windowTeleport", st.window_teleport_fx},
                       {"dualCursorMemory", st.dual_cursor_memory},
                       {"cursorTeleportStyle", sunbeam::cursor_fx::style_to_string(st.cursor_teleport_style)},
+                      {"windowTeleportStyle", sunbeam::cursor_fx::window_style_to_string(st.window_teleport_style)},
+                      {"windowParticleDensity", sunbeam::cursor_fx::particle_density_to_string(st.window_particle_density)},
                     }},
         {"virtualDisplay", {
                              {"enabled", st.virtual_display_cfg.enabled},
@@ -224,6 +230,8 @@ namespace sunbeam::settings {
     bool loaded_window_enabled = true;
     bool loaded_dual_cursor = true;
     sunbeam::cursor_fx::style_t loaded_style = sunbeam::cursor_fx::style_t::sun_to_moon;
+    sunbeam::cursor_fx::window_style_t loaded_window_style = sunbeam::cursor_fx::window_style_t::curl_dust;
+    sunbeam::cursor_fx::particle_density_t loaded_window_density = sunbeam::cursor_fx::particle_density_t::medium;
     sunbeam::virtual_display::config_t loaded_vd_cfg {};
     sunbeam::isolated_session::config_t loaded_iso_cfg {};
     fs::path path;
@@ -255,6 +263,20 @@ namespace sunbeam::settings {
                 if (sunbeam::cursor_fx::parse_style(effects["cursorTeleportStyle"].get<std::string>(), parsed)) {
                   st.cursor_teleport_style = parsed;
                   st.fast_cursor_teleport_style.store(static_cast<int>(parsed), std::memory_order_release);
+                }
+              }
+              if (effects.contains("windowTeleportStyle") && effects["windowTeleportStyle"].is_string()) {
+                sunbeam::cursor_fx::window_style_t parsed = sunbeam::cursor_fx::window_style_t::curl_dust;
+                if (sunbeam::cursor_fx::parse_window_style(effects["windowTeleportStyle"].get<std::string>(), parsed)) {
+                  st.window_teleport_style = parsed;
+                  st.fast_window_teleport_style.store(static_cast<int>(parsed), std::memory_order_release);
+                }
+              }
+              if (effects.contains("windowParticleDensity") && effects["windowParticleDensity"].is_string()) {
+                sunbeam::cursor_fx::particle_density_t parsed = sunbeam::cursor_fx::particle_density_t::medium;
+                if (sunbeam::cursor_fx::parse_particle_density(effects["windowParticleDensity"].get<std::string>(), parsed)) {
+                  st.window_particle_density = parsed;
+                  st.fast_window_particle_density.store(static_cast<int>(parsed), std::memory_order_release);
                 }
               }
             }
@@ -300,6 +322,8 @@ namespace sunbeam::settings {
       loaded_window_enabled = st.window_teleport_fx;
       loaded_dual_cursor = st.dual_cursor_memory;
       loaded_style = st.cursor_teleport_style;
+      loaded_window_style = st.window_teleport_style;
+      loaded_window_density = st.window_particle_density;
       loaded_vd_cfg = st.virtual_display_cfg;
       loaded_iso_cfg = st.isolated_desktop_cfg;
     }
@@ -307,12 +331,16 @@ namespace sunbeam::settings {
     sunbeam::cursor_fx::set_window_enabled(loaded_window_enabled);
     sunbeam::cursor_fx::set_dual_cursor_enabled(loaded_dual_cursor);
     sunbeam::cursor_fx::set_style(loaded_style);
+    sunbeam::cursor_fx::set_window_style(loaded_window_style);
+    sunbeam::cursor_fx::set_window_density(loaded_window_density);
     sunbeam::virtual_display::set_config(loaded_vd_cfg);
     sunbeam::isolated_session::set_config(loaded_iso_cfg);
     if (!path.empty()) {
       BOOST_LOG(info) << "Sunbeam settings: cursorTeleport=" << (loaded_enabled ? "ON" : "OFF")
                       << " windowTeleport=" << (loaded_window_enabled ? "ON" : "OFF")
                       << " style=" << sunbeam::cursor_fx::style_to_string(loaded_style)
+                      << " windowStyle=" << sunbeam::cursor_fx::window_style_to_string(loaded_window_style)
+                      << " density=" << sunbeam::cursor_fx::particle_density_to_string(loaded_window_density)
                       << " virtualDisplay=" << (loaded_vd_cfg.enabled ? "ON" : "OFF")
                       << " scale=" << sunbeam::virtual_display::scale_mode_to_string(loaded_vd_cfg.scale_mode)
                       << " grace=" << loaded_vd_cfg.grace_seconds << "s";
@@ -386,6 +414,44 @@ namespace sunbeam::settings {
     }
     sunbeam::cursor_fx::set_style(style);
     BOOST_LOG(info) << "Sunbeam effects: cursorTeleportStyle=" << sunbeam::cursor_fx::style_to_string(style);
+    notify_changed();
+  }
+
+  sunbeam::cursor_fx::window_style_t window_teleport_style() {
+    return static_cast<sunbeam::cursor_fx::window_style_t>(
+      state().fast_window_teleport_style.load(std::memory_order_acquire)
+    );
+  }
+
+  void set_window_teleport_style(sunbeam::cursor_fx::window_style_t style) {
+    auto &st = state();
+    {
+      std::lock_guard lg {st.mutex};
+      st.window_teleport_style = style;
+      st.fast_window_teleport_style.store(static_cast<int>(style), std::memory_order_release);
+      persist_effects_locked(st);
+    }
+    sunbeam::cursor_fx::set_window_style(style);
+    BOOST_LOG(info) << "Sunbeam effects: windowTeleportStyle=" << sunbeam::cursor_fx::window_style_to_string(style);
+    notify_changed();
+  }
+
+  sunbeam::cursor_fx::particle_density_t window_particle_density() {
+    return static_cast<sunbeam::cursor_fx::particle_density_t>(
+      state().fast_window_particle_density.load(std::memory_order_acquire)
+    );
+  }
+
+  void set_window_particle_density(sunbeam::cursor_fx::particle_density_t density) {
+    auto &st = state();
+    {
+      std::lock_guard lg {st.mutex};
+      st.window_particle_density = density;
+      st.fast_window_particle_density.store(static_cast<int>(density), std::memory_order_release);
+      persist_effects_locked(st);
+    }
+    sunbeam::cursor_fx::set_window_density(density);
+    BOOST_LOG(info) << "Sunbeam effects: windowParticleDensity=" << sunbeam::cursor_fx::particle_density_to_string(density);
     notify_changed();
   }
 
@@ -491,6 +557,8 @@ namespace sunbeam::settings {
                     {"windowTeleport", window_teleport_fx_enabled()},
                     {"dualCursorMemory", dual_cursor_memory_enabled()},
                     {"cursorTeleportStyle", sunbeam::cursor_fx::style_to_string(cursor_teleport_style())},
+                    {"windowTeleportStyle", sunbeam::cursor_fx::window_style_to_string(window_teleport_style())},
+                    {"windowParticleDensity", sunbeam::cursor_fx::particle_density_to_string(window_particle_density())},
                   }},
       {"virtualDisplay", {
                            {"supported", vd_status.supported},
@@ -561,6 +629,10 @@ namespace sunbeam::settings {
     bool new_dual_cursor = true;
     bool has_cursor_style_update = false;
     sunbeam::cursor_fx::style_t new_cursor_style = sunbeam::cursor_fx::style_t::sun_to_moon;
+    bool has_window_style_update = false;
+    sunbeam::cursor_fx::window_style_t new_window_style = sunbeam::cursor_fx::window_style_t::curl_dust;
+    bool has_window_density_update = false;
+    sunbeam::cursor_fx::particle_density_t new_window_density = sunbeam::cursor_fx::particle_density_t::medium;
 
     if (doc.contains("effects")) {
       const auto &effects = doc["effects"];
@@ -603,6 +675,30 @@ namespace sunbeam::settings {
           return false;
         }
         has_cursor_style_update = true;
+      }
+      if (effects.contains("windowTeleportStyle")) {
+        if (!effects["windowTeleportStyle"].is_string()) {
+          out_error = "Field 'effects.windowTeleportStyle' must be a string";
+          return false;
+        }
+        const std::string raw_win_style = effects["windowTeleportStyle"].get<std::string>();
+        if (!sunbeam::cursor_fx::parse_window_style(raw_win_style, new_window_style)) {
+          out_error = "Field 'effects.windowTeleportStyle' must be 'curl_dust' or 'wind_powder'";
+          return false;
+        }
+        has_window_style_update = true;
+      }
+      if (effects.contains("windowParticleDensity")) {
+        if (!effects["windowParticleDensity"].is_string()) {
+          out_error = "Field 'effects.windowParticleDensity' must be a string";
+          return false;
+        }
+        const std::string raw_density = effects["windowParticleDensity"].get<std::string>();
+        if (!sunbeam::cursor_fx::parse_particle_density(raw_density, new_window_density)) {
+          out_error = "Field 'effects.windowParticleDensity' must be 'low', 'medium', or 'high'";
+          return false;
+        }
+        has_window_density_update = true;
       }
     }
 
@@ -725,6 +821,12 @@ namespace sunbeam::settings {
     if (has_cursor_style_update) {
       set_cursor_teleport_style(new_cursor_style);
     }
+    if (has_window_style_update) {
+      set_window_teleport_style(new_window_style);
+    }
+    if (has_window_density_update) {
+      set_window_particle_density(new_window_density);
+    }
     if (has_vd_enabled_update || has_vd_scale_update || has_vd_grace_update) {
       sunbeam::virtual_display::config_t cfg_copy;
       {
@@ -807,6 +909,10 @@ namespace sunbeam::settings {
         st.fast_dual_cursor_memory.store(true, std::memory_order_release);
         st.cursor_teleport_style = sunbeam::cursor_fx::style_t::sun_to_moon;
         st.fast_cursor_teleport_style.store(static_cast<int>(sunbeam::cursor_fx::style_t::sun_to_moon), std::memory_order_release);
+        st.window_teleport_style = sunbeam::cursor_fx::window_style_t::curl_dust;
+        st.fast_window_teleport_style.store(static_cast<int>(sunbeam::cursor_fx::window_style_t::curl_dust), std::memory_order_release);
+        st.window_particle_density = sunbeam::cursor_fx::particle_density_t::medium;
+        st.fast_window_particle_density.store(static_cast<int>(sunbeam::cursor_fx::particle_density_t::medium), std::memory_order_release);
         st.virtual_display_cfg = sunbeam::virtual_display::config_t {};
         st.isolated_desktop_cfg = sunbeam::isolated_session::config_t {};
         st.on_change_cb = nullptr;
@@ -817,6 +923,8 @@ namespace sunbeam::settings {
       sunbeam::cursor_fx::set_window_enabled(true);
       sunbeam::cursor_fx::set_dual_cursor_enabled(true);
       sunbeam::cursor_fx::set_style(sunbeam::cursor_fx::style_t::sun_to_moon);
+      sunbeam::cursor_fx::set_window_style(sunbeam::cursor_fx::window_style_t::curl_dust);
+      sunbeam::cursor_fx::set_window_density(sunbeam::cursor_fx::particle_density_t::medium);
       sunbeam::virtual_display::testing::reset();
       sunbeam::isolated_session::testing::reset();
     }
