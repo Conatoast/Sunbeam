@@ -477,3 +477,96 @@ TEST(SunbeamTextInputTests, RejectsAdjacentSendButtonClicksNearAntigravityCompos
     EXPECT_FALSE(res.indirect_focus);
   }
 }
+
+TEST(SunbeamTextInputTests, HandlesSleepingWindowWakeAndSilentFocusRegain) {
+  // 1. Woken sleeping PID without AT-SPI2 focus event yet -> active=true, indirect_focus=true
+  {
+    sunbeam::text_input::linux_probe_input_t in;
+    in.kwin_text_input = true;
+    in.atspi_valid = false;
+    in.atspi_woke_sleeping_pid = true;
+
+    const auto res = sunbeam::text_input::evaluate_linux_probe(in);
+    EXPECT_TRUE(res.active);
+    EXPECT_TRUE(res.indirect_focus);
+  }
+
+  // 2. Native Wayland app not on AT-SPI2 -> active=true, indirect_focus=false
+  {
+    sunbeam::text_input::linux_probe_input_t in;
+    in.kwin_text_input = true;
+    in.atspi_valid = false;
+    in.atspi_woke_sleeping_pid = false;
+
+    const auto res = sunbeam::text_input::evaluate_linux_probe(in);
+    EXPECT_TRUE(res.active);
+    EXPECT_FALSE(res.indirect_focus);
+  }
+
+  // 3. Rapid switch (<300ms) from non-editable App Q to KWin-active App P with wake -> active=true, indirect_focus=true
+  {
+    sunbeam::text_input::linux_probe_input_t in;
+    in.atspi_valid = true;
+    in.atspi_fresh = true;
+    in.atspi_editable = false;
+    in.atspi_pid = 111;
+    in.atspi_woke_sleeping_pid = true;
+    in.kwin_text_input = true;
+    in.has_kwin_pointer = true;
+    in.kwin_pointer_pid = 222;
+    in.kwin_pointer_x = 120;
+    in.kwin_pointer_y = 200;
+
+    const auto res = sunbeam::text_input::evaluate_linux_probe(in);
+    EXPECT_TRUE(res.active);
+    EXPECT_TRUE(res.indirect_focus);
+  }
+
+  // 4a. Silent focus regain with per-PID cached rect, sidebar click -> active=true, indirect_focus=true
+  {
+    sunbeam::text_input::linux_probe_input_t in;
+    in.atspi_valid = true;
+    in.atspi_fresh = false;
+    in.atspi_editable = true;
+    in.atspi_pid = 222;
+    in.atspi_has_y = true;
+    in.atspi_y = 1326;
+    in.local_elem_rect = {278, 1306, 681, 40};
+    in.window_local_y = true;
+    in.kwin_text_input = true;
+    in.has_kwin_pointer = true;
+    in.kwin_pointer_pid = 222;
+    in.kwin_pointer_x = 81;
+    in.kwin_pointer_y = 320;
+    in.display_height = 1451;
+
+    const auto res = sunbeam::text_input::evaluate_linux_probe(in);
+    EXPECT_TRUE(res.active);
+    EXPECT_TRUE(res.indirect_focus);
+  }
+
+  // 4b. Silent focus regain with per-PID cached rect, composer click -> active=true, indirect_focus=false, caret_y=1326
+  {
+    sunbeam::text_input::linux_probe_input_t in;
+    in.atspi_valid = true;
+    in.atspi_fresh = false;
+    in.atspi_editable = true;
+    in.atspi_pid = 222;
+    in.atspi_has_y = true;
+    in.atspi_y = 1326;
+    in.local_elem_rect = {278, 1306, 681, 40};
+    in.window_local_y = true;
+    in.kwin_text_input = true;
+    in.has_kwin_pointer = true;
+    in.kwin_pointer_pid = 222;
+    in.kwin_pointer_x = 500;
+    in.kwin_pointer_y = 1326;
+    in.display_height = 1451;
+
+    const auto res = sunbeam::text_input::evaluate_linux_probe(in);
+    EXPECT_TRUE(res.active);
+    EXPECT_FALSE(res.indirect_focus);
+    EXPECT_TRUE(res.has_caret_y);
+    EXPECT_EQ(res.caret_y, 1326);
+  }
+}

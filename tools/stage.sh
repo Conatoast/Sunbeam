@@ -12,8 +12,9 @@
 #                         stable (set beta=0 on current version)
 #   --notes "<text>"    Release notes shown in Moonbeam's update sheet
 #   --notes-file <f>    Read release notes from file
-#   --target <path>     Staged binary path (default: $HOME/.local/bin/sunbeam)
-#   --build-dir <dir>   CMake build directory (default: Sunbeam/build)
+#   --target <path>       Staged binary path (default: $HOME/.local/bin/sunbeam)
+#   --assets-target <dir> Staged assets directory (default: $HOME/.local/share/sunbeam/assets)
+#   --build-dir <dir>     CMake build directory (default: Sunbeam/build)
 #   --skip-build        Skip building sunshine and test_sunshine
 #   --skip-test         Skip running Sunbeam unit tests
 #   --anyway            Build with full CPU cores even while sunshine is running
@@ -26,6 +27,7 @@ BUILD_DIR="$ROOT/build"
 VER_FILE="$ROOT/sunbeam-version.properties"
 STATE_DIR="${SUNBEAM_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/sunbeam}"
 TARGET="$HOME/.local/bin/sunbeam"
+ASSETS_TARGET="${XDG_DATA_HOME:-$HOME/.local/share}/sunbeam/assets"
 
 bump=""
 notes=""
@@ -45,6 +47,7 @@ while [ $# -gt 0 ]; do
         --notes) [ $# -ge 2 ] || die "--notes requires an argument"; notes="$2"; shift 2 ;;
         --notes-file) [ $# -ge 2 ] || die "--notes-file requires a path"; notes_file="$2"; shift 2 ;;
         --target) [ $# -ge 2 ] || die "--target requires a path"; TARGET="$2"; shift 2 ;;
+        --assets-target) [ $# -ge 2 ] || die "--assets-target requires a directory"; ASSETS_TARGET="$2"; shift 2 ;;
         --build-dir) [ $# -ge 2 ] || die "--build-dir requires a path"; BUILD_DIR="$2"; shift 2 ;;
         --skip-build) skip_build=1; shift ;;
         --skip-test) skip_test=1; shift ;;
@@ -145,6 +148,21 @@ if [ "$skip_build" = 0 ]; then
     fi
 fi
 
+# Sync built assets (dereferencing symlinks such as shaders) before running tests so
+# asset-checking unit tests verify the installed runtime directory.
+[ -d "$BUILD_DIR/assets" ] || die "Missing built assets directory: $BUILD_DIR/assets"
+[ -d "$BUILD_DIR/assets/shaders/opengl" ] || die "Missing OpenGL shaders in $BUILD_DIR/assets/shaders/opengl"
+mkdir -p "$(dirname "$ASSETS_TARGET")"
+tmp_assets="$ASSETS_TARGET.tmp.$$"
+old_assets="$ASSETS_TARGET.old.$$"
+rm -rf "$tmp_assets" "$old_assets"
+cp -rL "$BUILD_DIR/assets" "$tmp_assets"
+if [ -e "$ASSETS_TARGET" ]; then
+    mv "$ASSETS_TARGET" "$old_assets"
+fi
+mv "$tmp_assets" "$ASSETS_TARGET"
+rm -rf "$old_assets"
+
 if [ "$skip_test" = 0 ]; then
     [ -x "$BUILD_DIR/tests/test_sunshine" ] || die "Missing test binary: $BUILD_DIR/tests/test_sunshine"
     "$BUILD_DIR/tests/test_sunshine" --gtest_filter="SunbeamTextInputTests.*:SunbeamUpdateTests.*:SunbeamTrayTests.*"
@@ -188,5 +206,6 @@ mv -f "$tmp_manifest" "$manifest_path"
 
 echo "Staged Sunbeam $VERSION ($COMMIT)"
 echo "  Binary:   $TARGET"
+echo "  Assets:   $ASSETS_TARGET"
 echo "  SHA-256:  $SHA256"
 echo "  Manifest: $manifest_path"
