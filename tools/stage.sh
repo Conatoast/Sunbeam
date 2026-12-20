@@ -188,16 +188,16 @@ cp "$SRC_BIN" "$tmp_bin"
 chmod 755 "$tmp_bin"
 mv -f "$tmp_bin" "$TARGET"
 
-# Ensure KDE/KWin Wayland screencast + virtual-output permission desktop file exists for $TARGET.
+# Ensure KDE/KWin Wayland screencast + virtual-output + fake_input permission desktop file exists for $TARGET.
 if [ "$(uname -s)" = "Linux" ]; then
     apps_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-    kwin_desktop="$apps_dir/dev.lizardbyte.app.Sunshine.kwin-sunbeam.desktop"
+    kwin_desktop="$apps_dir/dev.lizardbyte.app.Sunshine.kwin.desktop"
     mkdir -p "$apps_dir"
     for stale in "$apps_dir"/dev.lizardbyte.app.Sunshine.kwin*.desktop; do
         [ -e "$stale" ] || continue
         [ "$stale" = "$kwin_desktop" ] && continue
         exec_line="$(awk -F= '/^Exec=/{print $2; exit}' "$stale" 2>/dev/null || true)"
-        if [ -n "$exec_line" ] && [ ! -e "$exec_line" ]; then
+        if [ -n "$exec_line" ] && { [ ! -e "$exec_line" ] || [ "$exec_line" = "$TARGET" ]; }; then
             rm -f "$stale"
         fi
     done
@@ -205,10 +205,10 @@ if [ "$(uname -s)" = "Linux" ]; then
 [Desktop Entry]
 Type=Application
 Name=Sunbeam KWin Screencast Permission
-Comment=Allows Sunbeam to capture displays and create KDE virtual outputs
+Comment=Allows Sunbeam to capture displays, create KDE virtual outputs, and inject KWin input for Dual Cursor Memory and Isolated Desktop
 Exec=$TARGET
 NoDisplay=true
-X-KDE-Wayland-Interfaces=zkde_screencast_unstable_v1
+X-KDE-Wayland-Interfaces=zkde_screencast_unstable_v1,org_kde_kwin_fake_input
 EOF
     if command -v kbuildsycoca6 >/dev/null 2>&1; then
         kbuildsycoca6 >/dev/null 2>&1 || true

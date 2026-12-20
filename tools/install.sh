@@ -19,7 +19,9 @@
 #   --no-moonbeam            Skip building and installing Moonbeam
 #   --no-service             Skip systemd user service actions (disable/enable/start/restart)
 #   --restart                Restart sunbeam.service if already running (default: leave live streams running)
+#   --skip-build             Skip CMake configure and build (stage existing build directory)
 #   --skip-tests             Skip running Sunbeam unit tests during staging
+#   --clean-legacy-streamscreen  Remove legacy StreamScreen stream-start.sh/stream-stop.sh entries from global_prep_cmd
 #   --jobs <n>               Max parallel build jobs (default: 8)
 #   --uninstall              Remove the service, binary, assets, state manifest, and KWin desktop entry
 #   --purge-config           With --uninstall, also delete config and pairings (<config-dir>)
@@ -46,7 +48,9 @@ do_sunbeam=1
 do_moonbeam=1
 do_service=1
 do_restart=0
+skip_build=0
 skip_tests=0
+clean_legacy_streamscreen=0
 do_uninstall=0
 purge_config=0
 
@@ -78,7 +82,9 @@ while [ $# -gt 0 ]; do
         --no-moonbeam) do_moonbeam=0; shift ;;
         --no-service) do_service=0; shift ;;
         --restart) do_restart=1; shift ;;
+        --skip-build) skip_build=1; shift ;;
         --skip-tests) skip_tests=1; shift ;;
+        --clean-legacy-streamscreen) clean_legacy_streamscreen=1; shift ;;
         --jobs) [ $# -ge 2 ] || die "--jobs requires a number"; JOBS="$2"; shift 2 ;;
         --uninstall) do_uninstall=1; shift ;;
         --purge-config) purge_config=1; shift ;;
@@ -106,9 +112,34 @@ fi
 
 BIN_TARGET="$PREFIX/bin/sunbeam"
 ASSETS_TARGET="$PREFIX/share/sunbeam/assets"
-KWIN_DESKTOP="$PREFIX/share/applications/dev.lizardbyte.app.Sunshine.kwin.desktop"
+if [ "$custom_prefix" = 1 ]; then
+    APPS_DIR="$PREFIX/share/applications"
+else
+    APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+fi
+KWIN_DESKTOP="$APPS_DIR/dev.lizardbyte.app.Sunshine.kwin.desktop"
 UNIT_NAME="sunbeam.service"
 UNIT_PATH="$SYSTEMD_DIR/$UNIT_NAME"
+
+is_kde_session() {
+    echo "${XDG_CURRENT_DESKTOP:-}" | grep -qi "KDE" || [ -n "${KDE_FULL_SESSION:-}" ]
+}
+
+is_kde_wayland() {
+    [ -n "${WAYLAND_DISPLAY:-}" ] && is_kde_session
+}
+
+has_active_stream() {
+    local log_file="${SUNSHINE_LOG:-$CONFIG_DIR/sunshine.log}"
+    if pgrep -x "sunshine|sunbeam" >/dev/null 2>&1 && [ -f "$log_file" ]; then
+        local last_state
+        last_state="$(grep -E "CLIENT (CONNECTED|DISCONNECTED)" "$log_file" | tail -n 1 || true)"
+        if echo "$last_state" | grep -q "CLIENT CONNECTED"; then
+            return 0
+        fi
+    fi
+    return 1
+}
 
 write_file() {
     local dest="$1"
@@ -138,6 +169,9 @@ check_packages() {
         )
         if [ -e /dev/nvidia0 ] && [ ! -x /opt/cuda/bin/nvcc ]; then
             pkgs+=(cuda)
+        fi
+        if is_kde_session && ! command -v kscreen-doctor >/dev/null 2>&1; then
+            pkgs+=(libkscreen)
         fi
     fi
 
@@ -179,56 +213,60 @@ webui_needs_build() {
 
 install_sunbeam() {
     step "Building and staging Sunbeam"
-    if [ ! -f "$ROOT/third-party/lizardbyte-common/CMakeLists.txt" ]; then
-        run git -C "$ROOT" submodule update --init --recursive --depth 1 third-party/lizardbyte-common
+    if [ "$skip_build" = 1 ]; then
+        echo "  Skipping CMake configure and build (--skip-build)."
     else
-        echo "  Submodule third-party/lizardbyte-common is ready."
-    fi
+        if [ ! -f "$ROOT/third-party/lizardbyte-common/CMakeLists.txt" ]; then
+            run git -C "$ROOT" submodule update --init --recursive --depth 1 third-party/lizardbyte-common
+        else
+            echo "  Submodule third-party/lizardbyte-common is ready."
+        fi
 
-    local -a cmake_args=(
-        -S "$ROOT"
-        -B "$BUILD_DIR"
-        -DCMAKE_BUILD_TYPE=Release
-        -DBUILD_DOCS=OFF
-        -DBUILD_TESTS=ON
-        -DCMAKE_INSTALL_PREFIX="$PREFIX"
-        -DSUNSHINE_ASSETS_DIR="share/sunbeam/assets"
-        -DSUNSHINE_EXECUTABLE_PATH="$BIN_TARGET"
-    )
-    if [ ! -f "$BUILD_DIR/CMakeCache.txt" ] && command -v ninja >/dev/null 2>&1; then
-        cmake_args+=(-G Ninja)
-    fi
+        local -a cmake_args=(
+            -S "$ROOT"
+            -B "$BUILD_DIR"
+            -DCMAKE_BUILD_TYPE=Release
+            -DBUILD_DOCS=OFF
+            -DBUILD_TESTS=ON
+            -DCMAKE_INSTALL_PREFIX="$PREFIX"
+            -DSUNSHINE_ASSETS_DIR="share/sunbeam/assets"
+            -DSUNSHINE_EXECUTABLE_PATH="$BIN_TARGET"
+        )
+        if [ ! -f "$BUILD_DIR/CMakeCache.txt" ] && command -v ninja >/dev/null 2>&1; then
+            cmake_args+=(-G Ninja)
+        fi
 
-    local -a cmake_env=()
-    if [ -x /opt/cuda/bin/nvcc ]; then
-        echo "  CUDA detected at /opt/cuda (NVENC enabled)."
-        cmake_env=(CUDA_PATH=/opt/cuda)
-        case ":$PATH:" in
-            *:/opt/cuda/bin:*) ;;
-            *) cmake_env+=("PATH=/opt/cuda/bin:$PATH") ;;
-        esac
-    else
-        echo "  CUDA not found at /opt/cuda (building without CUDA/NVENC)."
-        cmake_args+=(-DSUNSHINE_ENABLE_CUDA=OFF -DCUDA_FAIL_ON_MISSING=OFF)
-    fi
+        local -a cmake_env=()
+        if [ -x /opt/cuda/bin/nvcc ]; then
+            echo "  CUDA detected at /opt/cuda (NVENC enabled)."
+            cmake_env=(CUDA_PATH=/opt/cuda)
+            case ":$PATH:" in
+                *:/opt/cuda/bin:*) ;;
+                *) cmake_env+=("PATH=/opt/cuda/bin:$PATH") ;;
+            esac
+        else
+            echo "  CUDA not found at /opt/cuda (building without CUDA/NVENC)."
+            cmake_args+=(-DSUNSHINE_ENABLE_CUDA=OFF -DCUDA_FAIL_ON_MISSING=OFF)
+        fi
 
-    local need_configure=1
-    if [ -f "$BUILD_DIR/CMakeCache.txt" ] \
-        && grep -Fqx "CMAKE_INSTALL_PREFIX:PATH=$PREFIX" "$BUILD_DIR/CMakeCache.txt"; then
-        need_configure=0
+        local need_configure=1
+        if [ -f "$BUILD_DIR/CMakeCache.txt" ] \
+            && grep -Fqx "CMAKE_INSTALL_PREFIX:PATH=$PREFIX" "$BUILD_DIR/CMakeCache.txt"; then
+            need_configure=0
+        fi
+        if [ "$need_configure" = 1 ]; then
+            run env -C "$ROOT" "${cmake_env[@]}" nice -n 10 cmake "${cmake_args[@]}"
+        else
+            echo "  CMake build directory already configured for $PREFIX."
+        fi
+        local -a build_targets=(sunshine test_sunshine)
+        if webui_needs_build; then
+            build_targets+=(web-ui)
+        else
+            echo "  Web UI is up to date (skipping npm ci / web-ui rebuild)."
+        fi
+        run env -C "$ROOT" nice -n 10 cmake --build "$BUILD_DIR" --target "${build_targets[@]}" -j "$JOBS"
     fi
-    if [ "$need_configure" = 1 ]; then
-        run env -C "$ROOT" "${cmake_env[@]}" nice -n 10 cmake "${cmake_args[@]}"
-    else
-        echo "  CMake build directory already configured for $PREFIX."
-    fi
-    local -a build_targets=(sunshine test_sunshine)
-    if webui_needs_build; then
-        build_targets+=(web-ui)
-    else
-        echo "  Web UI is up to date (skipping npm ci / web-ui rebuild)."
-    fi
-    run env -C "$ROOT" nice -n 10 cmake --build "$BUILD_DIR" --target "${build_targets[@]}" -j "$JOBS"
 
     local -a stage_args=(
         --skip-build
@@ -242,17 +280,37 @@ install_sunbeam() {
 
 setup_capture_and_input() {
     step "Configuring screen capture and input access"
+    if [ -d "$APPS_DIR" ]; then
+        local stale
+        for stale in "$APPS_DIR"/dev.lizardbyte.app.Sunshine.kwin*.desktop; do
+            [ -f "$stale" ] || continue
+            [ "$stale" = "$KWIN_DESKTOP" ] && continue
+            if grep -Fqx "Exec=$BIN_TARGET" "$stale" 2>/dev/null; then
+                echo "  Removing duplicate KWin permission file: $stale"
+                run rm -f "$stale"
+            fi
+        done
+    fi
+
     local kwin_entry
     kwin_entry="[Desktop Entry]
-Exec=$BIN_TARGET
-X-KDE-Wayland-Interfaces=zkde_screencast_unstable_v1
 Type=Application
-Name=dev.lizardbyte.app.Sunshine-kwin-wayland-permission
-Comment=Sunbeam KWin screencast permission
+Name=Sunbeam KWin Screencast Permission
+Comment=Allows Sunbeam to capture displays, create KDE virtual outputs, and inject KWin input for Dual Cursor Memory and Isolated Desktop
+Exec=$BIN_TARGET
 NoDisplay=true
+X-KDE-Wayland-Interfaces=zkde_screencast_unstable_v1,org_kde_kwin_fake_input
 "
     write_file "$KWIN_DESKTOP" "$kwin_entry"
+    if command -v kbuildsycoca6 >/dev/null 2>&1; then
+        if [ "$dry_run" = 1 ]; then
+            echo "  [dry-run] kbuildsycoca6"
+        else
+            kbuildsycoca6 >/dev/null 2>&1 || true
+        fi
+    fi
     echo "  KWin Wayland capture (.desktop permission): $KWIN_DESKTOP"
+    echo "    Grants zkde_screencast_unstable_v1 and org_kde_kwin_fake_input (capture, virtual outputs, Dual Cursor Memory, Isolated Desktop)."
     echo "    Needs no sudo/setcap and survives staged updates because the binary stays at $BIN_TARGET."
     echo "  Optional KMS capture (pre-login / non-KWin): run after install and after each staged update"
     echo "  (replacing the binary clears file capabilities; leave unset to use KWin/Portal capture):"
@@ -299,7 +357,15 @@ WantedBy=graphical-session.target
     fi
 
     local stock
+    local deferred_handover=0
     for stock in app-dev.lizardbyte.app.Sunshine.service sunshine.service; do
+        if systemctl --user is-active "$stock" >/dev/null 2>&1 && has_active_stream; then
+            echo "  Warning: $stock is active with a connected stream; skipping handover to avoid interrupting the live stream." >&2
+            echo "  The update is staged in $STATE_DIR/staged-update.json — use Moonbeam's Restart & Reconnect," >&2
+            echo "  or re-run this installer after disconnecting to switch to $UNIT_NAME." >&2
+            deferred_handover=1
+            continue
+        fi
         if systemctl --user is-enabled "$stock" >/dev/null 2>&1 || systemctl --user is-active "$stock" >/dev/null 2>&1; then
             echo "  Disabling stock Sunshine unit ($stock) so it does not conflict with Sunbeam."
             run systemctl --user disable --now "$stock"
@@ -307,8 +373,15 @@ WantedBy=graphical-session.target
     done
 
     run systemctl --user daemon-reload
+    if [ "$deferred_handover" = 1 ]; then
+        return 0
+    fi
     if systemctl --user is-active "$UNIT_NAME" >/dev/null 2>&1; then
         if [ "$do_restart" = 1 ]; then
+            if has_active_stream; then
+                echo "Refusing to restart: an active stream is connected. Use Moonbeam's Restart & Reconnect instead." >&2
+                exit 1
+            fi
             run systemctl --user restart "$UNIT_NAME"
         else
             echo "  $UNIT_NAME is already running; not restarting to avoid interrupting a live stream."
@@ -361,76 +434,133 @@ configure_config() {
     [ -n "$lan_ip" ] && [ "$lan_ip" != "$ts_ip" ] && ips+=("$lan_ip")
     if [ "${#ips[@]}" -eq 0 ]; then
         echo "  No LAN or Tailscale IPv4 address detected; leaving csrf_allowed_origins unchanged."
-        return 0
+    fi
+
+    local kde_wayland=0
+    if is_kde_wayland; then
+        kde_wayland=1
     fi
 
     local py="python3"
     command -v "$py" >/dev/null 2>&1 || py="python"
     if ! command -v "$py" >/dev/null 2>&1; then
-        echo "  python3 not found; skipping csrf_allowed_origins update in $CONFIG_DIR/sunshine.conf."
+        echo "  python3 not found; skipping sunshine.conf updates in $CONFIG_DIR/sunshine.conf."
         return 0
     fi
 
-    "$py" - "$CONFIG_DIR/sunshine.conf" "$dry_run" "${ips[@]}" <<'PY'
+    "$py" - "$CONFIG_DIR/sunshine.conf" "$dry_run" "$kde_wayland" "$clean_legacy_streamscreen" "${ips[@]}" <<'PY'
+import json
 import os
 import sys
 
 conf_path = sys.argv[1]
 dry_run = sys.argv[2] == "1"
-ips = sys.argv[3:]
+is_kde_wayland = sys.argv[3] == "1"
+clean_legacy = sys.argv[4] == "1"
+ips = sys.argv[5:]
 
 lines = []
 if os.path.isfile(conf_path):
     with open(conf_path, "r", encoding="utf-8") as f:
         lines = f.read().splitlines()
 
+changed = False
+
+# 1. Default to capture = kwin on KDE Wayland when capture is not already set.
+has_capture = False
 port = 47989
 csrf_idx = None
-existing = []
+existing_origins = []
 for i, raw in enumerate(lines):
     s = raw.strip()
     if not s or s.startswith("#") or "=" not in s:
         continue
     key, val = (p.strip() for p in s.split("=", 1))
-    if key == "port":
+    if key == "capture":
+        has_capture = True
+    elif key == "port":
         try:
             port = int(val)
         except ValueError:
             pass
     elif key == "csrf_allowed_origins":
         csrf_idx = i
-        existing = [item.strip() for item in val.split(",") if item.strip()]
+        existing_origins = [item.strip() for item in val.split(",") if item.strip()]
 
-web_port = port + 1
-candidates = [f"https://{ip}:{web_port}" for ip in ips]
-merged = list(existing)
-added = []
-for origin in candidates:
-    if origin not in merged:
-        merged.append(origin)
-        added.append(origin)
+if is_kde_wayland and not has_capture:
+    lines.append("capture = kwin")
+    changed = True
+    prefix = "[dry-run] " if dry_run else ""
+    print(f"  {prefix}Add 'capture = kwin' to {conf_path} (KDE Wayland virtual display default)")
 
-if not added:
-    print(f"  csrf_allowed_origins already allows: {', '.join(candidates)}")
-    sys.exit(0)
+# 2. Optional legacy StreamScreen global_prep_cmd cleanup.
+if clean_legacy:
+    new_lines = []
+    removed_legacy = False
+    for raw in lines:
+        s = raw.strip()
+        if s and not s.startswith("#") and "=" in s:
+            k, v = s.split("=", 1)
+            if k.strip() == "global_prep_cmd":
+                try:
+                    entries = json.loads(v.strip())
+                    if isinstance(entries, list):
+                        filtered = [
+                            e for e in entries
+                            if not (
+                                isinstance(e, dict)
+                                and (
+                                    "stream-start.sh" in str(e.get("do", ""))
+                                    or "stream-stop.sh" in str(e.get("undo", ""))
+                                )
+                            )
+                        ]
+                        if len(filtered) != len(entries):
+                            changed = True
+                            removed_legacy = True
+                            prefix = "[dry-run] " if dry_run else ""
+                            print(f"  {prefix}Remove legacy StreamScreen entry from global_prep_cmd in {conf_path}")
+                            if filtered:
+                                new_lines.append("global_prep_cmd = " + json.dumps(filtered, separators=(",", ":")))
+                            continue
+                except json.JSONDecodeError:
+                    pass
+        new_lines.append(raw)
+    if removed_legacy:
+        lines = new_lines
 
-new_line = f"csrf_allowed_origins = {','.join(merged)}"
-if dry_run:
-    print(f"  [dry-run] update {conf_path}: add to csrf_allowed_origins: {', '.join(added)}")
-    print(f"  [dry-run]   -> {new_line}")
-    sys.exit(0)
+# 3. Merge LAN and Tailscale origins into csrf_allowed_origins.
+if ips:
+    web_port = port + 1
+    candidates = [f"https://{ip}:{web_port}" for ip in ips]
+    merged = list(existing_origins)
+    added = []
+    for origin in candidates:
+        if origin not in merged:
+            merged.append(origin)
+            added.append(origin)
 
-if csrf_idx is not None:
-    lines[csrf_idx] = new_line
-else:
-    lines.append(new_line)
+    if not added:
+        print(f"  csrf_allowed_origins already allows: {', '.join(candidates)}")
+    else:
+        new_line = f"csrf_allowed_origins = {','.join(merged)}"
+        changed = True
+        if dry_run:
+            print(f"  [dry-run] update {conf_path}: add to csrf_allowed_origins: {', '.join(added)}")
+            print(f"  [dry-run]   -> {new_line}")
+        else:
+            if csrf_idx is not None:
+                lines[csrf_idx] = new_line
+            else:
+                lines.append(new_line)
+            print(f"  Updated {conf_path}: added to csrf_allowed_origins: {', '.join(added)}")
 
-os.makedirs(os.path.dirname(conf_path), exist_ok=True)
-tmp_path = f"{conf_path}.tmp.{os.getpid()}"
-with open(tmp_path, "w", encoding="utf-8") as f:
-    f.write("\n".join(lines) + "\n")
-os.replace(tmp_path, conf_path)
-print(f"  Updated {conf_path}: added to csrf_allowed_origins: {', '.join(added)}")
+if changed and not dry_run:
+    os.makedirs(os.path.dirname(conf_path), exist_ok=True)
+    tmp_path = f"{conf_path}.tmp.{os.getpid()}"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + ("\n" if lines else ""))
+    os.replace(tmp_path, conf_path)
 PY
 }
 
@@ -515,10 +645,9 @@ uninstall_sunbeam() {
     run rm -rf "$ASSETS_TARGET"
 
     # Remove any temporary KWin permission files created by kwingrab.cpp for this binary.
-    local app_dir="$PREFIX/share/applications"
-    if [ -d "$app_dir" ]; then
+    if [ -d "$APPS_DIR" ]; then
         local f
-        for f in "$app_dir"/dev.lizardbyte.app.Sunshine.kwin*.desktop; do
+        for f in "$APPS_DIR"/dev.lizardbyte.app.Sunshine.kwin*.desktop; do
             [ -f "$f" ] || continue
             if grep -Fqx "Exec=$BIN_TARGET" "$f" 2>/dev/null; then
                 run rm -f "$f"
