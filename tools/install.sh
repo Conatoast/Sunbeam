@@ -1,0 +1,420 @@
+#!/usr/bin/env bash
+# Install, update, or uninstall Sunbeam (Linux host) and Moonbeam (Android APK).
+#
+#   tools/install.sh [options]
+#
+# Options:
+#   --dry-run                Show every step without modifying files, building, or touching services
+#   --prefix <dir>           Install prefix for binary, assets, and desktop entry (default: $HOME/.local)
+#   --build-dir <dir>        Sunbeam CMake build directory (default: <repo>/build)
+#   --state-dir <dir>        Sunbeam state directory (default: $XDG_STATE_HOME/sunbeam or $HOME/.local/state/sunbeam;
+#                            defaults to <prefix>/state/sunbeam when --prefix is set)
+#   --systemd-dir <dir>      Systemd user unit directory (default: $XDG_CONFIG_HOME/systemd/user or $HOME/.config/systemd/user;
+#                            defaults to <prefix>/config/systemd/user when --prefix is set)
+#   --config-dir <dir>       Sunbeam/Sunshine config directory (default: $XDG_CONFIG_HOME/sunshine or $HOME/.config/sunshine)
+#   --moonbeam-dir <dir>     Moonbeam checkout path (default: <repo>/../Moonbeam)
+#   --android-home <dir>     Android SDK directory (default: ${ANDROID_HOME:-$HOME/Android/Sdk})
+#   --no-sunbeam             Skip building and installing Sunbeam
+#   --no-moonbeam            Skip building and installing Moonbeam
+#   --no-service             Skip systemd user service actions (disable/enable/start/restart)
+#   --skip-tests             Skip running Sunbeam unit tests during staging
+#   --jobs <n>               Max parallel build jobs (default: 8)
+#   --uninstall              Remove the service, binary, assets, state manifest, and KWin desktop entry
+#   --purge-config           With --uninstall, also delete config and pairings (<config-dir>)
+#   -h, --help               Show this help
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+NDK_VERSION="29.0.14206865"
+
+PREFIX="$HOME/.local"
+custom_prefix=0
+BUILD_DIR="$ROOT/build"
+STATE_DIR=""
+SYSTEMD_DIR=""
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/sunshine"
+MOONBEAM_DIR="$(cd "$ROOT/.." && pwd)/Moonbeam"
+ANDROID_SDK="${ANDROID_HOME:-$HOME/Android/Sdk}"
+JOBS=8
+
+dry_run=0
+do_sunbeam=1
+do_moonbeam=1
+do_service=1
+skip_tests=0
+do_uninstall=0
+purge_config=0
+
+die() { echo "Error: $*" >&2; exit 1; }
+step() { printf '\n==> %s\n' "$*"; }
+
+run() {
+    if [ "$dry_run" = 1 ]; then
+        printf '  [dry-run] '
+        printf '%q ' "$@"
+        printf '\n'
+    else
+        "$@"
+    fi
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --dry-run) dry_run=1; shift ;;
+        --prefix) [ $# -ge 2 ] || die "--prefix requires a path"; PREFIX="$2"; custom_prefix=1; shift 2 ;;
+        --build-dir) [ $# -ge 2 ] || die "--build-dir requires a path"; BUILD_DIR="$2"; shift 2 ;;
+        --state-dir) [ $# -ge 2 ] || die "--state-dir requires a path"; STATE_DIR="$2"; shift 2 ;;
+        --systemd-dir) [ $# -ge 2 ] || die "--systemd-dir requires a path"; SYSTEMD_DIR="$2"; shift 2 ;;
+        --config-dir) [ $# -ge 2 ] || die "--config-dir requires a path"; CONFIG_DIR="$2"; shift 2 ;;
+        --moonbeam-dir) [ $# -ge 2 ] || die "--moonbeam-dir requires a path"; MOONBEAM_DIR="$2"; shift 2 ;;
+        --android-home) [ $# -ge 2 ] || die "--android-home requires a path"; ANDROID_SDK="$2"; shift 2 ;;
+        --no-sunbeam) do_sunbeam=0; shift ;;
+        --no-moonbeam) do_moonbeam=0; shift ;;
+        --no-service) do_service=0; shift ;;
+        --skip-tests) skip_tests=1; shift ;;
+        --jobs) [ $# -ge 2 ] || die "--jobs requires a number"; JOBS="$2"; shift 2 ;;
+        --uninstall) do_uninstall=1; shift ;;
+        --purge-config) purge_config=1; shift ;;
+        -h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
+        *) die "Unknown option: $1 (see --help)" ;;
+    esac
+done
+
+[[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || die "--jobs must be a positive integer"
+
+if [ -z "$STATE_DIR" ]; then
+    if [ "$custom_prefix" = 1 ]; then
+        STATE_DIR="$PREFIX/state/sunbeam"
+    else
+        STATE_DIR="${SUNBEAM_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/sunbeam}"
+    fi
+fi
+if [ -z "$SYSTEMD_DIR" ]; then
+    if [ "$custom_prefix" = 1 ]; then
+        SYSTEMD_DIR="$PREFIX/config/systemd/user"
+    else
+        SYSTEMD_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+    fi
+fi
+
+BIN_TARGET="$PREFIX/bin/sunbeam"
+ASSETS_TARGET="$PREFIX/share/sunbeam/assets"
+KWIN_DESKTOP="$PREFIX/share/applications/dev.lizardbyte.app.Sunshine.kwin.desktop"
+UNIT_NAME="sunbeam.service"
+UNIT_PATH="$SYSTEMD_DIR/$UNIT_NAME"
+
+write_file() {
+    local dest="$1"
+    local content="$2"
+    if [ "$dry_run" = 1 ]; then
+        echo "  [dry-run] write $dest"
+        return
+    fi
+    mkdir -p "$(dirname "$dest")"
+    printf '%s' "$content" > "$dest"
+}
+
+check_packages() {
+    step "Checking system packages"
+    if ! command -v pacman >/dev/null 2>&1; then
+        echo "  pacman not found; skipping Arch package check (ensure build/runtime deps from docs/sunbeam_install.md are installed)."
+        return 0
+    fi
+
+    local -a pkgs=()
+    if [ "$do_sunbeam" = 1 ]; then
+        pkgs+=(
+            at-spi2-core avahi cmake curl gcc git libcap libdrm libevdev
+            libpipewire libpulse libva libx11 libxcb libxfixes libxrandr libxtst
+            miniupnpc ninja nodejs npm numactl openssl opus pkgconf
+            python python-jinja qt6-base qt6-svg shaderc vulkan-icd-loader wayland
+        )
+        if [ -e /dev/nvidia0 ] && [ ! -x /opt/cuda/bin/nvcc ]; then
+            pkgs+=(cuda)
+        fi
+    fi
+
+    local -a missing=()
+    local p
+    for p in "${pkgs[@]}"; do
+        pacman -Q "$p" >/dev/null 2>&1 || missing+=("$p")
+    done
+
+    if [ "$do_moonbeam" = 1 ] && ! command -v java >/dev/null 2>&1; then
+        missing+=(jdk17-openjdk)
+    fi
+
+    if [ "${#missing[@]}" -gt 0 ]; then
+        echo "  Missing packages: ${missing[*]}"
+        echo "  Install them first with:"
+        echo "    sudo pacman -S --needed ${missing[*]}"
+        if [ "$dry_run" = 0 ]; then
+            exit 1
+        fi
+    else
+        echo "  All required system packages are installed."
+    fi
+
+    if [ "$do_moonbeam" = 1 ] && ! command -v adb >/dev/null 2>&1; then
+        echo "  Optional: install android-tools for adb phone installation (sudo pacman -S --needed android-tools)."
+    fi
+}
+
+install_sunbeam() {
+    step "Building and staging Sunbeam"
+    if [ ! -f "$ROOT/third-party/lizardbyte-common/CMakeLists.txt" ]; then
+        run git -C "$ROOT" submodule update --init --recursive --depth 1 third-party/lizardbyte-common
+    else
+        echo "  Submodule third-party/lizardbyte-common is ready."
+    fi
+
+    local -a cmake_args=(
+        -S "$ROOT"
+        -B "$BUILD_DIR"
+        -DCMAKE_BUILD_TYPE=Release
+        -DBUILD_DOCS=OFF
+        -DBUILD_TESTS=ON
+        -DCMAKE_INSTALL_PREFIX="$PREFIX"
+        -DSUNSHINE_ASSETS_DIR="share/sunbeam/assets"
+        -DSUNSHINE_EXECUTABLE_PATH="$BIN_TARGET"
+    )
+    if [ ! -f "$BUILD_DIR/CMakeCache.txt" ] && command -v ninja >/dev/null 2>&1; then
+        cmake_args+=(-G Ninja)
+    fi
+
+    local -a cmake_env=()
+    if [ -x /opt/cuda/bin/nvcc ]; then
+        echo "  CUDA detected at /opt/cuda (NVENC enabled)."
+        cmake_env=(CUDA_PATH=/opt/cuda)
+        case ":$PATH:" in
+            *:/opt/cuda/bin:*) ;;
+            *) cmake_env+=("PATH=/opt/cuda/bin:$PATH") ;;
+        esac
+    else
+        echo "  CUDA not found at /opt/cuda (building without CUDA/NVENC)."
+        cmake_args+=(-DSUNSHINE_ENABLE_CUDA=OFF -DCUDA_FAIL_ON_MISSING=OFF)
+    fi
+
+    local need_configure=1
+    if [ -f "$BUILD_DIR/CMakeCache.txt" ] \
+        && grep -Fqx "CMAKE_INSTALL_PREFIX:PATH=$PREFIX" "$BUILD_DIR/CMakeCache.txt"; then
+        need_configure=0
+    fi
+    if [ "$need_configure" = 1 ]; then
+        run env -C "$ROOT" "${cmake_env[@]}" nice -n 10 cmake "${cmake_args[@]}"
+    else
+        echo "  CMake build directory already configured for $PREFIX."
+    fi
+    run env -C "$ROOT" nice -n 10 cmake --build "$BUILD_DIR" --target sunshine test_sunshine web-ui -j "$JOBS"
+
+    local -a stage_args=(
+        --skip-build
+        --build-dir "$BUILD_DIR"
+        --target "$BIN_TARGET"
+        --assets-target "$ASSETS_TARGET"
+    )
+    [ "$skip_tests" = 1 ] && stage_args+=(--skip-test)
+    run env "SUNBEAM_STATE_DIR=$STATE_DIR" "$ROOT/tools/stage.sh" "${stage_args[@]}"
+}
+
+setup_capture_and_input() {
+    step "Configuring screen capture and input access"
+    local kwin_entry
+    kwin_entry="[Desktop Entry]
+Exec=$BIN_TARGET
+X-KDE-Wayland-Interfaces=zkde_screencast_unstable_v1
+Type=Application
+Name=dev.lizardbyte.app.Sunshine-kwin-wayland-permission
+Comment=Sunbeam KWin screencast permission
+NoDisplay=true
+"
+    write_file "$KWIN_DESKTOP" "$kwin_entry"
+    echo "  KWin Wayland capture (.desktop permission): $KWIN_DESKTOP"
+    echo "    Needs no sudo/setcap and survives staged updates because the binary stays at $BIN_TARGET."
+    echo "  Optional KMS capture (pre-login / non-KWin): run after install and after each staged update"
+    echo "  (replacing the binary clears file capabilities; leave unset to use KWin/Portal capture):"
+    echo "    sudo setcap cap_sys_admin,cap_sys_nice+p $BIN_TARGET"
+
+    if [ -f /usr/lib/udev/rules.d/60-sunshine.rules ] || [ -f /etc/udev/rules.d/60-sunshine.rules ]; then
+        echo "  Input udev rules (60-sunshine.rules) are already installed."
+    else
+        echo "  Input udev rules not found (/dev/uinput, /dev/uhid). Run once with sudo:"
+        echo "    sudo install -Dm644 $ROOT/src_assets/linux/misc/60-sunshine.rules /etc/udev/rules.d/60-sunshine.rules"
+        echo "    sudo install -Dm644 $ROOT/src_assets/linux/misc/60-sunshine.conf /etc/modules-load.d/60-sunshine.conf"
+        echo "    sudo udevadm control --reload-rules && sudo udevadm trigger && sudo modprobe uhid uinput"
+    fi
+}
+
+setup_service() {
+    step "Setting up systemd user service ($UNIT_NAME)"
+    local unit_content
+    unit_content="[Unit]
+Description=Sunbeam self-hosted game stream host
+StartLimitIntervalSec=500
+StartLimitBurst=5
+After=graphical-session.target xdg-desktop-autostart.target xdg-desktop-portal.service
+
+[Service]
+ExecStartPre=/bin/sleep 5
+ExecStart=$BIN_TARGET
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=graphical-session.target
+"
+    write_file "$UNIT_PATH" "$unit_content"
+
+    if [ "$do_service" = 0 ]; then
+        echo "  Skipping systemctl actions (--no-service). Unit written to $UNIT_PATH."
+        return 0
+    fi
+
+    if ! command -v systemctl >/dev/null 2>&1; then
+        echo "  systemctl not found; start Sunbeam manually with: $BIN_TARGET"
+        return 0
+    fi
+
+    local stock
+    for stock in app-dev.lizardbyte.app.Sunshine.service sunshine.service; do
+        if systemctl --user is-enabled "$stock" >/dev/null 2>&1 || systemctl --user is-active "$stock" >/dev/null 2>&1; then
+            echo "  Disabling stock Sunshine unit ($stock) so it does not conflict with Sunbeam."
+            run systemctl --user disable --now "$stock"
+        fi
+    done
+
+    run systemctl --user daemon-reload
+    if systemctl --user is-active "$UNIT_NAME" >/dev/null 2>&1; then
+        run systemctl --user restart "$UNIT_NAME"
+    else
+        run systemctl --user enable --now "$UNIT_NAME"
+    fi
+}
+
+report_config() {
+    step "Checking Sunbeam settings and pairings"
+    if [ -f "$CONFIG_DIR/sunshine_state.json" ] || [ -f "$CONFIG_DIR/sunshine.conf" ]; then
+        echo "  Existing Sunshine config/pairings found in $CONFIG_DIR."
+        echo "  Sunbeam reads $CONFIG_DIR directly, so existing settings and pairings carry over unchanged."
+    else
+        echo "  No existing config in $CONFIG_DIR; Sunbeam will create it on first start (web UI: https://localhost:47990)."
+    fi
+}
+
+install_moonbeam() {
+    step "Building Moonbeam Android APK"
+    if [ ! -x "$MOONBEAM_DIR/gradlew" ] || [ ! -f "$MOONBEAM_DIR/app/build.gradle" ]; then
+        die "Moonbeam checkout not found at $MOONBEAM_DIR (pass --moonbeam-dir <path> or --no-moonbeam)"
+    fi
+
+    local ndk_dir="$ANDROID_SDK/ndk/$NDK_VERSION"
+    if [ ! -d "$ANDROID_SDK" ] || [ ! -d "$ndk_dir" ]; then
+        echo "  Android SDK ($ANDROID_SDK) or NDK $NDK_VERSION ($ndk_dir) is missing."
+        echo "  Set ANDROID_HOME or pass --android-home <dir> once NDK $NDK_VERSION is installed."
+        [ "$dry_run" = 1 ] || exit 1
+    else
+        echo "  Android SDK: $ANDROID_SDK (NDK $NDK_VERSION found)"
+    fi
+
+    if [ ! -f "$MOONBEAM_DIR/app/src/main/jni/moonlight-core/moonlight-common-c/src/Limelight.h" ]; then
+        run git -C "$MOONBEAM_DIR" submodule update --init --recursive --depth 1
+    else
+        echo "  Moonbeam submodule moonlight-common-c is ready."
+    fi
+
+    # nonRootRelease uses com.joshpefinis.moonbeam ("Moonbeam", minified) signed with the local
+    # ~/.android/debug.keystore via signingConfigs.debug, so it installs without Josh's private key.
+    run env "ANDROID_HOME=$ANDROID_SDK" nice -n 10 \
+        "$MOONBEAM_DIR/gradlew" -p "$MOONBEAM_DIR" assembleNonRootRelease \
+        "--max-workers=$JOBS" "-Porg.gradle.workers.max=$JOBS"
+
+    local apk="$MOONBEAM_DIR/app/build/outputs/apk/nonRoot/release/app-nonRoot-release.apk"
+    echo "  APK: $apk"
+
+    if command -v adb >/dev/null 2>&1; then
+        local -a devices=()
+        mapfile -t devices < <(adb devices 2>/dev/null | awk 'NR > 1 && $2 == "device" { print $1 }')
+        if [ "${#devices[@]}" -eq 1 ]; then
+            echo "  Connected Android device: ${devices[0]}"
+            run adb -s "${devices[0]}" install -r "$apk"
+            return 0
+        elif [ "${#devices[@]}" -gt 1 ]; then
+            echo "  Multiple Android devices connected; install manually to the target phone:"
+            local d
+            for d in "${devices[@]}"; do
+                echo "    adb -s $d install -r $apk"
+            done
+            return 0
+        fi
+    fi
+
+    echo "  No Android phone connected via adb. To install on your phone:"
+    echo "    1. Connect over USB (USB debugging on) or Wireless debugging:"
+    echo "         adb pair <phone-ip>:<pair-port>"
+    echo "         adb connect <phone-ip>:<port>"
+    echo "    2. Run:"
+    echo "         adb install -r $apk"
+    echo "    (Or copy the APK to the phone and open it to install.)"
+}
+
+uninstall_sunbeam() {
+    step "Uninstalling Sunbeam"
+    if [ "$do_service" = 1 ] && command -v systemctl >/dev/null 2>&1; then
+        if systemctl --user is-enabled "$UNIT_NAME" >/dev/null 2>&1 || systemctl --user is-active "$UNIT_NAME" >/dev/null 2>&1; then
+            run systemctl --user disable --now "$UNIT_NAME"
+        fi
+    fi
+
+    if [ -e "$UNIT_PATH" ]; then
+        run rm -f "$UNIT_PATH"
+        if [ "$do_service" = 1 ] && command -v systemctl >/dev/null 2>&1; then
+            run systemctl --user daemon-reload
+        fi
+    fi
+
+    run rm -f "$BIN_TARGET" "$KWIN_DESKTOP" "$STATE_DIR/staged-update.json"
+    run rm -rf "$ASSETS_TARGET"
+
+    # Remove any temporary KWin permission files created by kwingrab.cpp for this binary.
+    local app_dir="$PREFIX/share/applications"
+    if [ -d "$app_dir" ]; then
+        local f
+        for f in "$app_dir"/dev.lizardbyte.app.Sunshine.kwin*.desktop; do
+            [ -f "$f" ] || continue
+            if grep -Fqx "Exec=$BIN_TARGET" "$f" 2>/dev/null; then
+                run rm -f "$f"
+            fi
+        done
+    fi
+
+    if [ "$dry_run" = 0 ]; then
+        rmdir "$PREFIX/share/sunbeam" 2>/dev/null || true
+        rmdir "$STATE_DIR" 2>/dev/null || true
+    fi
+
+    if [ "$purge_config" = 1 ]; then
+        echo "  Removing config and pairings (--purge-config): $CONFIG_DIR"
+        run rm -rf "$CONFIG_DIR"
+    else
+        echo "  Kept config and pairings in $CONFIG_DIR (pass --purge-config to remove them)."
+    fi
+}
+
+if [ "$do_uninstall" = 1 ]; then
+    uninstall_sunbeam
+    exit 0
+fi
+
+check_packages
+if [ "$do_sunbeam" = 1 ]; then
+    install_sunbeam
+    setup_capture_and_input
+    setup_service
+    report_config
+fi
+if [ "$do_moonbeam" = 1 ]; then
+    install_moonbeam
+fi
+
+step "Done"

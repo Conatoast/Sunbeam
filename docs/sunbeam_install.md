@@ -1,0 +1,45 @@
+# Installing Sunbeam and Moonbeam (Linux)
+
+`tools/install.sh` builds and installs the Sunbeam Linux host (with its systemd user service) and builds the Moonbeam Android APK from a local checkout. Re-running it updates an existing installation.
+
+## Quick start
+
+```bash
+# Preview every step on this PC without changing anything
+./tools/install.sh --dry-run
+
+# Install or update Sunbeam and Moonbeam (defaults to ../Moonbeam)
+./tools/install.sh
+```
+
+Useful flags:
+
+- `--dry-run`: checks packages, capture/udev status, systemd units, config, SDK/NDK, and `adb`, and prints every command without modifying anything.
+- `--prefix <dir>`: install into a custom prefix instead of `~/.local` (also isolates state and systemd unit paths under `<dir>` unless overridden).
+- `--moonbeam-dir <dir>` / `--no-moonbeam`: point at a Moonbeam checkout (default: `../Moonbeam`) or skip the APK.
+- `--android-home <dir>`: Android SDK path (default: `$ANDROID_HOME` or `~/Android/Sdk`, requiring NDK `29.0.14206865`).
+- `--no-sunbeam` / `--no-service` / `--skip-tests` / `--jobs <n>`: narrow what runs (builds default to `nice -n 10` and `-j 8`).
+- `--uninstall` (with optional `--purge-config`): stops and removes `sunbeam.service`, `~/.local/bin/sunbeam`, `~/.local/share/sunbeam/assets`, `~/.local/state/sunbeam/staged-update.json`, and the KWin permission desktop entry. Config and pairings in `~/.config/sunshine` are kept unless `--purge-config` is passed.
+
+## System packages
+
+The script never runs `sudo`. On Arch/CachyOS it checks required build and runtime packages (including `at-spi2-core` for KDE auto-keyboard focus detection, `qt6-base`/`qt6-svg` for the tray icon, `libpipewire`/`wayland` for capture, and `cuda` when an NVIDIA GPU is present without `/opt/cuda`) and prints a single `sudo pacman -S --needed ...` command if anything is missing. Boost falls back to CMake's pinned CPM build automatically when static Boost libraries are not installed.
+
+## Screen capture and staged updates
+
+On KDE Plasma Wayland, Sunbeam supports three Wayland-compatible capture backends (auto-probed in `src/platform/linux/misc.cpp` in order `kms` → `kwin` → `portal`):
+
+- **KWin ScreenCast (`kwin`, recommended):** connects directly to `zkde_screencast_unstable_v1` + PipeWire. It needs **no `sudo` or file capabilities** — only a user `.desktop` entry with `X-KDE-Wayland-Interfaces=zkde_screencast_unstable_v1` and `Exec=<path to sunbeam>`, which the installer writes to `~/.local/share/applications/dev.lizardbyte.app.Sunshine.kwin.desktop`. Because `tools/stage.sh` replaces `~/.local/bin/sunbeam` at the same path, KWin capture keeps working after staged updates with no `sudo`.
+- **XDG Desktop Portal (`portal`):** also needs no `sudo` or capabilities; prompts once and stores a restore token in `~/.config/sunshine/portal_token.kde`.
+- **DRM/KMS (`kms`):** direct framebuffer capture (works before login), but requires `sudo setcap cap_sys_admin,cap_sys_nice+p ~/.local/bin/sunbeam`. Replacing the binary during a staged update creates a new file that loses its capabilities, so KMS requires re-running `setcap` after each update (or leaving capture on auto/KWin so KDE falls back cleanly).
+
+Virtual mouse/keyboard/gamepad injection also needs read/write access to `/dev/uinput` and `/dev/uhid`. If `/usr/lib/udev/rules.d/60-sunshine.rules` (or `/etc/udev/rules.d/60-sunshine.rules`) is missing, the installer prints the one-time `sudo` commands to install `src_assets/linux/misc/60-sunshine.rules` and `60-sunshine.conf`.
+
+## Systemd service, settings, and pairings
+
+- **Service:** installed to `~/.config/systemd/user/sunbeam.service` (wanted by `graphical-session.target`), running `~/.local/bin/sunbeam`. If stock Sunshine's user unit (`app-dev.lizardbyte.app.Sunshine.service` / `sunshine.service`) is enabled or active, the installer disables it so the two do not fight over ports. Staged updates re-exec in place (`execv`), so systemd keeps tracking the service across updates.
+- **Settings and pairings:** Sunbeam reads `~/.config/sunshine` (`sunshine.conf`, `sunshine_state.json`, `credentials/`, `apps.json`), so an existing Sunshine setup carries over automatically.
+
+## Moonbeam APK
+
+The installer builds `assembleNonRootRelease` (`com.joshpefinis.moonbeam`, label `Moonbeam`, R8-minified). In Moonbeam's `app/build.gradle`, `release` uses `signingConfigs.debug` (this PC's `~/.android/debug.keystore`, created automatically by Gradle if absent), so it installs on an unrooted phone without Josh's private signing keys and supports in-place updates from future builds on the same PC. If one phone is connected via `adb` (USB or Wireless Debugging), the installer runs `adb install -r`; otherwise it prints the APK path and install commands.
