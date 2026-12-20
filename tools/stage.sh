@@ -5,11 +5,13 @@
 #
 # Options:
 #   --bump <kind>       Bump sunbeam-version.properties before staging:
-#                         beta   (increment beta, or bump patch and start beta.1 if stable)
-#                         patch  (increment patch, or promote beta to stable)
-#                         minor  (increment minor, patch=0, beta=0)
-#                         major  (increment major, minor=0, patch=0, beta=0)
-#                         stable (set beta=0 on current version)
+#                         beta        (increment beta, or bump patch and start beta.1 if stable)
+#                         minor-beta  (increment minor, patch=0, beta=1)
+#                         major-beta  (increment major, minor=0, patch=0, beta=1)
+#                         patch       (increment patch, or promote beta to stable)
+#                         minor       (increment minor, patch=0, beta=0)
+#                         major       (increment major, minor=0, patch=0, beta=0)
+#                         stable      (set beta=0 on current version)
 #   --notes "<text>"    Release notes shown in Moonbeam's update sheet
 #   --notes-file <f>    Read release notes from file
 #   --target <path>       Staged binary path (default: $HOME/.local/bin/sunbeam)
@@ -93,6 +95,15 @@ if kind == "beta":
     else:
         patch += 1
         beta = 1
+elif kind == "minor-beta":
+    minor += 1
+    patch = 0
+    beta = 1
+elif kind == "major-beta":
+    major += 1
+    minor = 0
+    patch = 0
+    beta = 1
 elif kind == "patch":
     if beta > 0:
         beta = 0
@@ -110,7 +121,7 @@ elif kind == "major":
 elif kind == "stable":
     beta = 0
 else:
-    sys.stderr.write(f"Unknown bump kind: {kind}\n")
+    sys.stderr.write(f"Unknown bump kind: {kind} (expected beta, minor-beta, major-beta, stable, patch, minor, major)\n")
     sys.exit(1)
 
 with open(path, "w", encoding="utf-8") as f:
