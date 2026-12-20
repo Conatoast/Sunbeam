@@ -320,14 +320,118 @@ WantedBy=graphical-session.target
     fi
 }
 
-report_config() {
-    step "Checking Sunbeam settings and pairings"
+detect_tailscale_ip() {
+    local ip=""
+    if command -v tailscale >/dev/null 2>&1; then
+        ip="$(tailscale ip -4 2>/dev/null | head -n 1 || true)"
+    fi
+    if [ -z "$ip" ] && command -v ip >/dev/null 2>&1; then
+        ip="$(ip -4 -o addr show dev tailscale0 scope global 2>/dev/null | awk '{sub(/\/.*/, "", $4); print $4; exit}' || true)"
+    fi
+    printf '%s' "$ip"
+}
+
+detect_lan_ip() {
+    local ts_ip="${1:-}"
+    local ip=""
+    if command -v ip >/dev/null 2>&1; then
+        ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1; i<=NF; i++) if ($i=="src") {print $(i+1); exit}}' || true)"
+        if [ -z "$ip" ] || [ "$ip" = "$ts_ip" ]; then
+            ip="$(ip -4 -o addr show scope global 2>/dev/null | awk -v ts="$ts_ip" '$2 !~ /^(lo|tailscale|docker|br-|virbr|veth)/ {sub(/\/.*/, "", $4); if ($4 != ts) {print $4; exit}}' || true)"
+        fi
+    fi
+    printf '%s' "$ip"
+}
+
+configure_config() {
+    step "Configuring Sunbeam settings, pairings, and web UI origins"
     if [ -f "$CONFIG_DIR/sunshine_state.json" ] || [ -f "$CONFIG_DIR/sunshine.conf" ]; then
         echo "  Existing Sunshine config/pairings found in $CONFIG_DIR."
         echo "  Sunbeam reads $CONFIG_DIR directly, so existing settings and pairings carry over unchanged."
     else
         echo "  No existing config in $CONFIG_DIR; Sunbeam will create it on first start (web UI: https://localhost:47990)."
     fi
+
+    local ts_ip lan_ip
+    ts_ip="$(detect_tailscale_ip)"
+    lan_ip="$(detect_lan_ip "$ts_ip")"
+
+    local -a ips=()
+    [ -n "$ts_ip" ] && ips+=("$ts_ip")
+    [ -n "$lan_ip" ] && [ "$lan_ip" != "$ts_ip" ] && ips+=("$lan_ip")
+    if [ "${#ips[@]}" -eq 0 ]; then
+        echo "  No LAN or Tailscale IPv4 address detected; leaving csrf_allowed_origins unchanged."
+        return 0
+    fi
+
+    local py="python3"
+    command -v "$py" >/dev/null 2>&1 || py="python"
+    if ! command -v "$py" >/dev/null 2>&1; then
+        echo "  python3 not found; skipping csrf_allowed_origins update in $CONFIG_DIR/sunshine.conf."
+        return 0
+    fi
+
+    "$py" - "$CONFIG_DIR/sunshine.conf" "$dry_run" "${ips[@]}" <<'PY'
+import os
+import sys
+
+conf_path = sys.argv[1]
+dry_run = sys.argv[2] == "1"
+ips = sys.argv[3:]
+
+lines = []
+if os.path.isfile(conf_path):
+    with open(conf_path, "r", encoding="utf-8") as f:
+        lines = f.read().splitlines()
+
+port = 47989
+csrf_idx = None
+existing = []
+for i, raw in enumerate(lines):
+    s = raw.strip()
+    if not s or s.startswith("#") or "=" not in s:
+        continue
+    key, val = (p.strip() for p in s.split("=", 1))
+    if key == "port":
+        try:
+            port = int(val)
+        except ValueError:
+            pass
+    elif key == "csrf_allowed_origins":
+        csrf_idx = i
+        existing = [item.strip() for item in val.split(",") if item.strip()]
+
+web_port = port + 1
+candidates = [f"https://{ip}:{web_port}" for ip in ips]
+merged = list(existing)
+added = []
+for origin in candidates:
+    if origin not in merged:
+        merged.append(origin)
+        added.append(origin)
+
+if not added:
+    print(f"  csrf_allowed_origins already allows: {', '.join(candidates)}")
+    sys.exit(0)
+
+new_line = f"csrf_allowed_origins = {','.join(merged)}"
+if dry_run:
+    print(f"  [dry-run] update {conf_path}: add to csrf_allowed_origins: {', '.join(added)}")
+    print(f"  [dry-run]   -> {new_line}")
+    sys.exit(0)
+
+if csrf_idx is not None:
+    lines[csrf_idx] = new_line
+else:
+    lines.append(new_line)
+
+os.makedirs(os.path.dirname(conf_path), exist_ok=True)
+tmp_path = f"{conf_path}.tmp.{os.getpid()}"
+with open(tmp_path, "w", encoding="utf-8") as f:
+    f.write("\n".join(lines) + "\n")
+os.replace(tmp_path, conf_path)
+print(f"  Updated {conf_path}: added to csrf_allowed_origins: {', '.join(added)}")
+PY
 }
 
 install_moonbeam() {
@@ -444,8 +548,8 @@ check_packages
 if [ "$do_sunbeam" = 1 ]; then
     install_sunbeam
     setup_capture_and_input
+    configure_config
     setup_service
-    report_config
 fi
 if [ "$do_moonbeam" = 1 ]; then
     install_moonbeam

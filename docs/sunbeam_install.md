@@ -39,6 +39,7 @@ Virtual mouse/keyboard/gamepad injection also needs read/write access to `/dev/u
 
 - **Service:** installed to `~/.config/systemd/user/sunbeam.service` (wanted by `graphical-session.target`), running `~/.local/bin/sunbeam`. If stock Sunshine's user unit (`app-dev.lizardbyte.app.Sunshine.service` / `sunshine.service`) is enabled or active, the installer disables it so the two do not fight over ports. On a re-run while `sunbeam.service` is already active, the installer does **not** restart it (so a live stream is never cut); the new binary is staged via `staged-update.json` and applies from Moonbeam's update sheet, on the next restart, or if `--restart` is passed. Staged updates re-exec in place (`execv`), so systemd keeps tracking the service across updates.
 - **Settings and pairings:** Sunbeam reads `~/.config/sunshine` (`sunshine.conf`, `sunshine_state.json`, `credentials/`, `apps.json`), so an existing Sunshine setup carries over automatically.
+- **Remote web UI & pairing:** By default Sunshine only accepts web UI requests from localhost origins, which causes a CSRF error when opening the PIN page at a LAN or Tailscale address (`https://<ip>:47990`). The installer detects the PC's Tailscale (when present) and LAN IPv4 addresses and merges `https://<ip>:<port+1>` into `csrf_allowed_origins` in `~/.config/sunshine/sunshine.conf` without removing any existing entries. When pairing a phone, enter the PIN in the web UI **while the phone is still waiting** — restarting Sunbeam cancels any pending pairing request.
 
 ## Moonbeam APK
 
