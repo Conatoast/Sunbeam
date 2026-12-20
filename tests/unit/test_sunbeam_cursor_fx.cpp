@@ -343,10 +343,13 @@ TEST(SunbeamCursorFxTests, GeneratesWindowTeleportOverlayAndFeatureFlags) {
   EXPECT_NE(qml.find("useSunPalette"), std::string::npos);
   EXPECT_EQ(qml.find("import QtQuick.Particles"), std::string::npos);
   EXPECT_EQ(qml.find("TrailEmitter"), std::string::npos);
-  EXPECT_NE(qml.find("depTrailCanvas"), std::string::npos);
-  EXPECT_NE(qml.find("depGrainCanvas"), std::string::npos);
-  EXPECT_NE(qml.find("arrTrailCanvas"), std::string::npos);
-  EXPECT_NE(qml.find("arrGrainCanvas"), std::string::npos);
+  EXPECT_EQ(qml.find("depTrailCanvas"), std::string::npos);
+  EXPECT_EQ(qml.find("depGrainCanvas"), std::string::npos);
+  EXPECT_EQ(qml.find("lineCap = \"round\""), std::string::npos);
+  EXPECT_NE(qml.find("depCanvas"), std::string::npos);
+  EXPECT_NE(qml.find("arrCanvas"), std::string::npos);
+  EXPECT_NE(qml.find("paintPending"), std::string::npos);
+  EXPECT_NE(qml.find("lineCap = \"butt\""), std::string::npos);
   EXPECT_NE(qml.find("buildCurlField"), std::string::npos);
   EXPECT_NE(qml.find("fbm2"), std::string::npos);
   EXPECT_NE(qml.find("sampleWindowPoint"), std::string::npos);
