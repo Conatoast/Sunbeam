@@ -6,7 +6,7 @@
 #   sunbeam-build-run [options] -- <command> [args...]
 #
 # Options:
-#   --quota <pct>       CPUQuota while streaming (default: $SUNBEAM_BUILD_CPU_QUOTA or 200%)
+#   --quota <pct>       CPUQuota while streaming (default: $SUNBEAM_BUILD_CPU_QUOTA or 25% of cores (200%-800%))
 #   --weight <n>        CPUWeight while streaming (default: $SUNBEAM_BUILD_CPU_WEIGHT or 10)
 #   --io-weight <n>     IOWeight while streaming (default: $SUNBEAM_BUILD_IO_WEIGHT or 10)
 #   --poll <sec>        Poll interval in seconds (default: $SUNBEAM_BUILD_POLL_SECONDS or 1)
@@ -17,8 +17,20 @@
 #   -h, --help          Show this help
 set -euo pipefail
 
+default_streaming_quota() {
+    local cpus
+    cpus="$(nproc 2>/dev/null || echo 4)"
+    local cores=$(( (cpus + 2) / 4 ))
+    if [ "$cores" -lt 2 ]; then
+        cores=2
+    elif [ "$cores" -gt 8 ]; then
+        cores=8
+    fi
+    printf '%s%%\n' "$(( cores * 100 ))"
+}
+
 SLICE="sunbeam-builds.slice"
-QUOTA="${SUNBEAM_BUILD_CPU_QUOTA:-200%}"
+QUOTA="${SUNBEAM_BUILD_CPU_QUOTA:-$(default_streaming_quota)}"
 WEIGHT="${SUNBEAM_BUILD_CPU_WEIGHT:-10}"
 IO_WEIGHT="${SUNBEAM_BUILD_IO_WEIGHT:-10}"
 POLL="${SUNBEAM_BUILD_POLL_SECONDS:-1}"
@@ -184,7 +196,7 @@ trap cleanup EXIT INT TERM
 WATCHER_PID=$!
 
 set +e
-systemd-run --user --scope --slice="$SLICE" --quiet --collect -- "$@"
+systemd-run --user --scope --slice="$SLICE" --quiet --collect -- nice -n 15 "$@"
 cmd_rc=$?
 set -e
 

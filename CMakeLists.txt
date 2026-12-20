@@ -9,6 +9,16 @@ project(Sunshine VERSION 0.0.0
         DESCRIPTION "Self-hosted game stream host for Moonlight"
         HOMEPAGE_URL "https://sunshine.lizardbyte.dev")
 
+option(SUNSHINE_USE_CCACHE "Use ccache compiler launcher if available" ON)
+if(SUNSHINE_USE_CCACHE AND NOT CMAKE_C_COMPILER_LAUNCHER AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
+    find_program(SUNSHINE_CCACHE_PROGRAM ccache)
+    if(SUNSHINE_CCACHE_PROGRAM)
+        set(CMAKE_C_COMPILER_LAUNCHER "${SUNSHINE_CCACHE_PROGRAM}")
+        set(CMAKE_CXX_COMPILER_LAUNCHER "${SUNSHINE_CCACHE_PROGRAM}")
+        message(STATUS "Using ccache: ${SUNSHINE_CCACHE_PROGRAM}")
+    endif()
+endif()
+
 # Minimum separately installed Virtual HID Broker version supported by this build.
 set(LIBVIRTUALHID_MINIMUM_VERSION "2026.914.1218.10")
 list(APPEND SUNSHINE_DEFINITIONS LIBVIRTUALHID_MINIMUM_VERSION="${LIBVIRTUALHID_MINIMUM_VERSION}")

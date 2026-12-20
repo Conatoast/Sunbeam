@@ -17,7 +17,7 @@
 #   --target <path>       Staged binary path (default: $HOME/.local/bin/sunbeam)
 #   --assets-target <dir> Staged assets directory (default: $HOME/.local/share/sunbeam/assets)
 #   --build-dir <dir>     CMake build directory (default: Sunbeam/build)
-#   --skip-build        Skip building sunshine and test_sunshine
+#   --skip-build        Skip building sunshine and test_sunbeam
 #   --skip-test         Skip running Sunbeam unit tests
 #   --anyway            Build with full CPU cores even while sunshine is running
 #   -h, --help          Show this help
@@ -152,12 +152,12 @@ PY
 if [ "$skip_build" = 0 ]; then
     [ -d "$BUILD_DIR" ] || die "Build directory not found: $BUILD_DIR"
     if [ "$anyway" = 0 ] && [ "$(uname -s)" = "Linux" ] && [ -x "$SCRIPT_DIR/sunbeam-build-run.sh" ]; then
-        "$SCRIPT_DIR/sunbeam-build-run.sh" -- cmake --build "$BUILD_DIR" --target sunshine test_sunshine
+        "$SCRIPT_DIR/sunbeam-build-run.sh" -- cmake --build "$BUILD_DIR" --target sunshine test_sunbeam
     elif [ "$anyway" = 0 ] && pgrep -x "sunshine|sunbeam" >/dev/null 2>&1; then
         echo "Sunbeam/Sunshine running: building throttled (-j 2, nice -n 19)..."
-        nice -n 19 cmake --build "$BUILD_DIR" --target sunshine test_sunshine -j 2
+        nice -n 19 cmake --build "$BUILD_DIR" --target sunshine test_sunbeam -j 2
     else
-        cmake --build "$BUILD_DIR" --target sunshine test_sunshine
+        cmake --build "$BUILD_DIR" --target sunshine test_sunbeam
     fi
 fi
 
@@ -177,8 +177,13 @@ mv "$tmp_assets" "$ASSETS_TARGET"
 rm -rf "$old_assets"
 
 if [ "$skip_test" = 0 ]; then
-    [ -x "$BUILD_DIR/tests/test_sunshine" ] || die "Missing test binary: $BUILD_DIR/tests/test_sunshine"
-    "$BUILD_DIR/tests/test_sunshine" --gtest_filter="SunbeamTextInputTests.*:SunbeamUpdateTests.*:SunbeamTrayTests.*:SunbeamSettingsTests.*:SunbeamAppsTests.*:SunbeamWindowPlacementTests.*:SunbeamCursorFxTests.*:SunbeamVirtualDisplayTests.*:SunbeamIsolatedSessionTests.*"
+    if [ -x "$BUILD_DIR/tests/test_sunbeam" ]; then
+        "$BUILD_DIR/tests/test_sunbeam"
+    elif [ -x "$BUILD_DIR/tests/test_sunshine" ]; then
+        "$BUILD_DIR/tests/test_sunshine" --gtest_filter="SunbeamTextInputTests.*:SunbeamUpdateTests.*:SunbeamTrayTests.*:SunbeamSettingsTests.*:SunbeamAppsTests.*:SunbeamWindowPlacementTests.*:SunbeamCursorFxTests.*:SunbeamVirtualDisplayTests.*:SunbeamIsolatedSessionTests.*"
+    else
+        die "Missing test binary: $BUILD_DIR/tests/test_sunbeam (or $BUILD_DIR/tests/test_sunshine)"
+    fi
 fi
 
 SRC_BIN="$BUILD_DIR/sunshine"

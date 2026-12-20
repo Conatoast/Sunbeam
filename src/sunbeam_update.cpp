@@ -29,6 +29,7 @@
 // local includes
 #include "logging.h"
 #include "sunbeam_update.h"
+#include "project_version.h"
 #include "sunbeam_version.h"
 
 namespace sunbeam::update {

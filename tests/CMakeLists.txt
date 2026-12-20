@@ -24,12 +24,17 @@ include_directories("${GTEST_SOURCE_DIR}/googletest/include" "${GTEST_SOURCE_DIR
 # coverage
 # https://gcovr.com/en/stable/guide/compiling.html#compiler-options
 option(SUNSHINE_LLVM_COVERAGE "Use LLVM source-based coverage" OFF)
+option(SUNSHINE_TEST_COVERAGE "Enable GCC gcov coverage instrumentation for tests" OFF)
 if(SUNSHINE_LLVM_COVERAGE)
     add_compile_options(-fprofile-instr-generate -fcoverage-mapping -ggdb -O0)
     add_link_options(-fprofile-instr-generate)
-else()
+elseif(SUNSHINE_TEST_COVERAGE)
     set(CMAKE_CXX_FLAGS "-fprofile-arcs -ftest-coverage -ggdb -O0")
     set(CMAKE_C_FLAGS "-fprofile-arcs -ftest-coverage -ggdb -O0")
+elseif(CMAKE_BUILD_TYPE STREQUAL "Release" AND NOT MSVC)
+    # Tests do not need heavy -O3 optimization or -ggdb/gcov bloat; -O1 compiles much faster.
+    set(CMAKE_CXX_FLAGS_RELEASE "-O1 -DNDEBUG")
+    set(CMAKE_C_FLAGS_RELEASE "-O1 -DNDEBUG")
 endif()
 
 set(SUNSHINE_TEST_GCOV_ROOT
@@ -43,7 +48,7 @@ endif()
 # Link the libgcov that belongs to the selected compiler. Asking GCC directly
 # avoids selecting another installed GCC version through platform-specific
 # library directory names (for example, the GCC required by CUDA on Arch Linux).
-if(UNIX AND NOT APPLE AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+if(SUNSHINE_TEST_COVERAGE AND NOT SUNSHINE_LLVM_COVERAGE AND UNIX AND NOT APPLE AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
     execute_process(
         COMMAND ${CMAKE_C_COMPILER} -print-file-name=libgcov.a
         OUTPUT_VARIABLE LIBGCOV_LIBRARY
@@ -206,9 +211,40 @@ set(SUNSHINE_SOURCES
 # remove main.cpp from the list of sources
 list(REMOVE_ITEM SUNSHINE_SOURCES ${CMAKE_SOURCE_DIR}/src/main.cpp)
 
+# Build the list of libraries to link
+set(TEST_LINK_LIBRARIES
+    ${SUNSHINE_EXTERNAL_LIBRARIES}
+    lizardbyte::test_support
+    ${PLATFORM_LIBRARIES}
+)
+
+if(SUNSHINE_ENABLE_TRAY AND (WIN32 OR APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+    list(APPEND TEST_LINK_LIBRARIES
+            sunshine_tray_test_helpers)
+    if(SUNSHINE_TRAY_TEST_QT_GUI_TARGET)
+        list(APPEND TEST_LINK_LIBRARIES
+                ${SUNSHINE_TRAY_TEST_QT_GUI_TARGET})
+    endif()
+endif()
+
+# Add the specific libgcov library if found
+if(GCOV_LINK_LIBRARY)
+    list(APPEND TEST_LINK_LIBRARIES ${GCOV_LINK_LIBRARY})
+endif()
+
+# Compile Sunshine sources once for both test_sunshine and test_sunbeam.
+add_library(sunshine_test_objects OBJECT ${SUNSHINE_SOURCES})
+target_include_directories(sunshine_test_objects BEFORE PRIVATE "${CMAKE_SOURCE_DIR}")
+foreach(dep ${SUNSHINE_TARGET_DEPENDENCIES})
+    add_dependencies(sunshine_test_objects ${dep})  # compile these before sunshine
+endforeach()
+target_link_libraries(sunshine_test_objects PRIVATE ${TEST_LINK_LIBRARIES})
+target_compile_definitions(sunshine_test_objects PUBLIC ${SUNSHINE_DEFINITIONS} ${TEST_DEFINITIONS})
+target_compile_options(sunshine_test_objects PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${SUNSHINE_COMPILE_OPTIONS}>;$<$<COMPILE_LANGUAGE:CUDA>:${SUNSHINE_COMPILE_OPTIONS_CUDA};-std=c++17>)  # cmake-lint: disable=C0301
+
 add_executable(${PROJECT_NAME}
         ${TEST_SOURCES}
-        ${SUNSHINE_SOURCES})
+        $<TARGET_OBJECTS:sunshine_test_objects>)
 target_include_directories(${PROJECT_NAME} BEFORE PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Copy integration-test fixtures to the build directory.
@@ -274,38 +310,27 @@ add_custom_target(sync_locale_files ALL
     VERBATIM
 )
 
-foreach(dep ${SUNSHINE_TARGET_DEPENDENCIES})
-    add_dependencies(${PROJECT_NAME} ${dep})  # compile these before sunshine
-endforeach()
-
 # Ensure locale files are synchronized before building the test executable
 add_dependencies(${PROJECT_NAME} sync_locale_files)
-
-# Build the list of libraries to link
-set(TEST_LINK_LIBRARIES
-    ${SUNSHINE_EXTERNAL_LIBRARIES}
-    lizardbyte::test_support
-    ${PLATFORM_LIBRARIES}
-)
-
-if(SUNSHINE_ENABLE_TRAY AND (WIN32 OR APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
-    list(APPEND TEST_LINK_LIBRARIES
-            sunshine_tray_test_helpers)
-    if(SUNSHINE_TRAY_TEST_QT_GUI_TARGET)
-        list(APPEND TEST_LINK_LIBRARIES
-                ${SUNSHINE_TRAY_TEST_QT_GUI_TARGET})
-    endif()
-endif()
-
-# Add the specific libgcov library if found
-if(GCOV_LINK_LIBRARY)
-    list(APPEND TEST_LINK_LIBRARIES ${GCOV_LINK_LIBRARY})
-endif()
 
 target_link_libraries(${PROJECT_NAME} ${TEST_LINK_LIBRARIES})
 target_compile_definitions(${PROJECT_NAME} PUBLIC ${SUNSHINE_DEFINITIONS} ${TEST_DEFINITIONS})
 target_compile_options(${PROJECT_NAME} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${SUNSHINE_COMPILE_OPTIONS}>;$<$<COMPILE_LANGUAGE:CUDA>:${SUNSHINE_COMPILE_OPTIONS_CUDA};-std=c++17>)  # cmake-lint: disable=C0301
 target_link_options(${PROJECT_NAME} PRIVATE ${SUNSHINE_LINK_OPTIONS})
+
+# Fast Sunbeam-only test executable that shares sunshine_test_objects.
+file(GLOB SUNBEAM_TEST_SOURCES CONFIGURE_DEPENDS
+        ${CMAKE_SOURCE_DIR}/tests/unit/test_sunbeam*.cpp)
+add_executable(test_sunbeam
+        ${CMAKE_SOURCE_DIR}/tests/tests_main.cpp
+        ${SUNBEAM_TEST_SOURCES}
+        $<TARGET_OBJECTS:sunshine_test_objects>)
+target_include_directories(test_sunbeam BEFORE PRIVATE "${CMAKE_SOURCE_DIR}")
+add_dependencies(test_sunbeam sync_locale_files)
+target_link_libraries(test_sunbeam ${TEST_LINK_LIBRARIES})
+target_compile_definitions(test_sunbeam PUBLIC ${SUNSHINE_DEFINITIONS} ${TEST_DEFINITIONS})
+target_compile_options(test_sunbeam PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${SUNSHINE_COMPILE_OPTIONS}>;$<$<COMPILE_LANGUAGE:CUDA>:${SUNSHINE_COMPILE_OPTIONS_CUDA};-std=c++17>)  # cmake-lint: disable=C0301
+target_link_options(test_sunbeam PRIVATE ${SUNSHINE_LINK_OPTIONS})
 
 if (WIN32)
     # Compile the utility test with the SDK 13.1 implementation namespace and headers.

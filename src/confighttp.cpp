@@ -58,6 +58,7 @@
 #include "platform/common.h"
 #include "platform/permissions.h"
 #include "process.h"
+#include "project_version.h"
 #include "rtsp.h"
 #include "system_tray.h"
 #include "utility.h"

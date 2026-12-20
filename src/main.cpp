@@ -42,6 +42,7 @@
 #include "nvhttp.h"
 #include "platform/permissions.h"
 #include "process.h"
+#include "project_version.h"
 #include "sunbeam_cursor_fx.h"  // Sunbeam
 #include "sunbeam_isolated_session.h"  // Sunbeam
 #include "sunbeam_settings.h"  // Sunbeam
