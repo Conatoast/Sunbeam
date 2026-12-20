@@ -149,6 +149,45 @@ namespace sunbeam::cursor_fx {
     }
   }
 
+  int clamp_window_density_percent(int percent) {
+    return std::clamp(percent, MIN_WINDOW_DENSITY_PERCENT, MAX_WINDOW_DENSITY_PERCENT);
+  }
+
+  int clamp_window_particle_size_percent(int percent) {
+    return std::clamp(percent, MIN_WINDOW_PARTICLE_SIZE_PERCENT, MAX_WINDOW_PARTICLE_SIZE_PERCENT);
+  }
+
+  int density_percent_from_bucket(particle_density_t density) {
+    switch (density) {
+      case particle_density_t::low:
+        return 60;
+      case particle_density_t::high:
+        return 230;
+      case particle_density_t::medium:
+      default:
+        return DEFAULT_WINDOW_DENSITY_PERCENT;
+    }
+  }
+
+  particle_density_t density_bucket_from_percent(int percent) {
+    const int clamped = clamp_window_density_percent(percent);
+    if (clamped < 85) {
+      return particle_density_t::low;
+    }
+    if (clamped <= 165) {
+      return particle_density_t::medium;
+    }
+    return particle_density_t::high;
+  }
+
+  double window_density_scale_from_percent(int percent) {
+    return static_cast<double>(clamp_window_density_percent(percent)) / 100.0;
+  }
+
+  double window_particle_size_scale_from_percent(int percent) {
+    return static_cast<double>(clamp_window_particle_size_percent(percent)) / 100.0;
+  }
+
   bool use_sun_palette(style_t style, bool is_stream_side) {
     return style == style_t::sun_to_moon ? !is_stream_side : is_stream_side;
   }
@@ -423,6 +462,7 @@ namespace sunbeam::cursor_fx {
 
     static constexpr const char *tmpl = R"QML(
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Window as QuickWindow
 import org.kde.kwin
 
@@ -433,6 +473,7 @@ QtObject {
     readonly property string fxStyle: __FX_STYLE__
     readonly property string windowFxStyle: __WINDOW_FX_STYLE__
     readonly property real windowDensityScale: __WINDOW_DENSITY_SCALE__
+    readonly property real windowParticleSizeScale: __WINDOW_PARTICLE_SIZE_SCALE__
     readonly property bool cursorEnabled: __CURSOR_ENABLED__
     readonly property bool windowEnabled: __WINDOW_ENABLED__
     readonly property bool dualCursorEnabled: __DUAL_CURSOR_ENABLED__
@@ -542,28 +583,41 @@ QtObject {
         return { gw: gw, gh: gh, vx: vx, vy: vy };
     }
 
-    function sampleWindowPoint(rx, ry, rw, rh, rng) {
-        // Exact mock distribution: 46% clustered near window edges, 54% interior
-        if (rng() < 0.46) {
-            var edge = Math.floor(rng() * 4);
-            var jitter = (rng() - 0.5) * 28.0;
+    function sampleWindowPoint(rx, ry, rw, rh, rng, seed) {
+        // 72% power-law edge curtain (tight halo hugging the perimeter)
+        if (rng() < 0.72) {
+            var perim = (rw + rh);
+            var pick = rng() * perim;
+            var horiz = pick < rw;
+            var side = rng() < 0.5 ? 0 : 1;
+            var u = rng();
+            var depth = Math.pow(u, 2.8) * Math.min(rw, rh) * 0.24;
+            var feather = (rng() - 0.5) * 4.5;
             var x, y;
-            if (edge === 0) {
+            if (horiz) {
                 x = rx + rng() * rw;
-                y = ry + jitter;
-            } else if (edge === 1) {
-                x = rx + rng() * rw;
-                y = ry + rh + jitter;
-            } else if (edge === 2) {
-                x = rx + jitter;
-                y = ry + rng() * rh;
+                y = side === 0 ? (ry + depth + feather) : (ry + rh - depth + feather);
             } else {
-                x = rx + rw + jitter;
+                x = side === 0 ? (rx + depth + feather) : (rx + rw - depth + feather);
                 y = ry + rng() * rh;
             }
-            return [x, y, 0.72 + rng() * 0.28];
+            return [x, y, 0.78 + (1.0 - u) * 0.22, 1, u];
         }
-        return [rx + rng() * rw, ry + rng() * rh, 0.42 + rng() * 0.42];
+        // 28% fBm-clustered interior filaments (organic bands rather than uniform speckle)
+        var bestX = rx + rng() * rw;
+        var bestY = ry + rng() * rh;
+        for (var k = 0; k < 3; ++k) {
+            var un = rng();
+            var vn = rng();
+            if (root.fbm2(un * 3.0 + 1.1, vn * 2.4 + 2.3, seed + 41) > 0.46) {
+                bestX = rx + un * rw;
+                bestY = ry + vn * rh;
+                break;
+            }
+            bestX = rx + un * rw;
+            bestY = ry + vn * rh;
+        }
+        return [bestX, bestY, 0.42 + rng() * 0.34, 0, 1.0];
     }
 
     function windowPalette(useSun) {
@@ -1569,9 +1623,16 @@ QtObject {
             var ry = pad * scale;
             var rw = clampedW * scale;
             var rh = clampedH * scale;
-            var areaFactor = Math.max(0.75, Math.min(1.15, Math.sqrt(clampedW * clampedH) / 1500));
-            var count = Math.max(700, Math.min(3400, Math.round((powder ? 2050 : 1900) * areaFactor * root.windowDensityScale)));
-            var field = root.buildCurlField(56, 36, 0.17, 0.17, seed);
+            var areaFactor = Math.max(0.80, Math.min(1.15, Math.sqrt(clampedW * clampedH) / 1500));
+            var count = Math.max(450, Math.min(6000, Math.round((powder ? 2050 : 1900) * areaFactor * root.windowDensityScale)));
+            var field = root.buildCurlField(56, 36, 0.09, 0.09, seed);
+
+            // Contiguous tier slices eliminate full-array rescans in onPaint
+            var s0 = 0;
+            var s1 = Math.round(count * 0.26);
+            var s2 = Math.round(count * 0.68);
+            var s3 = Math.round(count * 0.92);
+            var s4 = count;
 
             var x = new Float32Array(count);
             var y = new Float32Array(count);
@@ -1579,41 +1640,36 @@ QtObject {
             var py = new Float32Array(count);
             var vx = new Float32Array(count);
             var vy = new Float32Array(count);
-            var size = new Float32Array(count);
             var bright = new Float32Array(count);
             var timing = new Float32Array(count);
             var life = new Float32Array(count);
             var mass = new Float32Array(count);
             var age = new Float32Array(count);
-            var tier = new Uint8Array(count);
             var flake = new Uint8Array(count);
             var active = new Uint8Array(count);
             var alpha = new Float32Array(count);
 
             for (var i = 0; i < count; ++i) {
-                var pt = root.sampleWindowPoint(rx, ry, rw, rh, rng);
-                var sx = pt[0], sy = pt[1], b = pt[2];
+                var pt = root.sampleWindowPoint(rx, ry, rw, rh, rng, seed);
+                var sx = pt[0], sy = pt[1], b = pt[2], edgeDepth = pt[4];
                 x[i] = px[i] = sx;
                 y[i] = py[i] = sy;
-                size[i] = 0.85 + Math.pow(rng(), 2.1) * 1.15;
-                bright[i] = b * (0.55 + rng() * 0.55);
-                var tr = rng();
-                tier[i] = tr < 0.26 ? 0 : (tr < 0.68 ? 1 : (tr < 0.92 ? 2 : 3));
+                bright[i] = b * (0.62 + rng() * 0.45);
                 var un = rw > 0 ? Math.max(0, Math.min(1, (sx - rx) / rw)) : 0.5;
                 var vn = rh > 0 ? Math.max(0, Math.min(1, (sy - ry) / rh)) : 0.5;
                 var sweep = sweepRight ? un : (1.0 - un);
 
                 if (powder) {
                     var n = root.fbm2(un * 4.2 + 1.3, vn * 3.6 + 2.7, seed + 17);
-                    var rawU = n * 0.54 + sweep * 0.38 + (rng() - 0.5) * 0.08;
+                    var rawU = n * 0.50 + sweep * 0.34 + edgeDepth * 0.12 + (rng() - 0.5) * 0.08;
                     timing[i] = Math.max(0.0, Math.min(0.82, rawU)) * 0.78;
-                    mass[i] = 0.38 + Math.pow(rng(), 1.6) * 2.4;
+                    mass[i] = 0.44 + Math.pow(rng(), 1.5) * 1.9;
                     life[i] = 0.90 + rng() * 0.95;
-                    flake[i] = rng() < 0.30 ? 1 : 0;
+                    flake[i] = rng() < 0.28 ? 1 : 0;
                     active[i] = 0;
                 } else {
-                    timing[i] = sweep * 0.24 + rng() * 0.20;
-                    mass[i] = 0.55 + rng() * 1.15;
+                    timing[i] = sweep * 0.24 + edgeDepth * 0.14 + rng() * 0.12;
+                    mass[i] = 0.76 + rng() * 0.52;
                     life[i] = 0.95 + rng() * 0.95;
                     flake[i] = 0;
                     active[i] = 0;
@@ -1638,6 +1694,10 @@ QtObject {
             windowDepartureWindow.loggedFrame = false;
             windowDepartureWindow.sim = {
                 count: count,
+                tStarts: [s0, s1, s2],
+                tEnds: [s1, s2, s4],
+                hStarts: [Math.round(count * 0.45), s2, s3],
+                hEnds: [s2, s3, s4],
                 dirX: dirX, dirY: dirY,
                 field: field,
                 invW: (field.gw - 2) / sw,
@@ -1646,9 +1706,9 @@ QtObject {
                 ghMax: field.gh - 2,
                 x: x, y: y, px: px, py: py,
                 vx: vx, vy: vy,
-                size: size, bright: bright, timing: timing,
+                bright: bright, timing: timing,
                 life: life, mass: mass, age: age,
-                tier: tier, flake: flake, active: active, alpha: alpha
+                flake: flake, active: active, alpha: alpha
             };
 
             var targetX = Math.round(rect.x - pad);
@@ -1691,7 +1751,7 @@ QtObject {
                         vy[i] = (dirY * 10 - 10 - Math.random() * 18) / m0;
                     }
                     if (!active[i]) {
-                        alpha[i] = -1.0; // sentinel: clinging to eroding window
+                        alpha[i] = -1.0; // sentinel: clinging to eroding edge
                         continue;
                     }
                     age[i] += dt;
@@ -1711,8 +1771,8 @@ QtObject {
                     var cvyP = (fvy[k00P] + (fvy[k00P + 1] - fvy[k00P]) * fxP) * (1 - fyP)
                              + (fvy[k00P + gw] + (fvy[k00P + gw + 1] - fvy[k00P + gw]) * fxP) * fyP;
                     var mP = mass[i];
-                    vx[i] = (vx[i] + (dirX * 44 + cvxP * 64) / mP * dt) * drag;
-                    vy[i] = (vy[i] + (dirY * 16 - 22 + mP * 10 + cvyP * 54) / mP * dt) * drag;
+                    vx[i] = (vx[i] + (dirX * 44 + cvxP * 68) / mP * dt) * drag;
+                    vy[i] = (vy[i] + (dirY * 16 - 22 + mP * 10 + cvyP * 58) / mP * dt) * drag;
                     px[i] = oxP; py[i] = oyP;
                     x[i] = oxP + vx[i] * dt;
                     y[i] = oyP + vy[i] * dt;
@@ -1736,8 +1796,8 @@ QtObject {
                             + (fvy[k00 + gw] + (fvy[k00 + gw + 1] - fvy[k00 + gw]) * fx) * fy;
                     var m = mass[i];
                     px[i] = ox; py[i] = oy;
-                    x[i] = ox + (dirX * 26 + cvx * 64) / m * dt;
-                    y[i] = oy + (dirY * 10 - 18 + cvy * 64) / m * dt;
+                    x[i] = ox + (dirX * 26 + cvx * 68) / m * dt;
+                    y[i] = oy + (dirY * 10 - 18 + cvy * 68) / m * dt;
                     active[i] = 1;
                     alpha[i] = Math.sin(lt * Math.PI) * Math.pow(1.0 - lt, 0.55) * bright[i];
                 }
@@ -1782,7 +1842,25 @@ QtObject {
             }
         }
 
-        // Single batched Canvas (trail persistence + crisp micro-grain heads, butt lineCap)
+        // GPU shader volumetric mist veil binding fine particles into a cohesive luminous cloud
+        MultiEffect {
+            id: depGlowEffect
+            width: depCanvas.width
+            height: depCanvas.height
+            scale: depCanvas.scale
+            transformOrigin: Item.TopLeft
+            source: depCanvas
+            autoPaddingEnabled: false
+            blurEnabled: true
+            blur: 0.56
+            blurMax: 28
+            saturation: 0.34
+            opacity: 0.64
+            visible: windowDepartureWindow.visible
+            z: 0
+        }
+
+        // Single contiguous-slice batched Canvas (trail persistence + crisp fine micro-grain heads)
         Canvas {
             id: depCanvas
             width: windowDepartureWindow.simW
@@ -1790,6 +1868,7 @@ QtObject {
             scale: 1.0 / windowDepartureWindow.simScale
             transformOrigin: Item.TopLeft
             smooth: true
+            z: 1
             renderTarget: Canvas.Image
             renderStrategy: Canvas.Cooperative
 
@@ -1807,7 +1886,7 @@ QtObject {
                     return;
                 }
                 var powder = windowDepartureWindow.isPowder;
-                var keep = powder ? 0.83 : 0.86;
+                var keep = powder ? 0.84 : 0.87;
                 var fade = 1.0 - Math.pow(keep, windowDepartureWindow.lastDt * 60.0);
                 ctx.save();
                 ctx.globalCompositeOperation = "destination-out";
@@ -1819,17 +1898,18 @@ QtObject {
                 ctx.globalCompositeOperation = "source-over";
                 ctx.lineCap = "butt";
                 var pal = root.windowPalette(windowDepartureWindow.useSun);
+                var sz = root.windowParticleSizeScale;
                 var x = s.x, y = s.y, px = s.px, py = s.py;
-                var active = s.active, alpha = s.alpha, tier = s.tier, flake = s.flake;
-                var lw = [1.15, 1.0, 0.9];
+                var active = s.active, alpha = s.alpha, flake = s.flake;
+                var tStarts = s.tStarts, tEnds = s.tEnds;
+                var lw = [Math.max(0.45, 1.05 * sz), Math.max(0.42, 0.90 * sz), Math.max(0.38, 0.78 * sz)];
                 for (var tIdx = 0; tIdx < 3; ++tIdx) {
                     ctx.strokeStyle = pal.trail[tIdx];
                     ctx.lineWidth = lw[tIdx];
                     ctx.beginPath();
-                    for (var i = 0; i < s.count; ++i) {
+                    var te = tEnds[tIdx];
+                    for (var i = tStarts[tIdx]; i < te; ++i) {
                         if (!active[i] || alpha[i] < 0.04) continue;
-                        var tb = tier[i] === 3 ? 2 : tier[i];
-                        if (tb !== tIdx) continue;
                         var ox = px[i], oy = py[i], nx = x[i], ny = y[i];
                         if (ox === nx && oy === ny) continue;
                         ctx.moveTo(ox, oy);
@@ -1838,14 +1918,18 @@ QtObject {
                     ctx.stroke();
                 }
 
-                // 4 batched micro-grain head stroke passes (10x faster than fillRect)
-                ctx.lineWidth = 1.35;
-                for (var g = 0; g < 4; ++g) {
-                    ctx.strokeStyle = pal.grainHi[g];
+                // 3 contiguous micro-grain head stroke passes for the luminous upper 55% (shadow tier 0 stays soft trail depth)
+                var hStarts = s.hStarts, hEnds = s.hEnds;
+                var hwNorm = 0.56 * sz;
+                var hwFlake = 1.10 * sz;
+                ctx.lineWidth = Math.max(0.50, 1.25 * sz);
+                for (var g = 0; g < 3; ++g) {
+                    ctx.strokeStyle = pal.grainHi[g + 1];
                     ctx.beginPath();
-                    for (var j = 0; j < s.count; ++j) {
-                        if (!active[j] || tier[j] !== g || alpha[j] < 0.06) continue;
-                        var hw = flake[j] ? 1.15 : 0.68;
+                    var he = hEnds[g];
+                    for (var j = hStarts[g]; j < he; ++j) {
+                        if (!active[j] || alpha[j] < 0.06) continue;
+                        var hw = flake[j] ? hwFlake : hwNorm;
                         var gx = x[j], gy = y[j];
                         ctx.moveTo(gx - hw, gy);
                         ctx.lineTo(gx + hw, gy);
@@ -1853,16 +1937,16 @@ QtObject {
                     ctx.stroke();
                 }
 
-                // Single batched clinging pre-release pass for wind_powder eroding edge
-                if (powder && windowDepartureWindow.elapsedSec < 0.85) {
+                // Single batched clinging pre-release pass for wind_powder eroding edge (every 2nd particle, stops at 0.68s)
+                if (powder && windowDepartureWindow.elapsedSec < 0.68) {
                     ctx.strokeStyle = pal.grainLo[2];
-                    ctx.lineWidth = 1.0;
+                    ctx.lineWidth = Math.max(0.45, 0.95 * sz);
                     ctx.beginPath();
-                    for (var c = 0; c < s.count; ++c) {
+                    for (var c = 0; c < s.count; c += 2) {
                         if (alpha[c] >= 0.0) continue;
                         var cx = x[c], cy = y[c];
-                        ctx.moveTo(cx - 0.5, cy);
-                        ctx.lineTo(cx + 0.5, cy);
+                        ctx.moveTo(cx - hwNorm * 0.8, cy);
+                        ctx.lineTo(cx + hwNorm * 0.8, cy);
                     }
                     ctx.stroke();
                 }
@@ -1885,6 +1969,7 @@ QtObject {
             height: windowDepartureWindow.winH
             scale: 1.0 + 0.014 * e
             opacity: Math.pow(1.0 - p, 1.85)
+            z: 2
 
             Rectangle {
                 anchors.fill: parent
@@ -1964,15 +2049,21 @@ QtObject {
             var ry = pad * scale;
             var rw = clampedW * scale;
             var rh = clampedH * scale;
-            var areaFactor = Math.max(0.75, Math.min(1.15, Math.sqrt(clampedW * clampedH) / 1500));
-            var count = Math.max(700, Math.min(3400, Math.round((powder ? 2050 : 1900) * areaFactor * root.windowDensityScale)));
+            var areaFactor = Math.max(0.80, Math.min(1.15, Math.sqrt(clampedW * clampedH) / 1500));
+            var count = Math.max(450, Math.min(6000, Math.round((powder ? 2050 : 1900) * areaFactor * root.windowDensityScale)));
             var revFrames = 22;
-            var field = root.buildCurlField(56, 36, 0.17, 0.17, seed + 503);
+            var field = root.buildCurlField(56, 36, 0.09, 0.09, seed + 503);
             var fvx = field.vx, fvy = field.vy;
             var gw = field.gw;
             var invW = (gw - 2) / sw;
             var invH = (field.gh - 2) / sh;
             var gwMax = gw - 2, ghMax = field.gh - 2;
+
+            var s0 = 0;
+            var s1 = Math.round(count * 0.26);
+            var s2 = Math.round(count * 0.68);
+            var s3 = Math.round(count * 0.92);
+            var s4 = count;
 
             var histX = new Float32Array(count * revFrames);
             var histY = new Float32Array(count * revFrames);
@@ -1982,7 +2073,7 @@ QtObject {
             var py = new Float32Array(count);
             var bright = new Float32Array(count);
             var lag = new Float32Array(count);
-            var tier = new Uint8Array(count);
+            var isEdge = new Uint8Array(count);
             var flake = new Uint8Array(count);
             var active = new Uint8Array(count);
             var alpha = new Float32Array(count);
@@ -1991,20 +2082,19 @@ QtObject {
             var escVy = new Float32Array(count);
 
             for (var i = 0; i < count; ++i) {
-                var pt = root.sampleWindowPoint(rx, ry, rw, rh, rng);
-                var tx = pt[0], ty = pt[1], b = pt[2];
-                bright[i] = b * (0.55 + rng() * 0.55);
-                var tr = rng();
-                tier[i] = tr < 0.26 ? 0 : (tr < 0.68 ? 1 : (tr < 0.92 ? 2 : 3));
-                lag[i] = rng() * (powder ? 0.24 : 0.22);
-                flake[i] = (powder && rng() < 0.28) ? 1 : 0;
+                var pt = root.sampleWindowPoint(rx, ry, rw, rh, rng, seed + 503);
+                var tx = pt[0], ty = pt[1], b = pt[2], edgeFlag = pt[3];
+                isEdge[i] = edgeFlag;
+                bright[i] = b * (0.62 + rng() * 0.45);
+                lag[i] = (edgeFlag ? 0.0 : 0.06) + rng() * (powder ? 0.22 : 0.20);
+                flake[i] = (powder && rng() < 0.26) ? 1 : 0;
                 if (!powder && rng() < 0.13) {
                     escape[i] = 1;
                     escVx[i] = (rng() - 0.5) * 30;
                     escVy[i] = -(20 + rng() * 44);
                 }
 
-                var mass = powder ? (0.42 + Math.pow(rng(), 1.5) * 2.2) : (0.55 + rng() * 1.15);
+                var mass = powder ? (0.46 + Math.pow(rng(), 1.5) * 1.9) : (0.76 + rng() * 0.52);
                 var hx = tx, hy = ty;
                 var hvx = 0, hvy = 0;
                 var base = i * revFrames;
@@ -2022,8 +2112,8 @@ QtObject {
                         hy += hvy * dtP * 2.2;
                     } else {
                         var dtC = 0.038;
-                        hx += (backX * 24 + fvx[k] * 62) / mass * dtC;
-                        hy += (backY * 12 + 12 + fvy[k] * 62) / mass * dtC;
+                        hx += (backX * 24 + fvx[k] * 64) / mass * dtC;
+                        hy += (backY * 12 + 12 + fvy[k] * 64) / mass * dtC;
                     }
                 }
                 x[i] = px[i] = histX[base + revFrames - 1];
@@ -2049,12 +2139,16 @@ QtObject {
             windowArrivalWindow.loggedFrame = false;
             windowArrivalWindow.sim = {
                 count: count,
+                tStarts: [s0, s1, s2],
+                tEnds: [s1, s2, s4],
+                hStarts: [Math.round(count * 0.45), s2, s3],
+                hEnds: [s2, s3, s4],
                 revFrames: revFrames,
                 activeDur: powder ? 1.45 : 1.42,
                 histX: histX, histY: histY,
                 x: x, y: y, px: px, py: py,
-                bright: bright, lag: lag,
-                tier: tier, flake: flake, active: active, alpha: alpha,
+                bright: bright, lag: lag, isEdge: isEdge,
+                flake: flake, active: active, alpha: alpha,
                 escape: escape, escVx: escVx, escVy: escVy
             };
 
@@ -2081,10 +2175,9 @@ QtObject {
             var arrDur = s.activeDur;
             var rf = s.revFrames;
             var rfLast = rf - 1;
-            var powExp = powder ? 1.45 : 1.35;
             var histX = s.histX, histY = s.histY;
             var x = s.x, y = s.y, px = s.px, py = s.py;
-            var lag = s.lag, bright = s.bright, active = s.active, alpha = s.alpha;
+            var lag = s.lag, bright = s.bright, active = s.active, alpha = s.alpha, isEdge = s.isEdge;
             var escape = s.escape, escVx = s.escVx, escVy = s.escVy;
 
             for (var i = 0; i < s.count; ++i) {
@@ -2096,6 +2189,8 @@ QtObject {
                 }
                 var base = i * rf;
                 if (lt <= 1.0) {
+                    // Edge-tightening convergence: edge particles snap smoothly onto the perimeter as lt -> 1.0
+                    var powExp = isEdge[i] ? (powder ? 1.62 : 1.58) : (powder ? 1.38 : 1.28);
                     var k = Math.pow(1.0 - lt, powExp);
                     var fPos = k * rfLast;
                     var fIdx = fPos | 0;
@@ -2110,7 +2205,8 @@ QtObject {
                     }
                     x[i] = nx; y[i] = ny;
                     active[i] = 1;
-                    alpha[i] = Math.sin(lt * Math.PI) * bright[i];
+                    var edgeBoost = (isEdge[i] && lt > 0.68) ? (1.0 + (lt - 0.68) * 1.1) : 1.0;
+                    alpha[i] = Math.sin(lt * Math.PI) * bright[i] * edgeBoost;
                 } else if (escape[i]) {
                     var et = lt - 1.0;
                     var ex = histX[base] + escVx[i] * et;
@@ -2168,7 +2264,25 @@ QtObject {
             }
         }
 
-        // Single batched Canvas (trail persistence + crisp micro-grain heads, butt lineCap)
+        // GPU shader volumetric mist veil binding arriving particles into a cohesive luminous halo
+        MultiEffect {
+            id: arrGlowEffect
+            width: arrCanvas.width
+            height: arrCanvas.height
+            scale: arrCanvas.scale
+            transformOrigin: Item.TopLeft
+            source: arrCanvas
+            autoPaddingEnabled: false
+            blurEnabled: true
+            blur: 0.56
+            blurMax: 28
+            saturation: 0.34
+            opacity: 0.64
+            visible: windowArrivalWindow.visible
+            z: 0
+        }
+
+        // Single contiguous-slice batched Canvas (trail persistence + crisp fine micro-grain heads)
         Canvas {
             id: arrCanvas
             width: windowArrivalWindow.simW
@@ -2176,6 +2290,7 @@ QtObject {
             scale: 1.0 / windowArrivalWindow.simScale
             transformOrigin: Item.TopLeft
             smooth: true
+            z: 1
             renderTarget: Canvas.Image
             renderStrategy: Canvas.Cooperative
 
@@ -2192,7 +2307,7 @@ QtObject {
                 if (!s || !windowArrivalWindow.visible) {
                     return;
                 }
-                var keep = windowArrivalWindow.isPowder ? 0.83 : 0.86;
+                var keep = windowArrivalWindow.isPowder ? 0.84 : 0.87;
                 var fade = 1.0 - Math.pow(keep, windowArrivalWindow.lastDt * 60.0);
                 ctx.save();
                 ctx.globalCompositeOperation = "destination-out";
@@ -2204,17 +2319,18 @@ QtObject {
                 ctx.globalCompositeOperation = "source-over";
                 ctx.lineCap = "butt";
                 var pal = root.windowPalette(windowArrivalWindow.useSun);
+                var sz = root.windowParticleSizeScale;
                 var x = s.x, y = s.y, px = s.px, py = s.py;
-                var active = s.active, alpha = s.alpha, tier = s.tier, flake = s.flake;
-                var lw = [1.15, 1.0, 0.9];
+                var active = s.active, alpha = s.alpha, flake = s.flake;
+                var tStarts = s.tStarts, tEnds = s.tEnds;
+                var lw = [Math.max(0.45, 1.05 * sz), Math.max(0.42, 0.90 * sz), Math.max(0.38, 0.78 * sz)];
                 for (var tIdx = 0; tIdx < 3; ++tIdx) {
                     ctx.strokeStyle = pal.trail[tIdx];
                     ctx.lineWidth = lw[tIdx];
                     ctx.beginPath();
-                    for (var i = 0; i < s.count; ++i) {
+                    var te = tEnds[tIdx];
+                    for (var i = tStarts[tIdx]; i < te; ++i) {
                         if (!active[i] || alpha[i] < 0.04) continue;
-                        var tb = tier[i] === 3 ? 2 : tier[i];
-                        if (tb !== tIdx) continue;
                         var ox = px[i], oy = py[i], nx = x[i], ny = y[i];
                         if (ox === nx && oy === ny) continue;
                         ctx.moveTo(ox, oy);
@@ -2223,14 +2339,18 @@ QtObject {
                     ctx.stroke();
                 }
 
-                // 4 batched micro-grain head stroke passes
-                ctx.lineWidth = 1.35;
-                for (var g = 0; g < 4; ++g) {
-                    ctx.strokeStyle = pal.grainHi[g];
+                // 3 contiguous micro-grain head stroke passes for the luminous upper 55% (shadow tier 0 stays soft trail depth)
+                var hStarts = s.hStarts, hEnds = s.hEnds;
+                var hwNorm = 0.56 * sz;
+                var hwFlake = 1.10 * sz;
+                ctx.lineWidth = Math.max(0.50, 1.25 * sz);
+                for (var g = 0; g < 3; ++g) {
+                    ctx.strokeStyle = pal.grainHi[g + 1];
                     ctx.beginPath();
-                    for (var j = 0; j < s.count; ++j) {
-                        if (!active[j] || tier[j] !== g || alpha[j] < 0.06) continue;
-                        var hw = flake[j] ? 1.15 : 0.68;
+                    var he = hEnds[g];
+                    for (var j = hStarts[g]; j < he; ++j) {
+                        if (!active[j] || alpha[j] < 0.06) continue;
+                        var hw = flake[j] ? hwFlake : hwNorm;
                         var gx = x[j], gy = y[j];
                         ctx.moveTo(gx - hw, gy);
                         ctx.lineTo(gx + hw, gy);
@@ -2260,6 +2380,7 @@ QtObject {
             height: windowArrivalWindow.winH
             scale: 1.016 - 0.016 * settle
             opacity: alphaCurve
+            z: 2
 
             Rectangle {
                 anchors.fill: parent
@@ -2423,7 +2544,8 @@ QtObject {
     script = replace_all(std::move(script), "__TARGET_OUTPUT__", json_quote(params.target_output));
     script = replace_all(std::move(script), "__FX_STYLE__", json_quote(style_to_string(params.style)));
     script = replace_all(std::move(script), "__WINDOW_FX_STYLE__", json_quote(window_style_to_string(params.window_style)));
-    script = replace_all(std::move(script), "__WINDOW_DENSITY_SCALE__", std::to_string(particle_density_scale(params.window_density)));
+    script = replace_all(std::move(script), "__WINDOW_DENSITY_SCALE__", std::to_string(window_density_scale_from_percent(params.window_density_percent)));
+    script = replace_all(std::move(script), "__WINDOW_PARTICLE_SIZE_SCALE__", std::to_string(window_particle_size_scale_from_percent(params.window_particle_size_percent)));
     script = replace_all(std::move(script), "__CURSOR_ENABLED__", params.cursor_enabled ? "true" : "false");
     script = replace_all(std::move(script), "__WINDOW_ENABLED__", params.window_enabled ? "true" : "false");
     script = replace_all(std::move(script), "__DUAL_CURSOR_ENABLED__", params.dual_cursor_enabled ? "true" : "false");
@@ -2488,14 +2610,16 @@ QtObject {
       std::string desired_output;
       style_t desired_style = style_t::sun_to_moon;
       window_style_t desired_window_style = window_style_t::curl_dust;
-      particle_density_t desired_window_density = particle_density_t::medium;
+      int desired_window_density_percent = DEFAULT_WINDOW_DENSITY_PERCENT;
+      int desired_window_particle_size_percent = DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT;
 
       std::atomic<bool> fast_enabled {true};
       std::atomic<bool> fast_window_enabled {true};
       std::atomic<bool> fast_dual_cursor_enabled {true};
       std::atomic<int> fast_style {static_cast<int>(style_t::sun_to_moon)};
       std::atomic<int> fast_window_style {static_cast<int>(window_style_t::curl_dust)};
-      std::atomic<int> fast_window_density {static_cast<int>(particle_density_t::medium)};
+      std::atomic<int> fast_window_density_percent {DEFAULT_WINDOW_DENSITY_PERCENT};
+      std::atomic<int> fast_window_particle_size_percent {DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT};
 
       // Dual Cursor Memory state (guarded by mutex)
       dual_cursor_state_t dual_cursor {};
@@ -2524,7 +2648,8 @@ QtObject {
       std::string loaded_output;
       style_t loaded_style = style_t::sun_to_moon;
       window_style_t loaded_window_style = window_style_t::curl_dust;
-      particle_density_t loaded_window_density = particle_density_t::medium;
+      int loaded_window_density_percent = DEFAULT_WINDOW_DENSITY_PERCENT;
+      int loaded_window_particle_size_percent = DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT;
       bool loaded_cursor_enabled = true;
       bool loaded_window_enabled = true;
       bool loaded_dual_cursor_enabled = true;
@@ -3096,7 +3221,8 @@ QtObject {
       const std::string &output,
       style_t style,
       window_style_t window_style,
-      particle_density_t window_density,
+      int window_density_percent,
+      int window_particle_size_percent,
       bool cursor_enabled,
       bool window_enabled,
       bool dual_cursor_enabled
@@ -3115,7 +3241,9 @@ QtObject {
       params.target_output = output;
       params.style = style;
       params.window_style = window_style;
-      params.window_density = window_density;
+      params.window_density = density_bucket_from_percent(window_density_percent);
+      params.window_density_percent = clamp_window_density_percent(window_density_percent);
+      params.window_particle_size_percent = clamp_window_particle_size_percent(window_particle_size_percent);
       params.cursor_enabled = cursor_enabled;
       params.window_enabled = window_enabled;
       params.dual_cursor_enabled = dual_cursor_enabled;
@@ -3145,15 +3273,17 @@ QtObject {
       st.loaded_output = output;
       st.loaded_style = style;
       st.loaded_window_style = window_style;
-      st.loaded_window_density = window_density;
+      st.loaded_window_density_percent = params.window_density_percent;
+      st.loaded_window_particle_size_percent = params.window_particle_size_percent;
       st.loaded_cursor_enabled = cursor_enabled;
       st.loaded_window_enabled = window_enabled;
       st.loaded_dual_cursor_enabled = dual_cursor_enabled;
       BOOST_LOG(info) << "Sunbeam cursor FX: loaded KWin declarative script for output ["
                       << output << "] style [" << style_to_string(style)
                       << "] windowStyle [" << window_style_to_string(window_style)
-                      << "] density [" << particle_density_to_string(window_density)
-                      << "] cursor [" << (cursor_enabled ? "ON" : "OFF")
+                      << "] density [" << params.window_density_percent << "%]"
+                      << " size [" << params.window_particle_size_percent << "%]"
+                      << " cursor [" << (cursor_enabled ? "ON" : "OFF")
                       << "] window [" << (window_enabled ? "ON" : "OFF")
                       << "] dualCursor [" << (dual_cursor_enabled ? "ON" : "OFF")
                       << "] from [" << path << "]";
@@ -3171,7 +3301,8 @@ QtObject {
         std::string want_output;
         style_t want_style = style_t::sun_to_moon;
         window_style_t want_window_style = window_style_t::curl_dust;
-        particle_density_t want_window_density = particle_density_t::medium;
+        int want_window_density_percent = DEFAULT_WINDOW_DENSITY_PERCENT;
+        int want_window_particle_size_percent = DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT;
 
         {
           std::unique_lock lk {st.mutex};
@@ -3187,7 +3318,8 @@ QtObject {
           want_output = want_active ? st.desired_output : std::string {};
           want_style = st.desired_style;
           want_window_style = st.desired_window_style;
-          want_window_density = st.desired_window_density;
+          want_window_density_percent = st.desired_window_density_percent;
+          want_window_particle_size_percent = st.desired_window_particle_size_percent;
         }
 
         if (want_stop) {
@@ -3201,7 +3333,8 @@ QtObject {
           st.loaded_output != want_output ||
           st.loaded_style != want_style ||
           st.loaded_window_style != want_window_style ||
-          st.loaded_window_density != want_window_density ||
+          st.loaded_window_density_percent != want_window_density_percent ||
+          st.loaded_window_particle_size_percent != want_window_particle_size_percent ||
           st.loaded_cursor_enabled != want_cursor_enabled ||
           st.loaded_window_enabled != want_window_enabled ||
           st.loaded_dual_cursor_enabled != want_dual_cursor_enabled
@@ -3211,7 +3344,8 @@ QtObject {
             want_output,
             want_style,
             want_window_style,
-            want_window_density,
+            want_window_density_percent,
+            want_window_particle_size_percent,
             want_cursor_enabled,
             want_window_enabled,
             want_dual_cursor_enabled
@@ -3430,13 +3564,22 @@ QtObject {
   }
 
   void set_window_density(particle_density_t density) {
+    set_window_density_percent(density_percent_from_bucket(density));
+  }
+
+  particle_density_t get_window_density() {
+    return density_bucket_from_percent(get_window_density_percent());
+  }
+
+  void set_window_density_percent(int percent) {
+    const int clamped = clamp_window_density_percent(percent);
     auto &st = rt();
     bool changed = false;
     {
       std::lock_guard lg {st.mutex};
-      if (st.desired_window_density != density) {
-        st.desired_window_density = density;
-        st.fast_window_density.store(static_cast<int>(density), std::memory_order_release);
+      if (st.desired_window_density_percent != clamped) {
+        st.desired_window_density_percent = clamped;
+        st.fast_window_density_percent.store(clamped, std::memory_order_release);
         st.reconcile_dirty = true;
         changed = true;
       }
@@ -3446,8 +3589,30 @@ QtObject {
     }
   }
 
-  particle_density_t get_window_density() {
-    return static_cast<particle_density_t>(rt().fast_window_density.load(std::memory_order_acquire));
+  int get_window_density_percent() {
+    return rt().fast_window_density_percent.load(std::memory_order_acquire);
+  }
+
+  void set_window_particle_size_percent(int percent) {
+    const int clamped = clamp_window_particle_size_percent(percent);
+    auto &st = rt();
+    bool changed = false;
+    {
+      std::lock_guard lg {st.mutex};
+      if (st.desired_window_particle_size_percent != clamped) {
+        st.desired_window_particle_size_percent = clamped;
+        st.fast_window_particle_size_percent.store(clamped, std::memory_order_release);
+        st.reconcile_dirty = true;
+        changed = true;
+      }
+    }
+    if (changed) {
+      st.cv.notify_one();
+    }
+  }
+
+  int get_window_particle_size_percent() {
+    return rt().fast_window_particle_size_percent.load(std::memory_order_acquire);
   }
 #else
   namespace {
@@ -3456,7 +3621,8 @@ QtObject {
     std::atomic<bool> g_dual_cursor_enabled {true};
     std::atomic<int> g_style {static_cast<int>(style_t::sun_to_moon)};
     std::atomic<int> g_window_style {static_cast<int>(window_style_t::curl_dust)};
-    std::atomic<int> g_window_density {static_cast<int>(particle_density_t::medium)};
+    std::atomic<int> g_window_density_percent {DEFAULT_WINDOW_DENSITY_PERCENT};
+    std::atomic<int> g_window_particle_size_percent {DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT};
   }  // namespace
 
   void start() {}
@@ -3516,11 +3682,27 @@ QtObject {
   }
 
   void set_window_density(particle_density_t density) {
-    g_window_density.store(static_cast<int>(density), std::memory_order_release);
+    set_window_density_percent(density_percent_from_bucket(density));
   }
 
   particle_density_t get_window_density() {
-    return static_cast<particle_density_t>(g_window_density.load(std::memory_order_acquire));
+    return density_bucket_from_percent(get_window_density_percent());
+  }
+
+  void set_window_density_percent(int percent) {
+    g_window_density_percent.store(clamp_window_density_percent(percent), std::memory_order_release);
+  }
+
+  int get_window_density_percent() {
+    return g_window_density_percent.load(std::memory_order_acquire);
+  }
+
+  void set_window_particle_size_percent(int percent) {
+    g_window_particle_size_percent.store(clamp_window_particle_size_percent(percent), std::memory_order_release);
+  }
+
+  int get_window_particle_size_percent() {
+    return g_window_particle_size_percent.load(std::memory_order_acquire);
   }
 #endif
 }  // namespace sunbeam::cursor_fx

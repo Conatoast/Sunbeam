@@ -50,6 +50,10 @@ namespace sunbeam::settings {
       std::atomic<int> fast_window_teleport_style {static_cast<int>(sunbeam::cursor_fx::window_style_t::curl_dust)};
       sunbeam::cursor_fx::particle_density_t window_particle_density = sunbeam::cursor_fx::particle_density_t::medium;
       std::atomic<int> fast_window_particle_density {static_cast<int>(sunbeam::cursor_fx::particle_density_t::medium)};
+      int window_particle_density_percent = sunbeam::cursor_fx::DEFAULT_WINDOW_DENSITY_PERCENT;
+      std::atomic<int> fast_window_particle_density_percent {sunbeam::cursor_fx::DEFAULT_WINDOW_DENSITY_PERCENT};
+      int window_particle_size_percent = sunbeam::cursor_fx::DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT;
+      std::atomic<int> fast_window_particle_size_percent {sunbeam::cursor_fx::DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT};
       sunbeam::virtual_display::config_t virtual_display_cfg {};
       sunbeam::isolated_session::config_t isolated_desktop_cfg {};
       std::function<void()> on_change_cb;
@@ -99,6 +103,8 @@ namespace sunbeam::settings {
                       {"cursorTeleportStyle", sunbeam::cursor_fx::style_to_string(st.cursor_teleport_style)},
                       {"windowTeleportStyle", sunbeam::cursor_fx::window_style_to_string(st.window_teleport_style)},
                       {"windowParticleDensity", sunbeam::cursor_fx::particle_density_to_string(st.window_particle_density)},
+                      {"windowParticleDensityPercent", st.window_particle_density_percent},
+                      {"windowParticleSizePercent", st.window_particle_size_percent},
                     }},
         {"virtualDisplay", {
                              {"enabled", st.virtual_display_cfg.enabled},
@@ -231,7 +237,8 @@ namespace sunbeam::settings {
     bool loaded_dual_cursor = true;
     sunbeam::cursor_fx::style_t loaded_style = sunbeam::cursor_fx::style_t::sun_to_moon;
     sunbeam::cursor_fx::window_style_t loaded_window_style = sunbeam::cursor_fx::window_style_t::curl_dust;
-    sunbeam::cursor_fx::particle_density_t loaded_window_density = sunbeam::cursor_fx::particle_density_t::medium;
+    int loaded_window_density_percent = sunbeam::cursor_fx::DEFAULT_WINDOW_DENSITY_PERCENT;
+    int loaded_window_size_percent = sunbeam::cursor_fx::DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT;
     sunbeam::virtual_display::config_t loaded_vd_cfg {};
     sunbeam::isolated_session::config_t loaded_iso_cfg {};
     fs::path path;
@@ -277,7 +284,29 @@ namespace sunbeam::settings {
                 if (sunbeam::cursor_fx::parse_particle_density(effects["windowParticleDensity"].get<std::string>(), parsed)) {
                   st.window_particle_density = parsed;
                   st.fast_window_particle_density.store(static_cast<int>(parsed), std::memory_order_release);
+                  if (!effects.contains("windowParticleDensityPercent")) {
+                    const int pct = sunbeam::cursor_fx::density_percent_from_bucket(parsed);
+                    st.window_particle_density_percent = pct;
+                    st.fast_window_particle_density_percent.store(pct, std::memory_order_release);
+                  }
                 }
+              }
+              if (effects.contains("windowParticleDensityPercent") && effects["windowParticleDensityPercent"].is_number_integer()) {
+                const int pct = sunbeam::cursor_fx::clamp_window_density_percent(
+                  effects["windowParticleDensityPercent"].get<int>()
+                );
+                st.window_particle_density_percent = pct;
+                st.fast_window_particle_density_percent.store(pct, std::memory_order_release);
+                const auto bucket = sunbeam::cursor_fx::density_bucket_from_percent(pct);
+                st.window_particle_density = bucket;
+                st.fast_window_particle_density.store(static_cast<int>(bucket), std::memory_order_release);
+              }
+              if (effects.contains("windowParticleSizePercent") && effects["windowParticleSizePercent"].is_number_integer()) {
+                const int sz = sunbeam::cursor_fx::clamp_window_particle_size_percent(
+                  effects["windowParticleSizePercent"].get<int>()
+                );
+                st.window_particle_size_percent = sz;
+                st.fast_window_particle_size_percent.store(sz, std::memory_order_release);
               }
             }
             if (doc.contains("virtualDisplay") && doc["virtualDisplay"].is_object()) {
@@ -323,7 +352,8 @@ namespace sunbeam::settings {
       loaded_dual_cursor = st.dual_cursor_memory;
       loaded_style = st.cursor_teleport_style;
       loaded_window_style = st.window_teleport_style;
-      loaded_window_density = st.window_particle_density;
+      loaded_window_density_percent = st.window_particle_density_percent;
+      loaded_window_size_percent = st.window_particle_size_percent;
       loaded_vd_cfg = st.virtual_display_cfg;
       loaded_iso_cfg = st.isolated_desktop_cfg;
     }
@@ -332,7 +362,8 @@ namespace sunbeam::settings {
     sunbeam::cursor_fx::set_dual_cursor_enabled(loaded_dual_cursor);
     sunbeam::cursor_fx::set_style(loaded_style);
     sunbeam::cursor_fx::set_window_style(loaded_window_style);
-    sunbeam::cursor_fx::set_window_density(loaded_window_density);
+    sunbeam::cursor_fx::set_window_density_percent(loaded_window_density_percent);
+    sunbeam::cursor_fx::set_window_particle_size_percent(loaded_window_size_percent);
     sunbeam::virtual_display::set_config(loaded_vd_cfg);
     sunbeam::isolated_session::set_config(loaded_iso_cfg);
     if (!path.empty()) {
@@ -340,7 +371,8 @@ namespace sunbeam::settings {
                       << " windowTeleport=" << (loaded_window_enabled ? "ON" : "OFF")
                       << " style=" << sunbeam::cursor_fx::style_to_string(loaded_style)
                       << " windowStyle=" << sunbeam::cursor_fx::window_style_to_string(loaded_window_style)
-                      << " density=" << sunbeam::cursor_fx::particle_density_to_string(loaded_window_density)
+                      << " density=" << loaded_window_density_percent << "%"
+                      << " size=" << loaded_window_size_percent << "%"
                       << " virtualDisplay=" << (loaded_vd_cfg.enabled ? "ON" : "OFF")
                       << " scale=" << sunbeam::virtual_display::scale_mode_to_string(loaded_vd_cfg.scale_mode)
                       << " grace=" << loaded_vd_cfg.grace_seconds << "s";
@@ -437,21 +469,49 @@ namespace sunbeam::settings {
   }
 
   sunbeam::cursor_fx::particle_density_t window_particle_density() {
-    return static_cast<sunbeam::cursor_fx::particle_density_t>(
-      state().fast_window_particle_density.load(std::memory_order_acquire)
-    );
+    return sunbeam::cursor_fx::density_bucket_from_percent(window_particle_density_percent());
   }
 
   void set_window_particle_density(sunbeam::cursor_fx::particle_density_t density) {
+    set_window_particle_density_percent(sunbeam::cursor_fx::density_percent_from_bucket(density));
+  }
+
+  int window_particle_density_percent() {
+    return state().fast_window_particle_density_percent.load(std::memory_order_acquire);
+  }
+
+  void set_window_particle_density_percent(int percent) {
+    const int clamped = sunbeam::cursor_fx::clamp_window_density_percent(percent);
+    const auto bucket = sunbeam::cursor_fx::density_bucket_from_percent(clamped);
     auto &st = state();
     {
       std::lock_guard lg {st.mutex};
-      st.window_particle_density = density;
-      st.fast_window_particle_density.store(static_cast<int>(density), std::memory_order_release);
+      st.window_particle_density_percent = clamped;
+      st.fast_window_particle_density_percent.store(clamped, std::memory_order_release);
+      st.window_particle_density = bucket;
+      st.fast_window_particle_density.store(static_cast<int>(bucket), std::memory_order_release);
       persist_effects_locked(st);
     }
-    sunbeam::cursor_fx::set_window_density(density);
-    BOOST_LOG(info) << "Sunbeam effects: windowParticleDensity=" << sunbeam::cursor_fx::particle_density_to_string(density);
+    sunbeam::cursor_fx::set_window_density_percent(clamped);
+    BOOST_LOG(info) << "Sunbeam effects: windowParticleDensityPercent=" << clamped << "%";
+    notify_changed();
+  }
+
+  int window_particle_size_percent() {
+    return state().fast_window_particle_size_percent.load(std::memory_order_acquire);
+  }
+
+  void set_window_particle_size_percent(int percent) {
+    const int clamped = sunbeam::cursor_fx::clamp_window_particle_size_percent(percent);
+    auto &st = state();
+    {
+      std::lock_guard lg {st.mutex};
+      st.window_particle_size_percent = clamped;
+      st.fast_window_particle_size_percent.store(clamped, std::memory_order_release);
+      persist_effects_locked(st);
+    }
+    sunbeam::cursor_fx::set_window_particle_size_percent(clamped);
+    BOOST_LOG(info) << "Sunbeam effects: windowParticleSizePercent=" << clamped << "%";
     notify_changed();
   }
 
@@ -559,6 +619,8 @@ namespace sunbeam::settings {
                     {"cursorTeleportStyle", sunbeam::cursor_fx::style_to_string(cursor_teleport_style())},
                     {"windowTeleportStyle", sunbeam::cursor_fx::window_style_to_string(window_teleport_style())},
                     {"windowParticleDensity", sunbeam::cursor_fx::particle_density_to_string(window_particle_density())},
+                    {"windowParticleDensityPercent", window_particle_density_percent()},
+                    {"windowParticleSizePercent", window_particle_size_percent()},
                   }},
       {"virtualDisplay", {
                            {"supported", vd_status.supported},
@@ -633,6 +695,10 @@ namespace sunbeam::settings {
     sunbeam::cursor_fx::window_style_t new_window_style = sunbeam::cursor_fx::window_style_t::curl_dust;
     bool has_window_density_update = false;
     sunbeam::cursor_fx::particle_density_t new_window_density = sunbeam::cursor_fx::particle_density_t::medium;
+    bool has_window_density_percent_update = false;
+    int new_window_density_percent = sunbeam::cursor_fx::DEFAULT_WINDOW_DENSITY_PERCENT;
+    bool has_window_size_percent_update = false;
+    int new_window_size_percent = sunbeam::cursor_fx::DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT;
 
     if (doc.contains("effects")) {
       const auto &effects = doc["effects"];
@@ -699,6 +765,26 @@ namespace sunbeam::settings {
           return false;
         }
         has_window_density_update = true;
+      }
+      if (effects.contains("windowParticleDensityPercent")) {
+        if (!effects["windowParticleDensityPercent"].is_number_integer()) {
+          out_error = "Field 'effects.windowParticleDensityPercent' must be an integer";
+          return false;
+        }
+        has_window_density_percent_update = true;
+        new_window_density_percent = sunbeam::cursor_fx::clamp_window_density_percent(
+          effects["windowParticleDensityPercent"].get<int>()
+        );
+      }
+      if (effects.contains("windowParticleSizePercent")) {
+        if (!effects["windowParticleSizePercent"].is_number_integer()) {
+          out_error = "Field 'effects.windowParticleSizePercent' must be an integer";
+          return false;
+        }
+        has_window_size_percent_update = true;
+        new_window_size_percent = sunbeam::cursor_fx::clamp_window_particle_size_percent(
+          effects["windowParticleSizePercent"].get<int>()
+        );
       }
     }
 
@@ -824,8 +910,13 @@ namespace sunbeam::settings {
     if (has_window_style_update) {
       set_window_teleport_style(new_window_style);
     }
-    if (has_window_density_update) {
+    if (has_window_density_percent_update) {
+      set_window_particle_density_percent(new_window_density_percent);
+    } else if (has_window_density_update) {
       set_window_particle_density(new_window_density);
+    }
+    if (has_window_size_percent_update) {
+      set_window_particle_size_percent(new_window_size_percent);
     }
     if (has_vd_enabled_update || has_vd_scale_update || has_vd_grace_update) {
       sunbeam::virtual_display::config_t cfg_copy;
@@ -913,6 +1004,10 @@ namespace sunbeam::settings {
         st.fast_window_teleport_style.store(static_cast<int>(sunbeam::cursor_fx::window_style_t::curl_dust), std::memory_order_release);
         st.window_particle_density = sunbeam::cursor_fx::particle_density_t::medium;
         st.fast_window_particle_density.store(static_cast<int>(sunbeam::cursor_fx::particle_density_t::medium), std::memory_order_release);
+        st.window_particle_density_percent = sunbeam::cursor_fx::DEFAULT_WINDOW_DENSITY_PERCENT;
+        st.fast_window_particle_density_percent.store(sunbeam::cursor_fx::DEFAULT_WINDOW_DENSITY_PERCENT, std::memory_order_release);
+        st.window_particle_size_percent = sunbeam::cursor_fx::DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT;
+        st.fast_window_particle_size_percent.store(sunbeam::cursor_fx::DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT, std::memory_order_release);
         st.virtual_display_cfg = sunbeam::virtual_display::config_t {};
         st.isolated_desktop_cfg = sunbeam::isolated_session::config_t {};
         st.on_change_cb = nullptr;
@@ -924,7 +1019,8 @@ namespace sunbeam::settings {
       sunbeam::cursor_fx::set_dual_cursor_enabled(true);
       sunbeam::cursor_fx::set_style(sunbeam::cursor_fx::style_t::sun_to_moon);
       sunbeam::cursor_fx::set_window_style(sunbeam::cursor_fx::window_style_t::curl_dust);
-      sunbeam::cursor_fx::set_window_density(sunbeam::cursor_fx::particle_density_t::medium);
+      sunbeam::cursor_fx::set_window_density_percent(sunbeam::cursor_fx::DEFAULT_WINDOW_DENSITY_PERCENT);
+      sunbeam::cursor_fx::set_window_particle_size_percent(sunbeam::cursor_fx::DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT);
       sunbeam::virtual_display::testing::reset();
       sunbeam::isolated_session::testing::reset();
     }

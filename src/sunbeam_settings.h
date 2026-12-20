@@ -109,6 +109,26 @@ namespace sunbeam::settings {
   void set_window_particle_density(sunbeam::cursor_fx::particle_density_t density);
 
   /**
+   * @brief Return the active window-teleport particle density percentage [25..300].
+   */
+  int window_particle_density_percent();
+
+  /**
+   * @brief Set and persist the active window-teleport particle density percentage [25..300].
+   */
+  void set_window_particle_density_percent(int percent);
+
+  /**
+   * @brief Return the active window-teleport particle size percentage [35..200].
+   */
+  int window_particle_size_percent();
+
+  /**
+   * @brief Set and persist the active window-teleport particle size percentage [35..200].
+   */
+  void set_window_particle_size_percent(int percent);
+
+  /**
    * @brief Return whether built-in virtual display creation is enabled.
    */
   bool virtual_display_enabled();

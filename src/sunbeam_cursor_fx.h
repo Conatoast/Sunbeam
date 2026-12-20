@@ -63,6 +63,43 @@ namespace sunbeam::cursor_fx {
    */
   double particle_density_scale(particle_density_t density);
 
+  constexpr int MIN_WINDOW_DENSITY_PERCENT = 25;
+  constexpr int MAX_WINDOW_DENSITY_PERCENT = 300;
+  constexpr int DEFAULT_WINDOW_DENSITY_PERCENT = 150;
+  constexpr int MIN_WINDOW_PARTICLE_SIZE_PERCENT = 35;
+  constexpr int MAX_WINDOW_PARTICLE_SIZE_PERCENT = 200;
+  constexpr int DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT = 70;
+
+  /**
+   * @brief Clamp a window teleport particle density percentage to [25, 300].
+   */
+  int clamp_window_density_percent(int percent);
+
+  /**
+   * @brief Clamp a window teleport particle size percentage to [35, 200].
+   */
+  int clamp_window_particle_size_percent(int percent);
+
+  /**
+   * @brief Convert a legacy discrete density bucket to its representative percentage.
+   */
+  int density_percent_from_bucket(particle_density_t density);
+
+  /**
+   * @brief Convert a density percentage into the nearest legacy discrete density bucket.
+   */
+  particle_density_t density_bucket_from_percent(int percent);
+
+  /**
+   * @brief Return the multiplicative particle-count scale factor for a density percentage.
+   */
+  double window_density_scale_from_percent(int percent);
+
+  /**
+   * @brief Return the multiplicative grain/trail size scale factor for a size percentage.
+   */
+  double window_particle_size_scale_from_percent(int percent);
+
   enum class cursor_direction_t {
     none,
     to_stream,    ///< Cursor moved from a PC monitor onto target_output
@@ -123,6 +160,8 @@ namespace sunbeam::cursor_fx {
     style_t style = style_t::sun_to_moon;
     window_style_t window_style = window_style_t::curl_dust;
     particle_density_t window_density = particle_density_t::medium;
+    int window_density_percent = DEFAULT_WINDOW_DENSITY_PERCENT;
+    int window_particle_size_percent = DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT;
     bool cursor_enabled = true;
     bool window_enabled = true;
     bool dual_cursor_enabled = true;
@@ -333,4 +372,24 @@ namespace sunbeam::cursor_fx {
    * @brief Return the active window teleport particle density level.
    */
   particle_density_t get_window_density();
+
+  /**
+   * @brief Set the active window teleport particle density percentage [25..300] (non-blocking).
+   */
+  void set_window_density_percent(int percent);
+
+  /**
+   * @brief Return the active window teleport particle density percentage [25..300].
+   */
+  int get_window_density_percent();
+
+  /**
+   * @brief Set the active window teleport particle size percentage [35..200] (non-blocking).
+   */
+  void set_window_particle_size_percent(int percent);
+
+  /**
+   * @brief Return the active window teleport particle size percentage [35..200].
+   */
+  int get_window_particle_size_percent();
 }  // namespace sunbeam::cursor_fx

@@ -911,16 +911,44 @@ namespace system_tray {
     sunbeam::settings::set_window_teleport_style(sunbeam::cursor_fx::window_style_t::wind_powder);
   }
 
-  void tray_window_density_low_cb(struct tray_menu * /*item*/) {
-    sunbeam::settings::set_window_particle_density(sunbeam::cursor_fx::particle_density_t::low);
+  void tray_window_density_50_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_window_particle_density_percent(50);
   }
 
-  void tray_window_density_medium_cb(struct tray_menu * /*item*/) {
-    sunbeam::settings::set_window_particle_density(sunbeam::cursor_fx::particle_density_t::medium);
+  void tray_window_density_100_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_window_particle_density_percent(100);
   }
 
-  void tray_window_density_high_cb(struct tray_menu * /*item*/) {
-    sunbeam::settings::set_window_particle_density(sunbeam::cursor_fx::particle_density_t::high);
+  void tray_window_density_150_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_window_particle_density_percent(150);
+  }
+
+  void tray_window_density_225_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_window_particle_density_percent(225);
+  }
+
+  void tray_window_density_300_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_window_particle_density_percent(300);
+  }
+
+  void tray_window_size_50_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_window_particle_size_percent(50);
+  }
+
+  void tray_window_size_70_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_window_particle_size_percent(70);
+  }
+
+  void tray_window_size_100_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_window_particle_size_percent(100);
+  }
+
+  void tray_window_size_140_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_window_particle_size_percent(140);
+  }
+
+  void tray_window_size_180_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_window_particle_size_percent(180);
   }
 
   void register_sunbeam_tray_extensions_once() {
@@ -1025,7 +1053,8 @@ namespace system_tray {
         const bool dual_on = sunbeam::settings::dual_cursor_memory_enabled();
         const auto fx_style = sunbeam::settings::cursor_teleport_style();
         const auto win_style = sunbeam::settings::window_teleport_style();
-        const auto win_density = sunbeam::settings::window_particle_density();
+        const auto win_density_pct = sunbeam::settings::window_particle_density_percent();
+        const auto win_size_pct = sunbeam::settings::window_particle_size_percent();
         std::vector<menu_item_t> win_style_sub {
           menu_item_t::toggle(
             "Curl Turbulence Dust",
@@ -1039,21 +1068,18 @@ namespace system_tray {
           ),
         };
         std::vector<menu_item_t> win_density_sub {
-          menu_item_t::toggle(
-            "Low",
-            win_density == sunbeam::cursor_fx::particle_density_t::low,
-            tray_window_density_low_cb
-          ),
-          menu_item_t::toggle(
-            "Medium",
-            win_density == sunbeam::cursor_fx::particle_density_t::medium,
-            tray_window_density_medium_cb
-          ),
-          menu_item_t::toggle(
-            "High",
-            win_density == sunbeam::cursor_fx::particle_density_t::high,
-            tray_window_density_high_cb
-          ),
+          menu_item_t::toggle("50%", win_density_pct == 50, tray_window_density_50_cb),
+          menu_item_t::toggle("100%", win_density_pct == 100, tray_window_density_100_cb),
+          menu_item_t::toggle("150% (Default)", win_density_pct == 150, tray_window_density_150_cb),
+          menu_item_t::toggle("225%", win_density_pct == 225, tray_window_density_225_cb),
+          menu_item_t::toggle("300%", win_density_pct == 300, tray_window_density_300_cb),
+        };
+        std::vector<menu_item_t> win_size_sub {
+          menu_item_t::toggle("50% (Ultra Fine)", win_size_pct == 50, tray_window_size_50_cb),
+          menu_item_t::toggle("70% (Fine)", win_size_pct == 70, tray_window_size_70_cb),
+          menu_item_t::toggle("100% (Standard)", win_size_pct == 100, tray_window_size_100_cb),
+          menu_item_t::toggle("140%", win_size_pct == 140, tray_window_size_140_cb),
+          menu_item_t::toggle("180%", win_size_pct == 180, tray_window_size_180_cb),
         };
         std::vector<menu_item_t> sub {
           menu_item_t::toggle("Cursor Teleport", fx_on, tray_cursor_fx_toggle_cb),
@@ -1062,6 +1088,7 @@ namespace system_tray {
           menu_item_t::separator(),
           menu_item_t::submenu_item("Window Effect", std::move(win_style_sub)),
           menu_item_t::submenu_item("Particle Density", std::move(win_density_sub)),
+          menu_item_t::submenu_item("Particle Size", std::move(win_size_sub)),
           menu_item_t::separator(),
           menu_item_t::toggle(
             "Sunbeam -> Moonbeam (Gold -> Purple)",
