@@ -286,9 +286,15 @@ TEST(SunbeamCursorFxTests, GeneratesWindowTeleportOverlayAndFeatureFlags) {
   EXPECT_NE(qml.find("windowArrivalDelayTimer"), std::string::npos);
   EXPECT_NE(qml.find("function onWindowAdded(w)"), std::string::npos);
   EXPECT_NE(qml.find("function onWindowRemoved(w)"), std::string::npos);
+  EXPECT_NE(qml.find("enumerateWindows"), std::string::npos);
+  EXPECT_NE(qml.find("Workspace.stackingOrder"), std::string::npos);
+  EXPECT_NE(qml.find("Workspace.windows"), std::string::npos);
+  EXPECT_NE(qml.find("typeof Workspace.windowList === \"function\""), std::string::npos);
+  EXPECT_NE(qml.find("w.minimizedChanged.connect"), std::string::npos);
   EXPECT_NE(qml.find("w.outputChanged.connect"), std::string::npos);
   EXPECT_NE(qml.find("useSunPalette"), std::string::npos);
   EXPECT_NE(qml.find("untrackAllWindows()"), std::string::npos);
+  EXPECT_EQ(qml.find("var wins = Workspace.windowList();"), std::string::npos);
   EXPECT_EQ(qml.find("__CURSOR_ENABLED__"), std::string::npos);
   EXPECT_EQ(qml.find("__WINDOW_ENABLED__"), std::string::npos);
   EXPECT_EQ(qml.find("__WINDOW_DEPARTURE_MS__"), std::string::npos);

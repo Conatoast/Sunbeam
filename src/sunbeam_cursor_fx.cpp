@@ -302,6 +302,25 @@ QtObject {
         return fallbackName || "";
     }
 
+    function enumerateWindows() {
+        try {
+            if (Workspace.stackingOrder !== undefined && Workspace.stackingOrder !== null && typeof Workspace.stackingOrder.length === "number") {
+                return Workspace.stackingOrder;
+            }
+        } catch (e) {}
+        try {
+            if (Workspace.windows !== undefined && Workspace.windows !== null && typeof Workspace.windows.length === "number") {
+                return Workspace.windows;
+            }
+        } catch (e) {}
+        try {
+            if (typeof Workspace.windowList === "function") {
+                return Workspace.windowList();
+            }
+        } catch (e) {}
+        return [];
+    }
+
     function untrackWindow(id) {
         var entry = root.trackedWindows[id];
         if (!entry) {
@@ -311,6 +330,7 @@ QtObject {
         if (w) {
             try { if (w.frameGeometryChanged && entry.onGeom) w.frameGeometryChanged.disconnect(entry.onGeom); } catch (e) {}
             try { if (w.outputChanged && entry.onOut) w.outputChanged.disconnect(entry.onOut); } catch (e) {}
+            try { if (w.minimizedChanged && entry.onMinChanged) w.minimizedChanged.disconnect(entry.onMinChanged); } catch (e) {}
             try { if (w.interactiveMoveResizeStarted && entry.onMoveStart) w.interactiveMoveResizeStarted.disconnect(entry.onMoveStart); } catch (e) {}
             try { if (w.interactiveMoveResizeFinished && entry.onMoveEnd) w.interactiveMoveResizeFinished.disconnect(entry.onMoveEnd); } catch (e) {}
             try { if (w.closed && entry.onClosed) w.closed.disconnect(entry.onClosed); } catch (e) {}
@@ -345,6 +365,7 @@ QtObject {
             lastTriggerMs: -10000,
             onGeom: null,
             onOut: null,
+            onMinChanged: null,
             onMoveStart: null,
             onMoveEnd: null,
             onClosed: null
@@ -359,13 +380,22 @@ QtObject {
             }
         }
 
-        entry.onGeom = function() {
+        entry.onGeom = function(oldGeom) {
             if (!w || w.deleted) {
                 return;
             }
             if (w.move || w.resize) {
                 entry.lastInteractiveMs = Date.now();
                 return;
+            }
+            if (oldGeom) {
+                var prevR = root.copyRect(oldGeom);
+                if (prevR) {
+                    var oldGeomOut = root.screenNameForRect(prevR, "");
+                    if (oldGeomOut) {
+                        entry.rectByOutput[oldGeomOut] = prevR;
+                    }
+                }
             }
             if (w.minimized) {
                 return;
@@ -381,6 +411,21 @@ QtObject {
             }
         };
 
+        entry.onMinChanged = function() {
+            if (!w || w.deleted || w.minimized) {
+                return;
+            }
+            var r = root.copyRect(w.frameGeometry);
+            if (!r) {
+                return;
+            }
+            var fallback = (w.output && w.output.name) ? String(w.output.name) : entry.lastOutput;
+            var out = root.screenNameForRect(r, fallback);
+            if (out) {
+                entry.rectByOutput[out] = r;
+            }
+        };
+
         entry.onMoveStart = function() {
             entry.lastInteractiveMs = Date.now();
         };
@@ -393,11 +438,11 @@ QtObject {
             root.untrackWindow(id);
         };
 
-        entry.onOut = function() {
+        entry.onOut = function(oldOutput) {
             if (!w || w.deleted) {
                 return;
             }
-            var prevOut = entry.lastOutput;
+            var prevOut = (oldOutput && oldOutput.name) ? String(oldOutput.name) : entry.lastOutput;
             var currOutNow = (w.output && w.output.name) ? String(w.output.name) : "";
             entry.lastOutput = currOutNow;
 
@@ -454,6 +499,7 @@ QtObject {
 
         try { if (w.frameGeometryChanged) w.frameGeometryChanged.connect(entry.onGeom); } catch (e) {}
         try { if (w.outputChanged) w.outputChanged.connect(entry.onOut); } catch (e) {}
+        try { if (w.minimizedChanged) w.minimizedChanged.connect(entry.onMinChanged); } catch (e) {}
         try { if (w.interactiveMoveResizeStarted) w.interactiveMoveResizeStarted.connect(entry.onMoveStart); } catch (e) {}
         try { if (w.interactiveMoveResizeFinished) w.interactiveMoveResizeFinished.connect(entry.onMoveEnd); } catch (e) {}
         try { if (w.closed) w.closed.connect(entry.onClosed); } catch (e) {}
@@ -1659,7 +1705,7 @@ QtObject {
         root.initialized = true;
         if (root.windowEnabled) {
             try {
-                var wins = Workspace.windowList();
+                var wins = root.enumerateWindows();
                 for (var i = 0; i < wins.length; ++i) {
                     root.trackWindow(wins[i]);
                 }
@@ -1672,6 +1718,7 @@ QtObject {
             root.targetOutput,
             "cursor=", root.cursorEnabled,
             "window=", root.windowEnabled,
+            "trackedWindows=", Object.keys(root.trackedWindows).length,
             "initialScreen=", root.lastScreenName
         );
     }
