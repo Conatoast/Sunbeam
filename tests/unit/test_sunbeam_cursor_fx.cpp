@@ -113,18 +113,22 @@ TEST(SunbeamCursorFxTests, GeneratesValidQmlWithEscapedTargetAndOverlayFlags) {
   params.target_output = R"(Virtual-"Stream"\Main)";
   const std::string qml = sunbeam::cursor_fx::generate_kwin_qml_script(params);
 
+  EXPECT_NE(qml.find("QtObject {"), std::string::npos);
+  EXPECT_EQ(qml.find("\nItem {"), std::string::npos);
   EXPECT_NE(qml.find("import QtQuick"), std::string::npos);
   EXPECT_NE(qml.find("import QtQuick.Window"), std::string::npos);
   EXPECT_NE(qml.find("import org.kde.kwin"), std::string::npos);
   EXPECT_NE(qml.find("target: Workspace"), std::string::npos);
   EXPECT_NE(qml.find("function onCursorPosChanged()"), std::string::npos);
-  EXPECT_NE(qml.find("Qt.WindowTransparentForInput"), std::string::npos);
-  EXPECT_NE(qml.find("Qt.WindowDoesNotAcceptFocus"), std::string::npos);
+  EXPECT_NE(qml.find("Qt.ToolTip"), std::string::npos);
   EXPECT_NE(qml.find("Qt.BypassWindowManagerHint"), std::string::npos);
+  EXPECT_NE(qml.find("Qt.FramelessWindowHint"), std::string::npos);
+  EXPECT_NE(qml.find("Qt.WindowTransparentForInput"), std::string::npos);
   EXPECT_NE(qml.find("departureWindow"), std::string::npos);
   EXPECT_NE(qml.find("arrivalWindow"), std::string::npos);
   EXPECT_NE(qml.find("departureSeq"), std::string::npos);
   EXPECT_NE(qml.find("arrivalSeq"), std::string::npos);
   EXPECT_NE(qml.find("Component.onDestruction"), std::string::npos);
+  EXPECT_NE(qml.find("data:image/svg+xml;utf8,"), std::string::npos);
   EXPECT_NE(qml.find(R"(targetOutput: "Virtual-\"Stream\"\\Main")"), std::string::npos);
 }
