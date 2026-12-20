@@ -1000,6 +1000,18 @@ namespace sunbeam::text_input {
 
     void run_atspi_loop() {
       auto &st = state();
+      {
+        std::lock_guard lg {st.loop_mutex};
+        if (st.atspi_stop_requested) {
+          return;
+        }
+      }
+
+      if (!atspi_get_a11y_bus()) {
+        BOOST_LOG(warning) << "Sunbeam AT-SPI2 bus unavailable; falling back to KWin D-Bus";
+        return;
+      }
+
       GMainContext *ctx = g_main_context_new();
       GMainLoop *loop = g_main_loop_new(ctx, FALSE);
       g_main_context_push_thread_default(ctx);
@@ -1020,9 +1032,11 @@ namespace sunbeam::text_input {
       int init_rc = atspi_init();
       if (!atspi_is_initialized() && init_rc != 0) {
         BOOST_LOG(info) << "Sunbeam AT-SPI2 unavailable (init code " << init_rc << "); falling back to KWin D-Bus";
-        std::lock_guard lg {st.loop_mutex};
-        st.atspi_loop = nullptr;
-        st.atspi_ctx = nullptr;
+        {
+          std::lock_guard lg {st.loop_mutex};
+          st.atspi_loop = nullptr;
+          st.atspi_ctx = nullptr;
+        }
         g_main_context_pop_thread_default(ctx);
         g_main_loop_unref(loop);
         g_main_context_unref(ctx);

@@ -110,3 +110,17 @@ TEST(SunbeamIsolatedSessionTests, MapsAbsoluteCoordinatesToLogicalOutput) {
   EXPECT_DOUBLE_EQ(clamped.first, 0.0);
   EXPECT_DOUBLE_EQ(clamped.second, 720.0);
 }
+
+TEST(SunbeamIsolatedSessionTests, BuildsIsolatedDbusSessionConfig) {
+  const std::string cfg = sunbeam::isolated_session::build_isolated_dbus_session_config(
+    "/usr/share/dbus-1/session.conf",
+    "/home/user/a&b<c>d/isolated-dbus-services"
+  );
+  const auto svc_pos = cfg.find("<servicedir>/home/user/a&amp;b&lt;c&gt;d/isolated-dbus-services</servicedir>");
+  const auto inc_pos = cfg.find("<include>/usr/share/dbus-1/session.conf</include>");
+  ASSERT_NE(svc_pos, std::string::npos);
+  ASSERT_NE(inc_pos, std::string::npos);
+  EXPECT_LT(svc_pos, inc_pos);
+  EXPECT_NE(cfg.find("<deny send_destination=\"org.a11y.Bus\"/>"), std::string::npos);
+  EXPECT_NE(cfg.find("<deny own=\"org.a11y.Bus\"/>"), std::string::npos);
+}

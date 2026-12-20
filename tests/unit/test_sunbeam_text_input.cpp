@@ -13,6 +13,14 @@
 #include <mutex>
 #include <vector>
 
+#if defined(__linux__) && defined(SUNBEAM_HAS_ATSPI)
+  #include <cstdio>
+  #include <cstdlib>
+  #include <sys/wait.h>
+  #include <thread>
+  #include <unistd.h>
+#endif
+
 // local includes
 #include <src/sunbeam_text_input.h>
 
@@ -675,3 +683,25 @@ TEST(SunbeamTextInputTests, RejectsNoEditableFocusAndTightensAntigravityComposer
     EXPECT_EQ(res.caret_y, 1326);
   }
 }
+
+#if defined(__linux__) && defined(SUNBEAM_HAS_ATSPI)
+TEST(SunbeamTextInputTests, UnavailableAtspiBusFallsBackWithoutAbort) {
+  sunbeam::text_input::testing::reset();
+  std::fflush(nullptr);
+
+  const pid_t pid = fork();
+  ASSERT_GE(pid, 0);
+  if (pid == 0) {
+    setenv("AT_SPI_BUS_ADDRESS", "unix:path=/nonexistent/sunbeam-test-atspi-bus", 1);
+    sunbeam::text_input::start();
+    std::this_thread::sleep_for(150ms);
+    sunbeam::text_input::stop();
+    _exit(0);
+  }
+
+  int status = 0;
+  ASSERT_EQ(waitpid(pid, &status, 0), pid);
+  EXPECT_TRUE(WIFEXITED(status));
+  EXPECT_EQ(WEXITSTATUS(status), 0);
+}
+#endif

@@ -44,6 +44,10 @@
 #ifdef SUNSHINE_BUILD_KWIN
   #include <wayland-client.h>
 
+  #ifdef SUNBEAM_HAS_GIO
+    #include <gio/gio.h>
+  #endif
+
   // generated protocol headers
   #include <fake-input.h>
   #include <zkde-screencast-unstable-v1.h>
@@ -161,6 +165,34 @@ namespace sunbeam::isolated_session {
       return out;
     }
 
+    std::string xml_escape(std::string_view s) {
+      std::string out;
+      out.reserve(s.size());
+      for (char c : s) {
+        switch (c) {
+          case '&':
+            out.append("&amp;");
+            break;
+          case '<':
+            out.append("&lt;");
+            break;
+          case '>':
+            out.append("&gt;");
+            break;
+          case '"':
+            out.append("&quot;");
+            break;
+          case '\'':
+            out.append("&apos;");
+            break;
+          default:
+            out.push_back(c);
+            break;
+        }
+      }
+      return out;
+    }
+
 #ifdef SUNSHINE_BUILD_KWIN
     fs::path home_dir() {
       const char *h = std::getenv("HOME");
@@ -200,6 +232,60 @@ namespace sunbeam::isolated_session {
       return isolated_data_root() / "isolated-clipboard-sync.sh";
     }
 
+    fs::path isolated_dbus_config_path() {
+      return isolated_data_root() / "isolated-dbus-session.conf";
+    }
+
+    fs::path isolated_dbus_services_dir() {
+      return isolated_data_root() / "isolated-dbus-services";
+    }
+
+    std::string resolve_host_atspi_bus_address() {
+      const char *env_addr = std::getenv("AT_SPI_BUS_ADDRESS");
+      if (env_addr && env_addr[0] != '\0') {
+        return std::string(env_addr);
+      }
+#ifdef SUNBEAM_HAS_GIO
+      GError *err = nullptr;
+      GDBusConnection *conn = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, &err);
+      if (!conn) {
+        if (err) {
+          g_error_free(err);
+        }
+        return {};
+      }
+      GVariant *reply = g_dbus_connection_call_sync(
+        conn,
+        "org.a11y.Bus",
+        "/org/a11y/bus",
+        "org.a11y.Bus",
+        "GetAddress",
+        nullptr,
+        G_VARIANT_TYPE("(s)"),
+        G_DBUS_CALL_FLAGS_NO_AUTO_START,
+        150,
+        nullptr,
+        &err
+      );
+      std::string addr;
+      if (reply) {
+        const char *str = nullptr;
+        g_variant_get(reply, "(&s)", &str);
+        if (str && str[0] != '\0') {
+          addr = str;
+        }
+        g_variant_unref(reply);
+      }
+      if (err) {
+        g_error_free(err);
+      }
+      g_object_unref(conn);
+      return addr;
+#else
+      return {};
+#endif
+    }
+
     std::string desk_wayland_display() {
       const char *wl = std::getenv("WAYLAND_DISPLAY");
       if (wl && wl[0] != '\0' && std::string_view(wl) != DEFAULT_SOCKET_NAME) {
@@ -227,7 +313,7 @@ namespace sunbeam::isolated_session {
       return std::nullopt;
     }
 
-    bool write_executable_file(const fs::path &path, const std::string &content) {
+    bool write_file_with_mode(const fs::path &path, const std::string &content, mode_t mode) {
       std::error_code ec;
       fs::create_directories(path.parent_path(), ec);
       if (ec) {
@@ -242,8 +328,16 @@ namespace sunbeam::isolated_session {
       if (!out) {
         return false;
       }
-      chmod(path.c_str(), 0755);
+      chmod(path.c_str(), mode);
       return true;
+    }
+
+    bool write_executable_file(const fs::path &path, const std::string &content) {
+      return write_file_with_mode(path, content, 0755);
+    }
+
+    bool write_text_file(const fs::path &path, const std::string &content) {
+      return write_file_with_mode(path, content, 0644);
     }
 
     void sync_browser_profile_flag_file(bool enabled) {
@@ -370,6 +464,26 @@ namespace sunbeam::isolated_session {
       clip << "trap 'kill $P1 $P2 2>/dev/null; rm -f \"$HASH_FILE\" \"$LOCK_FILE\"; exit 0' TERM INT\n";
       clip << "wait $P1 $P2\n";
       write_executable_file(isolated_clip_script_path(), clip.str());
+
+      // Generate isolated D-Bus session config that shadows and blocks org.a11y.Bus
+      // so at-spi-bus-launcher inside the isolated session cannot clobber the host AT-SPI socket.
+      const char *base_conf = nullptr;
+      if (access("/usr/share/dbus-1/session.conf", R_OK) == 0) {
+        base_conf = "/usr/share/dbus-1/session.conf";
+      } else if (access("/etc/dbus-1/session.conf", R_OK) == 0) {
+        base_conf = "/etc/dbus-1/session.conf";
+      }
+      if (base_conf) {
+        const fs::path svc_dir = isolated_dbus_services_dir();
+        write_text_file(
+          svc_dir / "org.a11y.Bus.service",
+          "[D-BUS Service]\nName=org.a11y.Bus\nExec=/bin/false\n"
+        );
+        write_text_file(
+          isolated_dbus_config_path(),
+          build_isolated_dbus_session_config(base_conf, svc_dir.string())
+        );
+      }
     }
 
     struct cmd_result_t {
@@ -1032,6 +1146,24 @@ namespace sunbeam::isolated_session {
     return ss.str();
   }
 
+  std::string build_isolated_dbus_session_config(
+    std::string_view base_session_conf,
+    std::string_view override_service_dir
+  ) {
+    std::ostringstream ss;
+    ss << "<!DOCTYPE busconfig PUBLIC \"-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN\"\n";
+    ss << " \"http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd\">\n";
+    ss << "<busconfig>\n";
+    ss << "  <servicedir>" << xml_escape(override_service_dir) << "</servicedir>\n";
+    ss << "  <include>" << xml_escape(base_session_conf) << "</include>\n";
+    ss << "  <policy context=\"default\">\n";
+    ss << "    <deny send_destination=\"org.a11y.Bus\"/>\n";
+    ss << "    <deny own=\"org.a11y.Bus\"/>\n";
+    ss << "  </policy>\n";
+    ss << "</busconfig>\n";
+    return ss.str();
+  }
+
   std::pair<double, double> map_abs_to_logical(
     const platf::touch_port_t &tp,
     float x,
@@ -1288,6 +1420,32 @@ namespace sunbeam::isolated_session {
       const std::string s_str = sunbeam::virtual_display::format_scale_arg(eff_scale);
       const std::string bin_path = isolated_bin_dir().string() + ":" + (std::getenv("PATH") ? std::getenv("PATH") : "/usr/bin:/bin");
       const std::string init_script = isolated_init_script_path().string();
+      const std::string host_atspi_addr = resolve_host_atspi_bus_address();
+      const fs::path dbus_cfg = isolated_dbus_config_path();
+      const bool has_dbus_cfg = (access(dbus_cfg.c_str(), R_OK) == 0);
+      const std::string dbus_cfg_arg = has_dbus_cfg ? ("--config-file=" + dbus_cfg.string()) : std::string();
+
+      std::vector<const char *> argv;
+      argv.reserve(16);
+      argv.push_back("dbus-run-session");
+      if (has_dbus_cfg) {
+        argv.push_back(dbus_cfg_arg.c_str());
+      }
+      argv.push_back("--");
+      argv.push_back("kwin_wayland");
+      argv.push_back("--virtual");
+      argv.push_back("--socket");
+      argv.push_back(DEFAULT_SOCKET_NAME);
+      argv.push_back("--xwayland");
+      argv.push_back("--width");
+      argv.push_back(w_str.c_str());
+      argv.push_back("--height");
+      argv.push_back(h_str.c_str());
+      argv.push_back("--scale");
+      argv.push_back(s_str.c_str());
+      argv.push_back("--");
+      argv.push_back(init_script.c_str());
+      argv.push_back(nullptr);
 
       const pid_t pid = fork();
       if (pid < 0) {
@@ -1305,27 +1463,16 @@ namespace sunbeam::isolated_session {
             close(devnull);
           }
         }
+        unsetenv("DISPLAY");
+        unsetenv("WAYLAND_DISPLAY");
         setenv("KWIN_WAYLAND_NO_PERMISSION_CHECKS", "1", 1);
         setenv("PATH", bin_path.c_str(), 1);
-        execlp(
-          "dbus-run-session",
-          "dbus-run-session",
-          "--",
-          "kwin_wayland",
-          "--virtual",
-          "--socket",
-          DEFAULT_SOCKET_NAME,
-          "--xwayland",
-          "--width",
-          w_str.c_str(),
-          "--height",
-          h_str.c_str(),
-          "--scale",
-          s_str.c_str(),
-          "--",
-          init_script.c_str(),
-          nullptr
-        );
+        if (!host_atspi_addr.empty()) {
+          setenv("AT_SPI_BUS_ADDRESS", host_atspi_addr.c_str(), 1);
+        } else {
+          setenv("NO_AT_BRIDGE", "1", 1);
+        }
+        execvp("dbus-run-session", const_cast<char *const *>(argv.data()));
         _exit(127);
       }
 

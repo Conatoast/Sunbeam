@@ -58,6 +58,10 @@ namespace sunbeam::isolated_session {
     std::string_view profile_dir,
     std::string_view flag_file
   );
+  std::string build_isolated_dbus_session_config(
+    std::string_view base_session_conf,
+    std::string_view override_service_dir
+  );
   std::pair<double, double> map_abs_to_logical(
     const platf::touch_port_t &tp,
     float x,
