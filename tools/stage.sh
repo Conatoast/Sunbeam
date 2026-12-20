@@ -176,7 +176,7 @@ rm -rf "$old_assets"
 
 if [ "$skip_test" = 0 ]; then
     [ -x "$BUILD_DIR/tests/test_sunshine" ] || die "Missing test binary: $BUILD_DIR/tests/test_sunshine"
-    "$BUILD_DIR/tests/test_sunshine" --gtest_filter="SunbeamTextInputTests.*:SunbeamUpdateTests.*:SunbeamTrayTests.*:SunbeamSettingsTests.*"
+    "$BUILD_DIR/tests/test_sunshine" --gtest_filter="SunbeamTextInputTests.*:SunbeamUpdateTests.*:SunbeamTrayTests.*:SunbeamSettingsTests.*:SunbeamAppsTests.*:SunbeamWindowPlacementTests.*"
 fi
 
 SRC_BIN="$BUILD_DIR/sunshine"

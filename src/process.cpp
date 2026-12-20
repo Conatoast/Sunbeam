@@ -33,6 +33,7 @@
 #include "logging.h"
 #include "platform/common.h"
 #include "process.h"
+#include "sunbeam_window_placement.h"
 #include "system_tray.h"
 #include "utility.h"
 
@@ -60,6 +61,7 @@ namespace proc {
      */
     ~deinit_t() {
       proc.terminate();
+      sunbeam::window_placement::shutdown();
     }
   };
 
@@ -296,6 +298,22 @@ namespace proc {
       }
     }
 
+    if (!sunbeam::window_placement::is_desktop_app(_app)) {
+      const auto target_output = display_device::map_output_name(config::video.output_name);
+      const auto existing = sunbeam::window_placement::prepare_and_route_existing(_app, target_output);
+      if (existing.matched_existing_count() > 0) {
+        BOOST_LOG(info) << "Sunbeam window placement: app ["sv << _app.name
+                        << "] already running ("sv << existing.moved_count
+                        << " moved to ["sv << target_output
+                        << "], "sv << existing.already_on_target_count
+                        << " already on target); skipping relaunch"sv;
+        placebo = true;
+        _app_launch_time = std::chrono::steady_clock::now();
+        fg.disable();
+        return 0;
+      }
+    }
+
     for (auto &cmd : _app.detached) {
       const auto command = prepare_command(cmd);
       boost::filesystem::path working_dir = _app.working_dir.empty() ?
@@ -306,6 +324,7 @@ namespace proc {
       if (ec) {
         BOOST_LOG(warning) << "Couldn't spawn ["sv << command << "]: System: "sv << ec.message();
       } else {
+        sunbeam::window_placement::register_spawned_pid(static_cast<int>(child.id()));
         child.detach();
       }
     }
@@ -324,6 +343,7 @@ namespace proc {
         BOOST_LOG(warning) << "Couldn't run ["sv << command << "]: System: "sv << ec.message();
         return -1;
       }
+      sunbeam::window_placement::register_spawned_pid(static_cast<int>(_process.id()));
     }
 
     _app_launch_time = std::chrono::steady_clock::now();
@@ -369,6 +389,7 @@ namespace proc {
   }
 
   void proc_t::terminate() {
+    sunbeam::window_placement::stop();
     input::terminate_gamepads();
     std::error_code ec;
     placebo = false;

@@ -182,6 +182,8 @@ set(SUNSHINE_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/sunbeam_tray.h"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_update.cpp"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_update.h"
+        "${CMAKE_SOURCE_DIR}/src/sunbeam_window_placement.cpp"
+        "${CMAKE_SOURCE_DIR}/src/sunbeam_window_placement.h"
         "${CMAKE_SOURCE_DIR}/src/video.cpp"
         "${CMAKE_SOURCE_DIR}/src/video.h"
         "${CMAKE_SOURCE_DIR}/src/video_colorspace.cpp"
