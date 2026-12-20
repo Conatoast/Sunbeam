@@ -1,0 +1,127 @@
+/**
+ * @file tests/unit/test_sunbeam_settings.cpp
+ * @brief Test src/sunbeam_settings.*
+ */
+
+// test includes
+#include "../tests_common.h"
+
+// standard includes
+#include <chrono>
+#include <string>
+
+// lib includes
+#include <nlohmann/json.hpp>
+
+// local includes
+#include <src/sunbeam_settings.h>
+
+using namespace std::chrono_literals;
+
+namespace {
+  std::chrono::steady_clock::time_point g_fake_now {};
+
+  std::chrono::steady_clock::time_point fake_clock() {
+    return g_fake_now;
+  }
+}  // namespace
+
+TEST(SunbeamSettingsTests, DefaultsToDisabledAndSerializesSchema) {
+  sunbeam::settings::testing::reset();
+  EXPECT_FALSE(sunbeam::settings::text_input_diagnostics_enabled());
+
+  const auto st = sunbeam::settings::get_diagnostics_state();
+  EXPECT_FALSE(st.text_input_logging);
+  EXPECT_EQ(st.remaining_seconds, 0);
+
+  const auto json = nlohmann::json::parse(sunbeam::settings::status_json());
+  EXPECT_TRUE(json.at("sunbeam").get<bool>());
+  EXPECT_EQ(json.at("schemaVersion").get<int>(), 1);
+  EXPECT_FALSE(json.at("diagnostics").at("textInputLogging").get<bool>());
+  EXPECT_EQ(json.at("diagnostics").at("remainingSeconds").get<int>(), 0);
+  EXPECT_EQ(
+    json.at("diagnostics").at("defaultTimeoutMinutes").get<int>(),
+    sunbeam::settings::DEFAULT_DIAGNOSTICS_TIMEOUT_MINUTES
+  );
+  sunbeam::settings::testing::reset();
+}
+
+TEST(SunbeamSettingsTests, AppliesPatchAndAutoExpiresAfterTimeout) {
+  sunbeam::settings::testing::reset();
+  g_fake_now = std::chrono::steady_clock::time_point {1000s};
+  sunbeam::settings::testing::set_clock(fake_clock);
+
+  std::string out;
+  std::string err;
+  ASSERT_TRUE(sunbeam::settings::apply_patch_json(
+    R"({"diagnostics":{"textInputLogging":true,"timeoutMinutes":10}})",
+    out,
+    err
+  )) << err;
+  EXPECT_TRUE(err.empty());
+  EXPECT_TRUE(sunbeam::settings::text_input_diagnostics_enabled());
+
+  auto json = nlohmann::json::parse(out);
+  EXPECT_TRUE(json.at("diagnostics").at("textInputLogging").get<bool>());
+  EXPECT_EQ(json.at("diagnostics").at("remainingSeconds").get<int>(), 600);
+
+  g_fake_now += 5min;
+  EXPECT_TRUE(sunbeam::settings::text_input_diagnostics_enabled());
+  EXPECT_EQ(sunbeam::settings::get_diagnostics_state().remaining_seconds, 300);
+
+  g_fake_now += 5min + 1s;
+  EXPECT_FALSE(sunbeam::settings::text_input_diagnostics_enabled());
+  EXPECT_EQ(sunbeam::settings::get_diagnostics_state().remaining_seconds, 0);
+  sunbeam::settings::testing::reset();
+}
+
+TEST(SunbeamSettingsTests, ZeroTimeoutStaysEnabledUntilExplicitlyDisabled) {
+  sunbeam::settings::testing::reset();
+  g_fake_now = std::chrono::steady_clock::time_point {2000s};
+  sunbeam::settings::testing::set_clock(fake_clock);
+
+  std::string out;
+  std::string err;
+  ASSERT_TRUE(sunbeam::settings::apply_patch_json(
+    R"({"diagnostics":{"textInputLogging":true,"timeoutMinutes":0}})",
+    out,
+    err
+  )) << err;
+
+  g_fake_now += 5h;
+  EXPECT_TRUE(sunbeam::settings::text_input_diagnostics_enabled());
+  EXPECT_EQ(sunbeam::settings::get_diagnostics_state().remaining_seconds, 0);
+
+  ASSERT_TRUE(sunbeam::settings::apply_patch_json(
+    R"({"diagnostics":{"textInputLogging":false}})",
+    out,
+    err
+  )) << err;
+  EXPECT_FALSE(sunbeam::settings::text_input_diagnostics_enabled());
+  EXPECT_EQ(sunbeam::settings::get_diagnostics_state().remaining_seconds, 0);
+  sunbeam::settings::testing::reset();
+}
+
+TEST(SunbeamSettingsTests, RejectsInvalidJsonAndBadFieldTypes) {
+  sunbeam::settings::testing::reset();
+  std::string out;
+  std::string err;
+
+  EXPECT_FALSE(sunbeam::settings::apply_patch_json("{not json", out, err));
+  EXPECT_FALSE(err.empty());
+
+  EXPECT_FALSE(sunbeam::settings::apply_patch_json("[]", out, err));
+  EXPECT_FALSE(err.empty());
+
+  EXPECT_FALSE(sunbeam::settings::apply_patch_json(R"({"diagnostics":"yes"})", out, err));
+  EXPECT_FALSE(err.empty());
+
+  EXPECT_FALSE(sunbeam::settings::apply_patch_json(R"({"diagnostics":{"textInputLogging":"true"}})", out, err));
+  EXPECT_FALSE(err.empty());
+
+  EXPECT_FALSE(sunbeam::settings::apply_patch_json(R"({"diagnostics":{"timeoutMinutes":1.5}})", out, err));
+  EXPECT_FALSE(err.empty());
+
+  EXPECT_FALSE(sunbeam::settings::text_input_diagnostics_enabled());
+  sunbeam::settings::testing::reset();
+}

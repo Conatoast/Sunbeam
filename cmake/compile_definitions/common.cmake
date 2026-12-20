@@ -172,6 +172,8 @@ set(SUNSHINE_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/rtsp.h"
         "${CMAKE_SOURCE_DIR}/src/stream.cpp"
         "${CMAKE_SOURCE_DIR}/src/stream.h"
+        "${CMAKE_SOURCE_DIR}/src/sunbeam_settings.cpp"
+        "${CMAKE_SOURCE_DIR}/src/sunbeam_settings.h"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_text_input.cpp"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_text_input.h"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_tray.cpp"

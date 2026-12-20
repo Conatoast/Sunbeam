@@ -1,0 +1,57 @@
+/**
+ * @file src/sunbeam_settings.h
+ * @brief Runtime Sunbeam host settings API (/sunbeam-settings) and auto-expiring diagnostics state.
+ */
+#pragma once
+
+// standard includes
+#include <chrono>
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+namespace sunbeam::settings {
+  constexpr int DEFAULT_DIAGNOSTICS_TIMEOUT_MINUTES = 15;
+  constexpr int MAX_DIAGNOSTICS_TIMEOUT_MINUTES = 120;
+
+  struct diagnostics_state_t {
+    bool text_input_logging = false;
+    int remaining_seconds = 0;  ///< 0 when disabled or when set with timeout=0 (until restart)
+  };
+
+  /**
+   * @brief Fast lock-free/low-overhead check for whether host text-input diagnostics should log at info level.
+   *        Automatically expires and resets to false once the configured timeout elapses.
+   */
+  bool text_input_diagnostics_enabled();
+
+  /**
+   * @brief Return the current diagnostics snapshot (with auto-expiry applied).
+   */
+  diagnostics_state_t get_diagnostics_state();
+
+  /**
+   * @brief Enable or disable runtime text-input diagnostics.
+   *        timeout_minutes < 0 uses DEFAULT_DIAGNOSTICS_TIMEOUT_MINUTES; 0 disables auto-timeout (until restart).
+   */
+  void set_text_input_diagnostics(bool enabled, int timeout_minutes = DEFAULT_DIAGNOSTICS_TIMEOUT_MINUTES);
+
+  /**
+   * @brief Serialize current Sunbeam host settings as JSON for GET /sunbeam-settings.
+   */
+  std::string status_json();
+
+  /**
+   * @brief Apply a partial JSON patch (POST /sunbeam-settings) and return updated status_json in out_json.
+   *        Returns false with a human-readable error in out_error on malformed JSON or invalid field types.
+   */
+  bool apply_patch_json(std::string_view body, std::string &out_json, std::string &out_error);
+
+#ifdef SUNSHINE_TESTS
+  namespace testing {
+    using clock_fn = std::chrono::steady_clock::time_point (*)();
+    void set_clock(clock_fn fn);
+    void reset();
+  }  // namespace testing
+#endif
+}  // namespace sunbeam::settings

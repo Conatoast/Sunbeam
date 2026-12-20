@@ -22,6 +22,7 @@
 
 // local includes
 #include "logging.h"
+#include "sunbeam_settings.h"
 #include "sunbeam_text_input.h"
 
 #ifdef __linux__
@@ -1223,29 +1224,55 @@ namespace sunbeam::text_input {
 
       const detection_result_t result = evaluate_linux_probe(in);
 
-      BOOST_LOG(info) << "Sunbeam text_input probe [linux]: atspi_valid=" << in.atspi_valid
-                      << " atspi_fresh=" << in.atspi_fresh
-                      << " atspi_editable=" << in.atspi_editable
-                      << " atspi_pid=" << in.atspi_pid
-                      << " focus_hop=" << in.atspi_focus_hop
-                      << " woke_pid=" << in.atspi_woke_sleeping_pid
-                      << " coords_screen=" << in.coords_screen_space
-                      << " display_h=" << in.display_height
-                      << " kwin_ptr=" << in.has_kwin_pointer
-                      << "(" << in.kwin_pointer_pid << "," << in.kwin_pointer_x << "," << in.kwin_pointer_y << ")"
-                      << " local_rect=(" << in.local_elem_rect.x << "," << in.local_elem_rect.y << ","
-                      << in.local_elem_rect.width << "x" << in.local_elem_rect.height << ")"
-                      << " local_caret=(" << in.local_caret_rect.x << "," << in.local_caret_rect.y << ","
-                      << in.local_caret_rect.width << "x" << in.local_caret_rect.height << ")"
-                      << " doc_editor=" << result.document_editor
-                      << " kwin_ok=" << kwin_ok
-                      << " kwin_active=" << kwin_active
-                      << " kwin_supports=" << kwin_supports
-                      << " kwin_text_input=" << in.kwin_text_input
-                      << " -> active=" << result.active
-                      << " indirect=" << result.indirect_focus
-                      << " has_y=" << result.has_caret_y
-                      << " y=" << result.caret_y;
+      if (sunbeam::settings::text_input_diagnostics_enabled()) {
+        BOOST_LOG(info) << "Sunbeam text_input probe [linux]: atspi_valid=" << in.atspi_valid
+                        << " atspi_fresh=" << in.atspi_fresh
+                        << " atspi_editable=" << in.atspi_editable
+                        << " atspi_pid=" << in.atspi_pid
+                        << " focus_hop=" << in.atspi_focus_hop
+                        << " woke_pid=" << in.atspi_woke_sleeping_pid
+                        << " coords_screen=" << in.coords_screen_space
+                        << " display_h=" << in.display_height
+                        << " kwin_ptr=" << in.has_kwin_pointer
+                        << "(" << in.kwin_pointer_pid << "," << in.kwin_pointer_x << "," << in.kwin_pointer_y << ")"
+                        << " local_rect=(" << in.local_elem_rect.x << "," << in.local_elem_rect.y << ","
+                        << in.local_elem_rect.width << "x" << in.local_elem_rect.height << ")"
+                        << " local_caret=(" << in.local_caret_rect.x << "," << in.local_caret_rect.y << ","
+                        << in.local_caret_rect.width << "x" << in.local_caret_rect.height << ")"
+                        << " doc_editor=" << result.document_editor
+                        << " kwin_ok=" << kwin_ok
+                        << " kwin_active=" << kwin_active
+                        << " kwin_supports=" << kwin_supports
+                        << " kwin_text_input=" << in.kwin_text_input
+                        << " -> active=" << result.active
+                        << " indirect=" << result.indirect_focus
+                        << " has_y=" << result.has_caret_y
+                        << " y=" << result.caret_y;
+      } else {
+        BOOST_LOG(debug) << "Sunbeam text_input probe [linux]: atspi_valid=" << in.atspi_valid
+                         << " atspi_fresh=" << in.atspi_fresh
+                         << " atspi_editable=" << in.atspi_editable
+                         << " atspi_pid=" << in.atspi_pid
+                         << " focus_hop=" << in.atspi_focus_hop
+                         << " woke_pid=" << in.atspi_woke_sleeping_pid
+                         << " coords_screen=" << in.coords_screen_space
+                         << " display_h=" << in.display_height
+                         << " kwin_ptr=" << in.has_kwin_pointer
+                         << "(" << in.kwin_pointer_pid << "," << in.kwin_pointer_x << "," << in.kwin_pointer_y << ")"
+                         << " local_rect=(" << in.local_elem_rect.x << "," << in.local_elem_rect.y << ","
+                         << in.local_elem_rect.width << "x" << in.local_elem_rect.height << ")"
+                         << " local_caret=(" << in.local_caret_rect.x << "," << in.local_caret_rect.y << ","
+                         << in.local_caret_rect.width << "x" << in.local_caret_rect.height << ")"
+                         << " doc_editor=" << result.document_editor
+                         << " kwin_ok=" << kwin_ok
+                         << " kwin_active=" << kwin_active
+                         << " kwin_supports=" << kwin_supports
+                         << " kwin_text_input=" << in.kwin_text_input
+                         << " -> active=" << result.active
+                         << " indirect=" << result.indirect_focus
+                         << " has_y=" << result.has_caret_y
+                         << " y=" << result.caret_y;
+      }
       return result;
     }
 
@@ -1519,7 +1546,11 @@ namespace sunbeam::text_input {
         }
 
         if (!sender_copy) {
-          BOOST_LOG(info) << "Sunbeam text_input: click skipped (no active sender)";
+          if (sunbeam::settings::text_input_diagnostics_enabled()) {
+            BOOST_LOG(info) << "Sunbeam text_input: click skipped (no active sender)";
+          } else {
+            BOOST_LOG(debug) << "Sunbeam text_input: click skipped (no active sender)";
+          }
           continue;
         }
 
@@ -1566,10 +1597,17 @@ namespace sunbeam::text_input {
         }
 
         if (sender_copy) {
-          BOOST_LOG(info) << "Sunbeam text_input send: seq=" << out.seq
-                          << " flags=0x" << std::hex << static_cast<unsigned>(out.flags) << std::dec
-                          << " caret_y_norm=" << out.caret_y_norm
-                          << " display=(" << display_top << "," << display_height << ")";
+          if (sunbeam::settings::text_input_diagnostics_enabled()) {
+            BOOST_LOG(info) << "Sunbeam text_input send: seq=" << out.seq
+                            << " flags=0x" << std::hex << static_cast<unsigned>(out.flags) << std::dec
+                            << " caret_y_norm=" << out.caret_y_norm
+                            << " display=(" << display_top << "," << display_height << ")";
+          } else {
+            BOOST_LOG(debug) << "Sunbeam text_input send: seq=" << out.seq
+                             << " flags=0x" << std::hex << static_cast<unsigned>(out.flags) << std::dec
+                             << " caret_y_norm=" << out.caret_y_norm
+                             << " display=(" << display_top << "," << display_height << ")";
+          }
           sender_copy(out);
         }
       }

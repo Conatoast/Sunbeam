@@ -37,6 +37,7 @@
 #include "process.h"
 #include "rtsp.h"
 #include "string_hash.h"
+#include "sunbeam_settings.h"  // Sunbeam
 #include "sunbeam_update.h"  // Sunbeam
 #include "system_tray.h"
 #include "utility.h"
@@ -1817,6 +1818,24 @@ namespace nvhttp {
     };
     https_server.resource["^/sunbeam-apply-update$"]["GET"] = handle_sunbeam_apply_update;
     https_server.resource["^/sunbeam-apply-update$"]["POST"] = handle_sunbeam_apply_update;
+    // Sunbeam: paired-client runtime host settings API
+    https_server.resource["^/sunbeam-settings$"]["GET"] = [](auto resp, auto req) {
+      SimpleWeb::CaseInsensitiveMultimap headers;
+      headers.emplace("Content-Type", "application/json");
+      resp->write(SimpleWeb::StatusCode::success_ok, sunbeam::settings::status_json(), headers);
+    };
+    https_server.resource["^/sunbeam-settings$"]["POST"] = [](auto resp, auto req) {
+      SimpleWeb::CaseInsensitiveMultimap headers;
+      headers.emplace("Content-Type", "application/json");
+      std::string out_json;
+      std::string err;
+      if (!sunbeam::settings::apply_patch_json(req->content.string(), out_json, err)) {
+        nlohmann::json body = {{"error", err}};
+        resp->write(SimpleWeb::StatusCode::client_error_bad_request, body.dump(), headers);
+        return;
+      }
+      resp->write(SimpleWeb::StatusCode::success_ok, out_json, headers);
+    };
 
     https_server.config.reuse_address = true;
     https_server.config.address = net::get_bind_address(address_family);
