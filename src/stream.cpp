@@ -31,6 +31,7 @@
 #include "platform/common.h"
 #include "process.h"
 #include "stream.h"
+#include "sunbeam_cursor_fx.h"  // Sunbeam
 #include "sunbeam_text_input.h"  // Sunbeam
 #include "sync.h"
 #include "system_tray.h"
@@ -1400,6 +1401,7 @@ namespace stream {
     });
     auto sunbeam_sender_guard = util::fail_guard([]() {
       sunbeam::text_input::set_sender({});
+      sunbeam::cursor_fx::clear_session();
     });
 
     // Check for both the full shutdown event and the shutdown event for this

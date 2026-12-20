@@ -37,6 +37,16 @@ namespace sunbeam::settings {
   void set_text_input_diagnostics(bool enabled, int timeout_minutes = DEFAULT_DIAGNOSTICS_TIMEOUT_MINUTES);
 
   /**
+   * @brief Return whether the cursor-teleport smoke dissolve/coalescence effect is enabled.
+   */
+  bool cursor_teleport_fx_enabled();
+
+  /**
+   * @brief Enable or disable the cursor-teleport smoke dissolve/coalescence effect.
+   */
+  void set_cursor_teleport_fx(bool enabled);
+
+  /**
    * @brief Serialize current Sunbeam host settings as JSON for GET /sunbeam-settings.
    */
   std::string status_json();

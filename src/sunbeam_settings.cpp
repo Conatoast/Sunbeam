@@ -14,6 +14,7 @@
 
 // local includes
 #include "logging.h"
+#include "sunbeam_cursor_fx.h"
 #include "sunbeam_settings.h"
 
 namespace sunbeam::settings {
@@ -24,6 +25,8 @@ namespace sunbeam::settings {
       bool has_expiry = false;
       std::chrono::steady_clock::time_point expires_at {};
       std::atomic<bool> fast_text_input_logging {false};
+      bool cursor_teleport_fx = true;
+      std::atomic<bool> fast_cursor_teleport_fx {true};
 #ifdef SUNSHINE_TESTS
       testing::clock_fn clock_override = nullptr;
 #endif
@@ -113,6 +116,21 @@ namespace sunbeam::settings {
     }
   }
 
+  bool cursor_teleport_fx_enabled() {
+    return state().fast_cursor_teleport_fx.load(std::memory_order_acquire);
+  }
+
+  void set_cursor_teleport_fx(bool enabled) {
+    auto &st = state();
+    {
+      std::lock_guard lg {st.mutex};
+      st.cursor_teleport_fx = enabled;
+      st.fast_cursor_teleport_fx.store(enabled, std::memory_order_release);
+    }
+    sunbeam::cursor_fx::set_enabled(enabled);
+    BOOST_LOG(info) << "Sunbeam effects: cursorTeleport=" << (enabled ? "ON" : "OFF");
+  }
+
   std::string status_json() {
     const diagnostics_state_t diag = get_diagnostics_state();
     nlohmann::json body = {
@@ -123,6 +141,9 @@ namespace sunbeam::settings {
                         {"remainingSeconds", diag.remaining_seconds},
                         {"defaultTimeoutMinutes", DEFAULT_DIAGNOSTICS_TIMEOUT_MINUTES},
                       }},
+      {"effects", {
+                    {"cursorTeleport", cursor_teleport_fx_enabled()},
+                  }},
     };
     return body.dump();
   }
@@ -164,8 +185,30 @@ namespace sunbeam::settings {
       }
     }
 
+    bool has_cursor_fx_update = false;
+    bool new_cursor_fx = true;
+
+    if (doc.contains("effects")) {
+      const auto &effects = doc["effects"];
+      if (!effects.is_object()) {
+        out_error = "Field 'effects' must be an object";
+        return false;
+      }
+      if (effects.contains("cursorTeleport")) {
+        if (!effects["cursorTeleport"].is_boolean()) {
+          out_error = "Field 'effects.cursorTeleport' must be a boolean";
+          return false;
+        }
+        has_cursor_fx_update = true;
+        new_cursor_fx = effects["cursorTeleport"].get<bool>();
+      }
+    }
+
     if (has_diag_update) {
       set_text_input_diagnostics(new_enabled, timeout_minutes);
+    }
+    if (has_cursor_fx_update) {
+      set_cursor_teleport_fx(new_cursor_fx);
     }
 
     out_json = status_json();
@@ -182,12 +225,17 @@ namespace sunbeam::settings {
 
     void reset() {
       auto &st = state();
-      std::lock_guard lg {st.mutex};
-      st.text_input_logging = false;
-      st.has_expiry = false;
-      st.expires_at = {};
-      st.fast_text_input_logging.store(false, std::memory_order_release);
-      st.clock_override = nullptr;
+      {
+        std::lock_guard lg {st.mutex};
+        st.text_input_logging = false;
+        st.has_expiry = false;
+        st.expires_at = {};
+        st.fast_text_input_logging.store(false, std::memory_order_release);
+        st.cursor_teleport_fx = true;
+        st.fast_cursor_teleport_fx.store(true, std::memory_order_release);
+        st.clock_override = nullptr;
+      }
+      sunbeam::cursor_fx::set_enabled(true);
     }
   }  // namespace testing
 #endif

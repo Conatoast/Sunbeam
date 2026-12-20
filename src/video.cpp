@@ -35,6 +35,7 @@ extern "C" {
 #include "logging.h"
 #include "nvenc/nvenc_encoder.h"
 #include "platform/common.h"
+#include "sunbeam_cursor_fx.h"  // Sunbeam
 #include "sync.h"
 #include "video.h"
 #include "video_capture_groups.h"
@@ -2977,7 +2978,9 @@ namespace video {
     }
 
     // absolute mouse coordinates require that the dimensions of the screen are known
-    ctx.touch_port_events->raise(make_port(disp, ctx.config));
+    auto port = make_port(disp, ctx.config);
+    sunbeam::cursor_fx::set_target_output(port.output_name);  // Sunbeam
+    ctx.touch_port_events->raise(std::move(port));
 
     // Update client with our current HDR display state
     auto hdr_info = std::make_unique<hdr_info_raw_t>(false);
@@ -3263,7 +3266,9 @@ namespace video {
       }
 
       // absolute mouse coordinates require that the dimensions of the screen are known
-      touch_port_event->raise(make_port(display.get(), config));
+      auto port = make_port(display.get(), config);
+      sunbeam::cursor_fx::set_target_output(port.output_name);  // Sunbeam
+      touch_port_event->raise(std::move(port));
 
       // Update client with our current HDR display state
       auto hdr_info = std::make_unique<hdr_info_raw_t>(false);

@@ -35,6 +35,7 @@ extern "C" {
 #include "logging.h"
 #include "platform/common.h"
 #include "platform/virtualhid_input.h"
+#include "sunbeam_cursor_fx.h"  // Sunbeam
 #include "sunbeam_text_input.h"  // Sunbeam
 #include "thread_pool.h"
 #include "utility.h"
@@ -772,6 +773,7 @@ namespace input {
         display_h,
         display_scale
       );
+      sunbeam::cursor_fx::set_target_output(input->touch_port.output_name);  // Sunbeam
     }
   }
 

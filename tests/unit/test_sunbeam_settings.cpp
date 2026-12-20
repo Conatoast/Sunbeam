@@ -43,6 +43,7 @@ TEST(SunbeamSettingsTests, DefaultsToDisabledAndSerializesSchema) {
     json.at("diagnostics").at("defaultTimeoutMinutes").get<int>(),
     sunbeam::settings::DEFAULT_DIAGNOSTICS_TIMEOUT_MINUTES
   );
+  EXPECT_TRUE(json.at("effects").at("cursorTeleport").get<bool>());
   sunbeam::settings::testing::reset();
 }
 
@@ -123,5 +124,38 @@ TEST(SunbeamSettingsTests, RejectsInvalidJsonAndBadFieldTypes) {
   EXPECT_FALSE(err.empty());
 
   EXPECT_FALSE(sunbeam::settings::text_input_diagnostics_enabled());
+  sunbeam::settings::testing::reset();
+}
+
+TEST(SunbeamSettingsTests, PatchesCursorTeleportEffectAndValidatesTypes) {
+  sunbeam::settings::testing::reset();
+  EXPECT_TRUE(sunbeam::settings::cursor_teleport_fx_enabled());
+
+  std::string out;
+  std::string err;
+  ASSERT_TRUE(sunbeam::settings::apply_patch_json(
+    R"({"effects":{"cursorTeleport":false}})",
+    out,
+    err
+  )) << err;
+  EXPECT_TRUE(err.empty());
+  EXPECT_FALSE(sunbeam::settings::cursor_teleport_fx_enabled());
+  EXPECT_FALSE(nlohmann::json::parse(out).at("effects").at("cursorTeleport").get<bool>());
+
+  EXPECT_FALSE(sunbeam::settings::apply_patch_json(R"({"effects":"bad"})", out, err));
+  EXPECT_FALSE(err.empty());
+  EXPECT_FALSE(sunbeam::settings::cursor_teleport_fx_enabled());
+
+  EXPECT_FALSE(sunbeam::settings::apply_patch_json(R"({"effects":{"cursorTeleport":1}})", out, err));
+  EXPECT_FALSE(err.empty());
+  EXPECT_FALSE(sunbeam::settings::cursor_teleport_fx_enabled());
+
+  ASSERT_TRUE(sunbeam::settings::apply_patch_json(
+    R"({"effects":{"cursorTeleport":true}})",
+    out,
+    err
+  )) << err;
+  EXPECT_TRUE(sunbeam::settings::cursor_teleport_fx_enabled());
+  EXPECT_TRUE(nlohmann::json::parse(out).at("effects").at("cursorTeleport").get<bool>());
   sunbeam::settings::testing::reset();
 }
