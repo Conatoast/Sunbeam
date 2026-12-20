@@ -13,10 +13,12 @@
 #                            defaults to <prefix>/config/systemd/user when --prefix is set)
 #   --config-dir <dir>       Sunbeam/Sunshine config directory (default: $XDG_CONFIG_HOME/sunshine or $HOME/.config/sunshine)
 #   --moonbeam-dir <dir>     Moonbeam checkout path (default: <repo>/../Moonbeam)
+#   --moonbeam-abi <abis>    Limit Moonbeam NDK ABIs (e.g. arm64-v8a; passes -PmoonbeamAbis)
 #   --android-home <dir>     Android SDK directory (default: ${ANDROID_HOME:-$HOME/Android/Sdk})
 #   --no-sunbeam             Skip building and installing Sunbeam
 #   --no-moonbeam            Skip building and installing Moonbeam
 #   --no-service             Skip systemd user service actions (disable/enable/start/restart)
+#   --restart                Restart sunbeam.service if already running (default: leave live streams running)
 #   --skip-tests             Skip running Sunbeam unit tests during staging
 #   --jobs <n>               Max parallel build jobs (default: 8)
 #   --uninstall              Remove the service, binary, assets, state manifest, and KWin desktop entry
@@ -35,6 +37,7 @@ STATE_DIR=""
 SYSTEMD_DIR=""
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/sunshine"
 MOONBEAM_DIR="$(cd "$ROOT/.." && pwd)/Moonbeam"
+MOONBEAM_ABI=""
 ANDROID_SDK="${ANDROID_HOME:-$HOME/Android/Sdk}"
 JOBS=8
 
@@ -42,6 +45,7 @@ dry_run=0
 do_sunbeam=1
 do_moonbeam=1
 do_service=1
+do_restart=0
 skip_tests=0
 do_uninstall=0
 purge_config=0
@@ -68,10 +72,12 @@ while [ $# -gt 0 ]; do
         --systemd-dir) [ $# -ge 2 ] || die "--systemd-dir requires a path"; SYSTEMD_DIR="$2"; shift 2 ;;
         --config-dir) [ $# -ge 2 ] || die "--config-dir requires a path"; CONFIG_DIR="$2"; shift 2 ;;
         --moonbeam-dir) [ $# -ge 2 ] || die "--moonbeam-dir requires a path"; MOONBEAM_DIR="$2"; shift 2 ;;
+        --moonbeam-abi) [ $# -ge 2 ] || die "--moonbeam-abi requires an ABI list"; MOONBEAM_ABI="$2"; shift 2 ;;
         --android-home) [ $# -ge 2 ] || die "--android-home requires a path"; ANDROID_SDK="$2"; shift 2 ;;
         --no-sunbeam) do_sunbeam=0; shift ;;
         --no-moonbeam) do_moonbeam=0; shift ;;
         --no-service) do_service=0; shift ;;
+        --restart) do_restart=1; shift ;;
         --skip-tests) skip_tests=1; shift ;;
         --jobs) [ $# -ge 2 ] || die "--jobs requires a number"; JOBS="$2"; shift 2 ;;
         --uninstall) do_uninstall=1; shift ;;
@@ -161,6 +167,16 @@ check_packages() {
     fi
 }
 
+webui_needs_build() {
+    local marker="$BUILD_DIR/assets/web/index.html"
+    [ -f "$marker" ] || return 0
+    local f
+    for f in "$ROOT/package.json" "$ROOT/package-lock.json" "$ROOT/vite.config.js"; do
+        [ -f "$f" ] && [ "$f" -nt "$marker" ] && return 0
+    done
+    [ -n "$(find "$ROOT/src_assets/common/assets/web" -type f -newer "$marker" -print -quit 2>/dev/null)" ]
+}
+
 install_sunbeam() {
     step "Building and staging Sunbeam"
     if [ ! -f "$ROOT/third-party/lizardbyte-common/CMakeLists.txt" ]; then
@@ -206,7 +222,13 @@ install_sunbeam() {
     else
         echo "  CMake build directory already configured for $PREFIX."
     fi
-    run env -C "$ROOT" nice -n 10 cmake --build "$BUILD_DIR" --target sunshine test_sunshine web-ui -j "$JOBS"
+    local -a build_targets=(sunshine test_sunshine)
+    if webui_needs_build; then
+        build_targets+=(web-ui)
+    else
+        echo "  Web UI is up to date (skipping npm ci / web-ui rebuild)."
+    fi
+    run env -C "$ROOT" nice -n 10 cmake --build "$BUILD_DIR" --target "${build_targets[@]}" -j "$JOBS"
 
     local -a stage_args=(
         --skip-build
@@ -286,7 +308,13 @@ WantedBy=graphical-session.target
 
     run systemctl --user daemon-reload
     if systemctl --user is-active "$UNIT_NAME" >/dev/null 2>&1; then
-        run systemctl --user restart "$UNIT_NAME"
+        if [ "$do_restart" = 1 ]; then
+            run systemctl --user restart "$UNIT_NAME"
+        else
+            echo "  $UNIT_NAME is already running; not restarting to avoid interrupting a live stream."
+            echo "  The update is staged in $STATE_DIR/staged-update.json — apply it from Moonbeam's update sheet,"
+            echo "  on the next restart, or re-run with --restart (or: systemctl --user restart $UNIT_NAME)."
+        fi
     else
         run systemctl --user enable --now "$UNIT_NAME"
     fi
@@ -325,9 +353,15 @@ install_moonbeam() {
 
     # nonRootRelease uses com.joshpefinis.moonbeam ("Moonbeam", minified) signed with the local
     # ~/.android/debug.keystore via signingConfigs.debug, so it installs without Josh's private key.
-    run env "ANDROID_HOME=$ANDROID_SDK" nice -n 10 \
-        "$MOONBEAM_DIR/gradlew" -p "$MOONBEAM_DIR" assembleNonRootRelease \
+    local -a gradle_args=(
+        -p "$MOONBEAM_DIR" assembleNonRootRelease
         "--max-workers=$JOBS" "-Porg.gradle.workers.max=$JOBS"
+    )
+    if [ -n "$MOONBEAM_ABI" ]; then
+        echo "  Limiting Moonbeam ABIs to: $MOONBEAM_ABI"
+        gradle_args+=("-PmoonbeamAbis=$MOONBEAM_ABI")
+    fi
+    run env "ANDROID_HOME=$ANDROID_SDK" nice -n 10 "$MOONBEAM_DIR/gradlew" "${gradle_args[@]}"
 
     local apk="$MOONBEAM_DIR/app/build/outputs/apk/nonRoot/release/app-nonRoot-release.apk"
     echo "  APK: $apk"

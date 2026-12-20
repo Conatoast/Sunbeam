@@ -16,9 +16,9 @@ Useful flags:
 
 - `--dry-run`: checks packages, capture/udev status, systemd units, config, SDK/NDK, and `adb`, and prints every command without modifying anything.
 - `--prefix <dir>`: install into a custom prefix instead of `~/.local` (also isolates state and systemd unit paths under `<dir>` unless overridden).
-- `--moonbeam-dir <dir>` / `--no-moonbeam`: point at a Moonbeam checkout (default: `../Moonbeam`) or skip the APK.
+- `--moonbeam-dir <dir>` / `--moonbeam-abi <abis>` / `--no-moonbeam`: point at a Moonbeam checkout (default: `../Moonbeam`), optionally limit NDK ABIs (e.g. `--moonbeam-abi arm64-v8a`), or skip the APK.
 - `--android-home <dir>`: Android SDK path (default: `$ANDROID_HOME` or `~/Android/Sdk`, requiring NDK `29.0.14206865`).
-- `--no-sunbeam` / `--no-service` / `--skip-tests` / `--jobs <n>`: narrow what runs (builds default to `nice -n 10` and `-j 8`).
+- `--no-sunbeam` / `--no-service` / `--restart` / `--skip-tests` / `--jobs <n>`: narrow what runs (builds default to `nice -n 10` and `-j 8`; incremental re-runs skip `web-ui` when its sources and lockfile are unchanged).
 - `--uninstall` (with optional `--purge-config`): stops and removes `sunbeam.service`, `~/.local/bin/sunbeam`, `~/.local/share/sunbeam/assets`, `~/.local/state/sunbeam/staged-update.json`, and the KWin permission desktop entry. Config and pairings in `~/.config/sunshine` are kept unless `--purge-config` is passed.
 
 ## System packages
@@ -37,7 +37,7 @@ Virtual mouse/keyboard/gamepad injection also needs read/write access to `/dev/u
 
 ## Systemd service, settings, and pairings
 
-- **Service:** installed to `~/.config/systemd/user/sunbeam.service` (wanted by `graphical-session.target`), running `~/.local/bin/sunbeam`. If stock Sunshine's user unit (`app-dev.lizardbyte.app.Sunshine.service` / `sunshine.service`) is enabled or active, the installer disables it so the two do not fight over ports. Staged updates re-exec in place (`execv`), so systemd keeps tracking the service across updates.
+- **Service:** installed to `~/.config/systemd/user/sunbeam.service` (wanted by `graphical-session.target`), running `~/.local/bin/sunbeam`. If stock Sunshine's user unit (`app-dev.lizardbyte.app.Sunshine.service` / `sunshine.service`) is enabled or active, the installer disables it so the two do not fight over ports. On a re-run while `sunbeam.service` is already active, the installer does **not** restart it (so a live stream is never cut); the new binary is staged via `staged-update.json` and applies from Moonbeam's update sheet, on the next restart, or if `--restart` is passed. Staged updates re-exec in place (`execv`), so systemd keeps tracking the service across updates.
 - **Settings and pairings:** Sunbeam reads `~/.config/sunshine` (`sunshine.conf`, `sunshine_state.json`, `credentials/`, `apps.json`), so an existing Sunshine setup carries over automatically.
 
 ## Moonbeam APK
