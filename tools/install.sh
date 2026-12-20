@@ -12,11 +12,12 @@
 #   --systemd-dir <dir>      Systemd user unit directory (default: $XDG_CONFIG_HOME/systemd/user or $HOME/.config/systemd/user;
 #                            defaults to <prefix>/config/systemd/user when --prefix is set)
 #   --config-dir <dir>       Sunbeam/Sunshine config directory (default: $XDG_CONFIG_HOME/sunshine or $HOME/.config/sunshine)
-#   --moonbeam-dir <dir>     Moonbeam checkout path (default: <repo>/../Moonbeam)
-#   --moonbeam-abi <abis>    Limit Moonbeam NDK ABIs (e.g. arm64-v8a; passes -PmoonbeamAbis)
-#   --android-home <dir>     Android SDK directory (default: ${ANDROID_HOME:-$HOME/Android/Sdk})
+#   --build-moonbeam         Build Moonbeam debug APK from a local checkout instead of downloading the official release
+#   --moonbeam-dir <dir>     Moonbeam checkout path (implies --build-moonbeam; default: <repo>/../Moonbeam)
+#   --moonbeam-abi <abis>    Limit Moonbeam NDK ABIs (implies --build-moonbeam; e.g. arm64-v8a)
+#   --android-home <dir>     Android SDK directory for --build-moonbeam (default: ${ANDROID_HOME:-$HOME/Android/Sdk})
 #   --no-sunbeam             Skip building and installing Sunbeam
-#   --no-moonbeam            Skip building and installing Moonbeam
+#   --no-moonbeam            Skip downloading/building and installing Moonbeam
 #   --no-service             Skip systemd user service actions (disable/enable/start/restart)
 #   --restart                Restart sunbeam.service if already running (default: leave live streams running)
 #   --skip-build             Skip CMake configure and build (stage existing build directory)
@@ -31,6 +32,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 NDK_VERSION="29.0.14206865"
+MOONBEAM_FEED_URL="https://github.com/Conatoast/Moonbeam-Releases/releases/download/feed/updates.json"
 
 PREFIX="$HOME/.local"
 custom_prefix=0
@@ -46,6 +48,7 @@ JOBS=8
 dry_run=0
 do_sunbeam=1
 do_moonbeam=1
+build_moonbeam=0
 do_service=1
 do_restart=0
 skip_build=0
@@ -75,8 +78,9 @@ while [ $# -gt 0 ]; do
         --state-dir) [ $# -ge 2 ] || die "--state-dir requires a path"; STATE_DIR="$2"; shift 2 ;;
         --systemd-dir) [ $# -ge 2 ] || die "--systemd-dir requires a path"; SYSTEMD_DIR="$2"; shift 2 ;;
         --config-dir) [ $# -ge 2 ] || die "--config-dir requires a path"; CONFIG_DIR="$2"; shift 2 ;;
-        --moonbeam-dir) [ $# -ge 2 ] || die "--moonbeam-dir requires a path"; MOONBEAM_DIR="$2"; shift 2 ;;
-        --moonbeam-abi) [ $# -ge 2 ] || die "--moonbeam-abi requires an ABI list"; MOONBEAM_ABI="$2"; shift 2 ;;
+        --build-moonbeam) build_moonbeam=1; shift ;;
+        --moonbeam-dir) [ $# -ge 2 ] || die "--moonbeam-dir requires a path"; MOONBEAM_DIR="$2"; build_moonbeam=1; shift 2 ;;
+        --moonbeam-abi) [ $# -ge 2 ] || die "--moonbeam-abi requires an ABI list"; MOONBEAM_ABI="$2"; build_moonbeam=1; shift 2 ;;
         --android-home) [ $# -ge 2 ] || die "--android-home requires a path"; ANDROID_SDK="$2"; shift 2 ;;
         --no-sunbeam) do_sunbeam=0; shift ;;
         --no-moonbeam) do_moonbeam=0; shift ;;
@@ -175,13 +179,21 @@ check_packages() {
         fi
     fi
 
+    if [ "$do_moonbeam" = 1 ]; then
+        if [ "$build_moonbeam" = 1 ]; then
+            [ "$do_sunbeam" = 1 ] || pkgs+=(git)
+        else
+            [ "$do_sunbeam" = 1 ] || pkgs+=(curl python)
+        fi
+    fi
+
     local -a missing=()
     local p
     for p in "${pkgs[@]}"; do
         pacman -Q "$p" >/dev/null 2>&1 || missing+=("$p")
     done
 
-    if [ "$do_moonbeam" = 1 ] && ! command -v java >/dev/null 2>&1; then
+    if [ "$do_moonbeam" = 1 ] && [ "$build_moonbeam" = 1 ] && ! command -v java >/dev/null 2>&1; then
         missing+=(jdk17-openjdk)
     fi
 
@@ -601,49 +613,35 @@ if changed and not dry_run:
 PY
 }
 
-install_moonbeam() {
-    step "Building Moonbeam Android APK"
-    if [ ! -x "$MOONBEAM_DIR/gradlew" ] || [ ! -f "$MOONBEAM_DIR/app/build.gradle" ]; then
-        die "Moonbeam checkout not found at $MOONBEAM_DIR (pass --moonbeam-dir <path> or --no-moonbeam)"
-    fi
-
-    local ndk_dir="$ANDROID_SDK/ndk/$NDK_VERSION"
-    if [ ! -d "$ANDROID_SDK" ] || [ ! -d "$ndk_dir" ]; then
-        echo "  Android SDK ($ANDROID_SDK) or NDK $NDK_VERSION ($ndk_dir) is missing."
-        echo "  Set ANDROID_HOME or pass --android-home <dir> once NDK $NDK_VERSION is installed."
-        [ "$dry_run" = 1 ] || exit 1
-    else
-        echo "  Android SDK: $ANDROID_SDK (NDK $NDK_VERSION found)"
-    fi
-
-    if [ ! -f "$MOONBEAM_DIR/app/src/main/jni/moonlight-core/moonlight-common-c/src/Limelight.h" ]; then
-        run git -C "$MOONBEAM_DIR" submodule update --init --recursive --depth 1
-    else
-        echo "  Moonbeam submodule moonlight-common-c is ready."
-    fi
-
-    # nonRootRelease uses com.joshpefinis.moonbeam ("Moonbeam", minified) signed with the local
-    # ~/.android/debug.keystore via signingConfigs.debug, so it installs without Josh's private key.
-    local -a gradle_args=(
-        -p "$MOONBEAM_DIR" assembleNonRootRelease
-        "--max-workers=$JOBS" "-Porg.gradle.workers.max=$JOBS"
-    )
-    if [ -n "$MOONBEAM_ABI" ]; then
-        echo "  Limiting Moonbeam ABIs to: $MOONBEAM_ABI"
-        gradle_args+=("-PmoonbeamAbis=$MOONBEAM_ABI")
-    fi
-    run env "ANDROID_HOME=$ANDROID_SDK" nice -n 10 "$MOONBEAM_DIR/gradlew" "${gradle_args[@]}"
-
-    local apk="$MOONBEAM_DIR/app/build/outputs/apk/nonRoot/release/app-nonRoot-release.apk"
+deliver_moonbeam_apk() {
+    local apk="$1"
+    local pkg_id="$2"
     echo "  APK: $apk"
 
     if command -v adb >/dev/null 2>&1; then
         local -a devices=()
         mapfile -t devices < <(adb devices 2>/dev/null | awk 'NR > 1 && $2 == "device" { print $1 }')
         if [ "${#devices[@]}" -eq 1 ]; then
-            echo "  Connected Android device: ${devices[0]}"
-            run adb -s "${devices[0]}" install -r "$apk"
-            return 0
+            local dev="${devices[0]}"
+            echo "  Connected Android device: $dev"
+            if [ "$dry_run" = 1 ]; then
+                run adb -s "$dev" install -r "$apk"
+                return 0
+            fi
+            local out status=0
+            out="$(adb -s "$dev" install -r "$apk" 2>&1)" || status=$?
+            [ -n "$out" ] && printf '%s\n' "$out"
+            if [ "$status" -eq 0 ]; then
+                return 0
+            fi
+            if printf '%s' "$out" | grep -qE 'INSTALL_FAILED_UPDATE_INCOMPATIBLE|INSTALL_PARSE_FAILED_INCONSISTENT_CERTIFICATES|signatures do not match'; then
+                echo "Error: Android refused to install $pkg_id over the existing app because it was signed with a different key." >&2
+                echo "Uninstall the existing app first (note: its pairings and settings are removed with it):" >&2
+                echo "  adb -s $dev uninstall $pkg_id" >&2
+                echo "Then install the new APK:" >&2
+                echo "  adb -s $dev install -r $apk" >&2
+            fi
+            exit "$status"
         elif [ "${#devices[@]}" -gt 1 ]; then
             echo "  Multiple Android devices connected; install manually to the target phone:"
             local d
@@ -663,6 +661,116 @@ install_moonbeam() {
     echo "    (Or copy the APK to the phone and open it to install.)"
 }
 
+download_moonbeam() {
+    step "Downloading official Moonbeam Android APK"
+    local py="python3"
+    command -v "$py" >/dev/null 2>&1 || py="python"
+    command -v curl >/dev/null 2>&1 || die "curl is required to download Moonbeam"
+    command -v "$py" >/dev/null 2>&1 || die "python3 (or python) is required to read the Moonbeam release feed"
+
+    local feed_json=""
+    if ! feed_json="$(curl -fsSL "$MOONBEAM_FEED_URL" 2>/dev/null)"; then
+        if [ "$dry_run" = 1 ]; then
+            echo "  [dry-run] fetch $MOONBEAM_FEED_URL (could not reach feed right now)"
+            echo "  [dry-run] download stable APK into $STATE_DIR/downloads/, verify sha256, and install via adb"
+            return 0
+        fi
+        die "Failed to fetch Moonbeam release feed: $MOONBEAM_FEED_URL"
+    fi
+
+    local -a meta=()
+    mapfile -t meta < <(printf '%s' "$feed_json" | "$py" -c '
+import json, sys
+data = json.load(sys.stdin)
+entry = data.get("stable")
+if not isinstance(entry, dict):
+    sys.exit("Moonbeam feed has no stable entry")
+for k in ("versionName", "apkUrl", "sha256"):
+    v = entry.get(k)
+    if not isinstance(v, str) or not v.strip():
+        sys.exit(f"Moonbeam feed stable.{k} is missing")
+    print(v.strip())
+')
+    local version="${meta[0]}"
+    local apk_url="${meta[1]}"
+    local expected_sha="${meta[2],,}"
+    local dl_dir="$STATE_DIR/downloads"
+    local apk_name="${apk_url##*/}"
+    [ -n "$apk_name" ] || apk_name="moonbeam-${version}-nonRoot-release.apk"
+    local apk="$dl_dir/$apk_name"
+
+    echo "  Official release: Moonbeam $version (com.joshpefinis.moonbeam, signed by Josh's release key)"
+    echo "  Feed: $MOONBEAM_FEED_URL"
+
+    if [ "$dry_run" = 1 ]; then
+        run mkdir -p "$dl_dir"
+        run curl -fsSL -o "$apk" "$apk_url"
+        echo "  [dry-run] verify sha256 == $expected_sha"
+    elif [ -f "$apk" ] && [ "$(sha256sum "$apk" | awk '{print tolower($1)}')" = "$expected_sha" ]; then
+        echo "  Already downloaded and verified (sha256 matches)."
+    else
+        mkdir -p "$dl_dir"
+        local tmp_apk="$apk.tmp.$$"
+        rm -f "$tmp_apk"
+        curl -fL --progress-bar -o "$tmp_apk" "$apk_url"
+        local actual_sha
+        actual_sha="$(sha256sum "$tmp_apk" | awk '{print tolower($1)}')"
+        if [ "$actual_sha" != "$expected_sha" ]; then
+            rm -f "$tmp_apk"
+            die "Moonbeam APK checksum mismatch: expected $expected_sha, got $actual_sha"
+        fi
+        mv -f "$tmp_apk" "$apk"
+        echo "  Verified sha256: $actual_sha"
+    fi
+
+    deliver_moonbeam_apk "$apk" "com.joshpefinis.moonbeam"
+}
+
+build_moonbeam_from_source() {
+    step "Building Moonbeam Debug APK from checkout"
+    if [ ! -x "$MOONBEAM_DIR/gradlew" ] || [ ! -f "$MOONBEAM_DIR/app/build.gradle" ]; then
+        die "Moonbeam checkout not found at $MOONBEAM_DIR (pass --moonbeam-dir <path>, omit --build-moonbeam for the official release, or pass --no-moonbeam)"
+    fi
+
+    local ndk_dir="$ANDROID_SDK/ndk/$NDK_VERSION"
+    if [ ! -d "$ANDROID_SDK" ] || [ ! -d "$ndk_dir" ]; then
+        echo "  Android SDK ($ANDROID_SDK) or NDK $NDK_VERSION ($ndk_dir) is missing."
+        echo "  Set ANDROID_HOME or pass --android-home <dir> once NDK $NDK_VERSION is installed."
+        [ "$dry_run" = 1 ] || exit 1
+    else
+        echo "  Android SDK: $ANDROID_SDK (NDK $NDK_VERSION found)"
+    fi
+
+    if [ ! -f "$MOONBEAM_DIR/app/src/main/jni/moonlight-core/moonlight-common-c/src/Limelight.h" ]; then
+        run git -C "$MOONBEAM_DIR" submodule update --init --recursive --depth 1
+    else
+        echo "  Moonbeam submodule moonlight-common-c is ready."
+    fi
+
+    # nonRootDebug uses applicationIdSuffix ".debug" (com.joshpefinis.moonbeam.debug, "Moonbeam (Debug)"),
+    # so a local build signed with ~/.android/debug.keystore sits beside the official release without clashing.
+    local -a gradle_args=(
+        -p "$MOONBEAM_DIR" assembleNonRootDebug
+        "--max-workers=$JOBS" "-Porg.gradle.workers.max=$JOBS"
+    )
+    if [ -n "$MOONBEAM_ABI" ]; then
+        echo "  Limiting Moonbeam ABIs to: $MOONBEAM_ABI"
+        gradle_args+=("-PmoonbeamAbis=$MOONBEAM_ABI")
+    fi
+    run env "ANDROID_HOME=$ANDROID_SDK" nice -n 10 "$MOONBEAM_DIR/gradlew" "${gradle_args[@]}"
+
+    local apk="$MOONBEAM_DIR/app/build/outputs/apk/nonRoot/debug/app-nonRoot-debug.apk"
+    deliver_moonbeam_apk "$apk" "com.joshpefinis.moonbeam.debug"
+}
+
+install_moonbeam() {
+    if [ "$build_moonbeam" = 1 ]; then
+        build_moonbeam_from_source
+    else
+        download_moonbeam
+    fi
+}
+
 uninstall_sunbeam() {
     step "Uninstalling Sunbeam"
     if [ "$do_service" = 1 ] && command -v systemctl >/dev/null 2>&1; then
@@ -679,7 +787,7 @@ uninstall_sunbeam() {
     fi
 
     run rm -f "$BIN_TARGET" "$(dirname "$BIN_TARGET")/sunbeam-build-run" "$KWIN_DESKTOP" "$STATE_DIR/staged-update.json"
-    run rm -rf "$ASSETS_TARGET"
+    run rm -rf "$ASSETS_TARGET" "$STATE_DIR/downloads"
 
     # Remove any temporary KWin permission files created by kwingrab.cpp for this binary.
     if [ -d "$APPS_DIR" ]; then

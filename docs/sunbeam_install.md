@@ -1,6 +1,6 @@
 # Installing Sunbeam and Moonbeam (Linux)
 
-`tools/install.sh` builds and installs the Sunbeam Linux host (with its systemd user service) and builds the Moonbeam Android APK from a local checkout. Re-running it updates an existing installation.
+`tools/install.sh` builds and installs the Sunbeam Linux host (with its systemd user service) and downloads the official Moonbeam Android APK from `Conatoast/Moonbeam-Releases` (with an opt-in path to build a side-by-side debug APK from a local checkout). Re-running it updates an existing installation.
 
 ## Quick start
 
@@ -8,16 +8,16 @@
 # Preview every step on this PC without changing anything
 ./tools/install.sh --dry-run
 
-# Install or update Sunbeam and Moonbeam (defaults to ../Moonbeam)
+# Install or update Sunbeam and the official Moonbeam release APK
 ./tools/install.sh
 ```
 
 Useful flags:
 
-- `--dry-run`: checks packages, capture/udev status, systemd units, config, SDK/NDK, and `adb`, and prints every command without modifying anything.
+- `--dry-run`: checks packages, capture/udev status, systemd units, config, release feed (or SDK/NDK with `--build-moonbeam`), and `adb`, and prints every command without modifying anything.
 - `--prefix <dir>`: install into a custom prefix instead of `~/.local` (also isolates state and systemd unit paths under `<dir>` unless overridden).
-- `--moonbeam-dir <dir>` / `--moonbeam-abi <abis>` / `--no-moonbeam`: point at a Moonbeam checkout (default: `../Moonbeam`), optionally limit NDK ABIs (e.g. `--moonbeam-abi arm64-v8a`), or skip the APK.
-- `--android-home <dir>`: Android SDK path (default: `$ANDROID_HOME` or `~/Android/Sdk`, requiring NDK `29.0.14206865`).
+- `--no-moonbeam`: skip downloading/building and installing Moonbeam.
+- `--build-moonbeam` / `--moonbeam-dir <dir>` / `--moonbeam-abi <abis>` / `--android-home <dir>`: opt into building a local `nonRootDebug` APK from a Moonbeam checkout (default: `../Moonbeam`; requires Java 17+ and Android SDK/NDK `29.0.14206865`). Passing `--moonbeam-dir` or `--moonbeam-abi` implies `--build-moonbeam`.
 - `--no-sunbeam` / `--no-service` / `--restart` / `--skip-build` / `--skip-tests` / `--jobs <n>`: narrow what runs (builds default to `nice -n 10` and `-j 8`; incremental re-runs skip `web-ui` when its sources and lockfile are unchanged).
 - `--clean-legacy-streamscreen`: remove legacy StreamScreen `stream-start.sh`/`stream-stop.sh` entries from `global_prep_cmd` in `sunshine.conf`.
 - `--uninstall` (with optional `--purge-config`): stops and removes `sunbeam.service`, `~/.local/bin/sunbeam`, `~/.local/share/sunbeam/assets`, `~/.local/state/sunbeam/staged-update.json`, and the KWin permission desktop entry. Config and pairings in `~/.config/sunshine` are kept unless `--purge-config` is passed.
@@ -44,4 +44,6 @@ Virtual mouse/keyboard/gamepad injection also needs read/write access to `/dev/u
 
 ## Moonbeam APK
 
-The installer builds `assembleNonRootRelease` (`com.joshpefinis.moonbeam`, label `Moonbeam`, R8-minified). In Moonbeam's `app/build.gradle`, `release` uses `signingConfigs.debug` (this PC's `~/.android/debug.keystore`, created automatically by Gradle if absent), so it installs on an unrooted phone without Josh's private signing keys and supports in-place updates from future builds on the same PC. If one phone is connected via `adb` (USB or Wireless Debugging), the installer runs `adb install -r`; otherwise it prints the APK path and install commands.
+- **Official release (default):** fetches the `stable` entry from `Conatoast/Moonbeam-Releases` (`updates.json`), downloads the APK into `~/.local/state/sunbeam/downloads/`, verifies its SHA-256 checksum, and installs it via `adb install -r` if one phone is connected (or prints the APK path and phone steps). No Moonbeam source checkout, JDK, Android SDK, or NDK is needed. Official APKs are signed with Josh's release key, so Moonbeam's built-in updater can install future releases in place.
+- **Local debug build (`--build-moonbeam`):** builds `assembleNonRootDebug` (`com.joshpefinis.moonbeam.debug`, label `Moonbeam (Debug)`), signed with this PC's `~/.android/debug.keystore`. Because its package ID has the `.debug` suffix, it installs alongside the official app without a signing conflict.
+- **Switching signers:** Android refuses to overwrite `com.joshpefinis.moonbeam` when the installed copy has a different signer (for example, replacing an earlier local release build with the official release). If `adb` hits a signature mismatch, the installer tells you to uninstall the old copy first (`adb uninstall com.joshpefinis.moonbeam`, which clears its pairings) and then install the official APK.
