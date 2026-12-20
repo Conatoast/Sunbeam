@@ -678,8 +678,8 @@ download_moonbeam() {
         die "Failed to fetch Moonbeam release feed: $MOONBEAM_FEED_URL"
     fi
 
-    local -a meta=()
-    mapfile -t meta < <(printf '%s' "$feed_json" | "$py" -c '
+    local parsed
+    if ! parsed="$(printf '%s' "$feed_json" | "$py" -c '
 import json, sys
 data = json.load(sys.stdin)
 entry = data.get("stable")
@@ -690,7 +690,14 @@ for k in ("versionName", "apkUrl", "sha256"):
     if not isinstance(v, str) or not v.strip():
         sys.exit(f"Moonbeam feed stable.{k} is missing")
     print(v.strip())
-')
+' 2>&1)"; then
+        die "Failed to parse Moonbeam feed: $parsed"
+    fi
+    local -a meta=()
+    mapfile -t meta <<< "$parsed"
+    if [ "${#meta[@]}" -ne 3 ] || [ -z "${meta[0]}" ] || [ -z "${meta[1]}" ] || [ -z "${meta[2]}" ]; then
+        die "Failed to parse Moonbeam feed: expected 3 fields, got ${#meta[@]}"
+    fi
     local version="${meta[0]}"
     local apk_url="${meta[1]}"
     local expected_sha="${meta[2],,}"
@@ -721,6 +728,15 @@ for k in ("versionName", "apkUrl", "sha256"):
         fi
         mv -f "$tmp_apk" "$apk"
         echo "  Verified sha256: $actual_sha"
+    fi
+
+    if [ "$dry_run" = 0 ]; then
+        local old_apk
+        for old_apk in "$dl_dir"/moonbeam-*.apk; do
+            [ -f "$old_apk" ] || continue
+            [ "$old_apk" = "$apk" ] && continue
+            rm -f "$old_apk"
+        done
     fi
 
     deliver_moonbeam_apk "$apk" "com.joshpefinis.moonbeam"
