@@ -65,6 +65,7 @@ jobs:
             mingw-w64-ucrt-x86_64-cppwinrt
             mingw-w64-ucrt-x86_64-curl-winssl
             mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-libtiff
             mingw-w64-ucrt-x86_64-miniupnpc
             mingw-w64-ucrt-x86_64-nlohmann-json
             mingw-w64-ucrt-x86_64-onevpl
@@ -166,6 +167,9 @@ jobs:
         working-directory: build/tests
         run: ./test_sunbeam.exe --gtest_color=yes --gtest_output=xml:test_sunbeam_results.xml
 
+      - name: Export MSYS2 UCRT64 bin path
+        run: echo "UCRT64_BIN=$(cygpath -w /ucrt64/bin)" >> "$GITHUB_ENV"
+
       - name: Package Sunbeam-Windows-AMD64-portable.zip
         shell: pwsh
         run: |
@@ -177,8 +181,12 @@ jobs:
           Copy-Item 'build\sunshine.exe' (Join-Path $stage 'sunbeam.exe')
           Copy-Item 'build\sunshine.exe' (Join-Path $stage 'sunshine.exe')
 
-          $zlib = (Get-ChildItem 'C:\msys64\ucrt64\bin\zlib1.dll' -ErrorAction SilentlyContinue | Select-Object -First 1)
-          if ($zlib) { Copy-Item $zlib.FullName (Join-Path $stage 'zlib1.dll') }
+          $zlib = Join-Path $env:UCRT64_BIN 'zlib1.dll'
+          if (Test-Path $zlib) {
+            Copy-Item $zlib (Join-Path $stage 'zlib1.dll')
+          } else {
+            throw "Missing required runtime dependency: $zlib"
+          }
 
           Copy-Item 'build\tools\dxgi-info.exe' (Join-Path $stage 'tools\')
           Copy-Item 'build\tools\audio-info.exe' (Join-Path $stage 'tools\')
