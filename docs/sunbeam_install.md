@@ -45,3 +45,40 @@ Virtual mouse/keyboard/gamepad injection also needs read/write access to `/dev/u
 ## Moonbeam APK
 
 The installer builds `assembleNonRootRelease` (`com.joshpefinis.moonbeam`, label `Moonbeam`, R8-minified). In Moonbeam's `app/build.gradle`, `release` uses `signingConfigs.debug` (this PC's `~/.android/debug.keystore`, created automatically by Gradle if absent), so it installs on an unrooted phone without Josh's private signing keys and supports in-place updates from future builds on the same PC. If one phone is connected via `adb` (USB or Wireless Debugging), the installer runs `adb install -r`; otherwise it prints the APK path and install commands.
+
+## Windows (Admin & Portable/User Mode)
+
+Prebuilt Windows AMD64 portable archives (`Sunbeam-Windows-AMD64-portable.zip`) are built and tested by `.github/workflows/sunbeam-windows.yml`.
+
+```powershell
+# Preview every step without modifying anything
+powershell -ExecutionPolicy Bypass -File .\tools\install-windows.ps1 -FromGitHub -UserMode -DryRun
+
+# User / Portable install (%LOCALAPPDATA%\Sunbeam, no admin required)
+powershell -ExecutionPolicy Bypass -File .\tools\install-windows.ps1 -FromGitHub -UserMode
+
+# Admin install (%ProgramFiles%\Sunbeam, firewall rules, service, optional Tailscale & virtual display)
+powershell -ExecutionPolicy Bypass -File .\tools\install-windows.ps1 -FromGitHub -Admin
+```
+
+Useful flags:
+
+- `-ZipPath <zip>`: install from a downloaded `Sunbeam-Windows-AMD64-portable.zip`.
+- `-FromGitHub` (`-Repo`, `-Branch`): download the latest passing `sunbeam-windows.yml` artifact using `gh`.
+- `-BuildLocal` (`-MsysRoot C:\msys64`): compile locally with MSYS2 UCRT64 (matching CI) and run `test_sunbeam.exe`.
+- `-UserMode` / `-Portable` vs `-Admin`: defaults automatically based on elevation. User mode installs to `%LOCALAPPDATA%\Sunbeam`, creates a per-user Startup shortcut (`-NoStartup` skips it), and checks/reports Windows Firewall status without failing.
+- `-NoTailscale` / `-InstallTailscale`: detects Tailscale and merges its `100.x.y.z` IP into `csrf_allowed_origins` in `<Prefix>\config\sunshine.conf` alongside active LAN IPv4s. On non-admin or VPN-restricted laptops where Tailscale is missing, installation continues cleanly in LAN-only mode.
+- `-VirtualDisplayDriver auto|sudovda|mtt|none`: probes SudoVDA (primary, dynamic client resolution & refresh rate) and MikeTheTech's Virtual Display Driver (fallback, modes via `C:\VirtualDisplayDriver\vdd_settings.xml`). If neither driver is installed (or on non-admin laptops), Sunbeam falls back cleanly to capturing the physical display.
+- `-Uninstall` (`-PurgeConfig`): stops Sunbeam and removes binaries, assets, staged manifest, startup shortcut, and (in Admin mode) service/firewall rules.
+
+### Windows Staged Updates
+
+Because Windows locks running `.exe` files, `tools/stage-windows.ps1` copies new builds to `<Prefix>\staged\sunbeam-<version>-<hash>.exe`, syncs `assets/`, and atomically updates `%LOCALAPPDATA%\Sunbeam\staged-update.json`. Triggering **Restart & Reconnect** from Moonbeam spawns the staged executable via `CreateProcessW`.
+
+### Windows Monitor Mover
+
+Built into Sunbeam on Windows with **zero admin and zero DLL injection** (Defender/EDR-safe):
+
+- **Tray submenu:** *Move Window to Monitor* lists active monitors (tagging the active virtual display as *Sunbeam Stream*) and up to 15 open windows.
+- **Global hotkeys:** `Win+Alt+M` opens the monitor picker popup at the cursor; `Win+Alt+S` sends the active window to the Stream virtual display (or cycles monitors).
+- **System Menu companion:** when a window's Win32 System Menu opens (`Shift+Right-Click` on taskbar, titlebar right-click, or `Alt+Space`), a non-activating *"Move to Monitor ▸"* button appears alongside it. Toggleable from the tray or `/sunbeam-settings` (`monitorMover.enabled`, `monitorMover.systemMenuCompanion`).

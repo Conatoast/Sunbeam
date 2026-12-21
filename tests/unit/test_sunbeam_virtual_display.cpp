@@ -141,3 +141,29 @@ TEST(SunbeamVirtualDisplayTests, DetectsLegacyStreamScreenCommands) {
   EXPECT_FALSE(vd::is_legacy_stream_screen_cmd("setsid steam steam://open/bigpicture"));
   EXPECT_FALSE(vd::is_legacy_stream_screen_cmd(""));
 }
+
+TEST(SunbeamVirtualDisplayTests, WindowsVirtualDisplayHelpers) {
+  EXPECT_EQ(vd::backend_to_string(vd::backend_t::none), "none");
+  EXPECT_EQ(vd::backend_to_string(vd::backend_t::kwin), "kwin");
+  EXPECT_EQ(vd::backend_to_string(vd::backend_t::sudovda), "sudovda");
+  EXPECT_EQ(vd::backend_to_string(vd::backend_t::mtt_vdd), "mtt_vdd");
+
+  EXPECT_EQ(vd::dpi_scale_percent_from_factor(1.0), 100);
+  EXPECT_EQ(vd::dpi_scale_percent_from_factor(1.25), 125);
+  EXPECT_EQ(vd::dpi_scale_percent_from_factor(1.5), 150);
+  EXPECT_EQ(vd::dpi_scale_percent_from_factor(1.75), 175);
+  EXPECT_EQ(vd::dpi_scale_percent_from_factor(2.0), 200);
+
+  // Recommended scale is 125% (min_rel=-1 => recommended index 1).
+  EXPECT_EQ(vd::compute_windows_dpi_relative_step(-1, 4, 100), -1);
+  EXPECT_EQ(vd::compute_windows_dpi_relative_step(-1, 4, 125), 0);
+  EXPECT_EQ(vd::compute_windows_dpi_relative_step(-1, 4, 150), 1);
+  EXPECT_EQ(vd::compute_windows_dpi_relative_step(-1, 4, 200), 3);
+  EXPECT_EQ(vd::compute_windows_dpi_relative_step(-1, 4, 400), 4);
+
+  EXPECT_TRUE(vd::is_mtt_vdd_display_name("VDD by MTT", ""));
+  EXPECT_TRUE(vd::is_mtt_vdd_display_name("", "Virtual Display Driver"));
+  EXPECT_TRUE(vd::is_mtt_vdd_display_name("mttvdd", ""));
+  EXPECT_TRUE(vd::is_mtt_vdd_display_name("", "IddSampleDriver"));
+  EXPECT_FALSE(vd::is_mtt_vdd_display_name("DELL U2723QE", "Intel(R) Iris(R) Xe Graphics"));
+}

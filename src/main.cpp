@@ -45,6 +45,7 @@
 #include "project_version.h"
 #include "sunbeam_cursor_fx.h"  // Sunbeam
 #include "sunbeam_isolated_session.h"  // Sunbeam
+#include "sunbeam_monitor_mover.h"  // Sunbeam
 #include "sunbeam_settings.h"  // Sunbeam
 #include "sunbeam_text_input.h"  // Sunbeam
 #include "sunbeam_update.h"  // Sunbeam
@@ -468,6 +469,7 @@ int main(int argc, char *argv[]) {
   sunbeam::update::init();
   sunbeam::settings::init();
   sunbeam::virtual_display::start();
+  sunbeam::monitor_mover::start();
   sunbeam::isolated_session::start();
   sunbeam::text_input::start();
   sunbeam::cursor_fx::start();
@@ -475,6 +477,7 @@ int main(int argc, char *argv[]) {
     sunbeam::cursor_fx::stop();
     sunbeam::text_input::stop();
     sunbeam::isolated_session::stop();
+    sunbeam::monitor_mover::stop();
     sunbeam::virtual_display::stop();
   });
 

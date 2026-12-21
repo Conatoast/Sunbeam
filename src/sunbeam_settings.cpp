@@ -16,6 +16,8 @@
 
 #ifdef __linux__
   #include <unistd.h>
+#elif defined(_WIN32)
+  #include <process.h>
 #endif
 
 // lib includes
@@ -25,6 +27,7 @@
 #include "logging.h"
 #include "sunbeam_cursor_fx.h"
 #include "sunbeam_isolated_session.h"
+#include "sunbeam_monitor_mover.h"
 #include "sunbeam_settings.h"
 #include "sunbeam_virtual_display.h"
 
@@ -56,6 +59,8 @@ namespace sunbeam::settings {
       std::atomic<int> fast_window_particle_size_percent {sunbeam::cursor_fx::DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT};
       sunbeam::virtual_display::config_t virtual_display_cfg {};
       sunbeam::isolated_session::config_t isolated_desktop_cfg {};
+      bool monitor_mover_enabled = true;
+      bool monitor_mover_system_menu_companion = true;
       std::function<void()> on_change_cb;
 #ifdef SUNSHINE_TESTS
       testing::clock_fn clock_override = nullptr;
@@ -73,6 +78,15 @@ namespace sunbeam::settings {
       return st.settings_path_override;
 #else
       (void) st;
+      if (const char *env = std::getenv("SUNBEAM_STATE_DIR"); env && env[0] != '\0') {
+        return fs::path(env) / "settings.json";
+      }
+#ifdef _WIN32
+      if (const char *local_app_data = std::getenv("LOCALAPPDATA"); local_app_data && local_app_data[0] != '\0') {
+        return fs::path(local_app_data) / "Sunbeam" / "settings.json";
+      }
+      return {};
+#else
       if (const char *xdg = std::getenv("XDG_STATE_HOME"); xdg && xdg[0] != '\0') {
         return fs::path(xdg) / "sunbeam" / "settings.json";
       }
@@ -80,6 +94,7 @@ namespace sunbeam::settings {
         return fs::path(home) / ".local" / "state" / "sunbeam" / "settings.json";
       }
       return {};
+#endif
 #endif
     }
 
@@ -117,10 +132,16 @@ namespace sunbeam::settings {
                               {"separateBrowserProfile", st.isolated_desktop_cfg.separate_browser_profile},
                               {"scaleMode", sunbeam::virtual_display::scale_mode_to_string(st.isolated_desktop_cfg.scale_mode)},
                             }},
+        {"monitorMover", {
+                           {"enabled", st.monitor_mover_enabled},
+                           {"systemMenuCompanion", st.monitor_mover_system_menu_companion},
+                         }},
       };
       const fs::path tmp = path.string() + ".tmp." + std::to_string(
 #ifdef __linux__
         getpid()
+#elif defined(_WIN32)
+        _getpid()
 #else
         0
 #endif
@@ -241,6 +262,8 @@ namespace sunbeam::settings {
     int loaded_window_size_percent = sunbeam::cursor_fx::DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT;
     sunbeam::virtual_display::config_t loaded_vd_cfg {};
     sunbeam::isolated_session::config_t loaded_iso_cfg {};
+    bool loaded_mm_enabled = true;
+    bool loaded_mm_companion = true;
     fs::path path;
     {
       std::lock_guard lg {st.mutex};
@@ -344,6 +367,15 @@ namespace sunbeam::settings {
                 }
               }
             }
+            if (doc.contains("monitorMover") && doc["monitorMover"].is_object()) {
+              const auto &mm = doc["monitorMover"];
+              if (mm.contains("enabled") && mm["enabled"].is_boolean()) {
+                st.monitor_mover_enabled = mm["enabled"].get<bool>();
+              }
+              if (mm.contains("systemMenuCompanion") && mm["systemMenuCompanion"].is_boolean()) {
+                st.monitor_mover_system_menu_companion = mm["systemMenuCompanion"].get<bool>();
+              }
+            }
           }
         }
       }
@@ -356,6 +388,8 @@ namespace sunbeam::settings {
       loaded_window_size_percent = st.window_particle_size_percent;
       loaded_vd_cfg = st.virtual_display_cfg;
       loaded_iso_cfg = st.isolated_desktop_cfg;
+      loaded_mm_enabled = st.monitor_mover_enabled;
+      loaded_mm_companion = st.monitor_mover_system_menu_companion;
     }
     sunbeam::cursor_fx::set_enabled(loaded_enabled);
     sunbeam::cursor_fx::set_window_enabled(loaded_window_enabled);
@@ -366,6 +400,10 @@ namespace sunbeam::settings {
     sunbeam::cursor_fx::set_window_particle_size_percent(loaded_window_size_percent);
     sunbeam::virtual_display::set_config(loaded_vd_cfg);
     sunbeam::isolated_session::set_config(loaded_iso_cfg);
+    sunbeam::monitor_mover::set_config(sunbeam::monitor_mover::config_t {
+      .enabled = loaded_mm_enabled,
+      .system_menu_companion = loaded_mm_companion,
+    });
     if (!path.empty()) {
       BOOST_LOG(info) << "Sunbeam settings: cursorTeleport=" << (loaded_enabled ? "ON" : "OFF")
                       << " windowTeleport=" << (loaded_window_enabled ? "ON" : "OFF")
@@ -595,6 +633,50 @@ namespace sunbeam::settings {
     notify_changed();
   }
 
+  bool monitor_mover_enabled() {
+    std::lock_guard lg {state().mutex};
+    return state().monitor_mover_enabled;
+  }
+
+  void set_monitor_mover_enabled(bool enabled) {
+    sunbeam::monitor_mover::config_t mm_cfg;
+    {
+      auto &st = state();
+      std::lock_guard lg {st.mutex};
+      st.monitor_mover_enabled = enabled;
+      mm_cfg = {
+        .enabled = st.monitor_mover_enabled,
+        .system_menu_companion = st.monitor_mover_system_menu_companion,
+      };
+      persist_effects_locked(st);
+    }
+    sunbeam::monitor_mover::set_config(mm_cfg);
+    BOOST_LOG(info) << "Sunbeam monitor mover: enabled=" << (enabled ? "ON" : "OFF");
+    notify_changed();
+  }
+
+  bool monitor_mover_system_menu_companion() {
+    std::lock_guard lg {state().mutex};
+    return state().monitor_mover_system_menu_companion;
+  }
+
+  void set_monitor_mover_system_menu_companion(bool enabled) {
+    sunbeam::monitor_mover::config_t mm_cfg;
+    {
+      auto &st = state();
+      std::lock_guard lg {st.mutex};
+      st.monitor_mover_system_menu_companion = enabled;
+      mm_cfg = {
+        .enabled = st.monitor_mover_enabled,
+        .system_menu_companion = st.monitor_mover_system_menu_companion,
+      };
+      persist_effects_locked(st);
+    }
+    sunbeam::monitor_mover::set_config(mm_cfg);
+    BOOST_LOG(info) << "Sunbeam monitor mover: systemMenuCompanion=" << (enabled ? "ON" : "OFF");
+    notify_changed();
+  }
+
   void set_on_change_callback(std::function<void()> cb) {
     std::lock_guard lg {state().mutex};
     state().on_change_cb = std::move(cb);
@@ -624,6 +706,7 @@ namespace sunbeam::settings {
                   }},
       {"virtualDisplay", {
                            {"supported", vd_status.supported},
+                           {"backend", sunbeam::virtual_display::backend_to_string(vd_status.backend)},
                            {"enabled", vd_status.enabled},
                            {"active", vd_status.active},
                            {"outputName", vd_status.output_name},
@@ -642,6 +725,15 @@ namespace sunbeam::settings {
                             {"scaleMode", sunbeam::virtual_display::scale_mode_to_string(iso_status.scale_mode)},
                             {"effectiveScale", iso_status.effective_scale},
                           }},
+      {"monitorMover", {
+#ifdef _WIN32
+                         {"supported", true},
+#else
+                         {"supported", false},
+#endif
+                         {"enabled", monitor_mover_enabled()},
+                         {"systemMenuCompanion", monitor_mover_system_menu_companion()},
+                       }},
     };
     return body.dump();
   }
@@ -892,6 +984,35 @@ namespace sunbeam::settings {
       }
     }
 
+    bool has_mm_enabled_update = false;
+    bool new_mm_enabled = true;
+    bool has_mm_companion_update = false;
+    bool new_mm_companion = true;
+
+    if (doc.contains("monitorMover")) {
+      const auto &mm = doc["monitorMover"];
+      if (!mm.is_object()) {
+        out_error = "Field 'monitorMover' must be an object";
+        return false;
+      }
+      if (mm.contains("enabled")) {
+        if (!mm["enabled"].is_boolean()) {
+          out_error = "Field 'monitorMover.enabled' must be a boolean";
+          return false;
+        }
+        has_mm_enabled_update = true;
+        new_mm_enabled = mm["enabled"].get<bool>();
+      }
+      if (mm.contains("systemMenuCompanion")) {
+        if (!mm["systemMenuCompanion"].is_boolean()) {
+          out_error = "Field 'monitorMover.systemMenuCompanion' must be a boolean";
+          return false;
+        }
+        has_mm_companion_update = true;
+        new_mm_companion = mm["systemMenuCompanion"].get<bool>();
+      }
+    }
+
     if (has_diag_update) {
       set_text_input_diagnostics(new_enabled, timeout_minutes);
     }
@@ -965,6 +1086,26 @@ namespace sunbeam::settings {
       sunbeam::isolated_session::stop_session_now();
       notify_changed();
     }
+    if (has_mm_enabled_update || has_mm_companion_update) {
+      sunbeam::monitor_mover::config_t mm_cfg;
+      {
+        auto &st = state();
+        std::lock_guard lg {st.mutex};
+        if (has_mm_enabled_update) {
+          st.monitor_mover_enabled = new_mm_enabled;
+        }
+        if (has_mm_companion_update) {
+          st.monitor_mover_system_menu_companion = new_mm_companion;
+        }
+        mm_cfg = {
+          .enabled = st.monitor_mover_enabled,
+          .system_menu_companion = st.monitor_mover_system_menu_companion,
+        };
+        persist_effects_locked(st);
+      }
+      sunbeam::monitor_mover::set_config(mm_cfg);
+      notify_changed();
+    }
 
     out_json = status_json();
     return true;
@@ -1010,6 +1151,8 @@ namespace sunbeam::settings {
         st.fast_window_particle_size_percent.store(sunbeam::cursor_fx::DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT, std::memory_order_release);
         st.virtual_display_cfg = sunbeam::virtual_display::config_t {};
         st.isolated_desktop_cfg = sunbeam::isolated_session::config_t {};
+        st.monitor_mover_enabled = true;
+        st.monitor_mover_system_menu_companion = true;
         st.on_change_cb = nullptr;
         st.clock_override = nullptr;
         st.settings_path_override.clear();

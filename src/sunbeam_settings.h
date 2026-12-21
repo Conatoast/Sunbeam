@@ -169,6 +169,26 @@ namespace sunbeam::settings {
   void set_isolated_desktop_config(const sunbeam::isolated_session::config_t &cfg);
 
   /**
+   * @brief Return whether Windows Monitor Mover hotkeys & tray actions are enabled.
+   */
+  bool monitor_mover_enabled();
+
+  /**
+   * @brief Enable or disable Windows Monitor Mover hotkeys & tray actions (persisted).
+   */
+  void set_monitor_mover_enabled(bool enabled);
+
+  /**
+   * @brief Return whether the non-injecting System Menu companion pill is enabled.
+   */
+  bool monitor_mover_system_menu_companion();
+
+  /**
+   * @brief Enable or disable the non-injecting System Menu companion pill (persisted).
+   */
+  void set_monitor_mover_system_menu_companion(bool enabled);
+
+  /**
    * @brief Register a callback invoked (outside internal locks) when any setting changes.
    */
   void set_on_change_callback(std::function<void()> cb);

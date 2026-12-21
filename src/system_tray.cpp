@@ -92,6 +92,7 @@
   #include "string_hash.h"
   #include "sunbeam_cursor_fx.h"
   #include "sunbeam_isolated_session.h"
+  #include "sunbeam_monitor_mover.h"
   #include "sunbeam_settings.h"
   #include "sunbeam_tray.h"
   #include "sunbeam_virtual_display.h"
@@ -749,7 +750,7 @@ namespace system_tray {
    * @return Zero when initialization succeeds; otherwise, a non-zero error code.
    */
   void refresh_sunbeam_menu() {
-  #ifdef __linux__
+  #if defined(__linux__) || defined(_WIN32)
     const std::scoped_lock lock(tray_state_mutex());
     tray.menu = sunbeam::tray::rebuild_tray_menu(sunbeam_tray_callbacks());
     if (tray_initialized_state().load()) {
@@ -758,8 +759,60 @@ namespace system_tray {
   #endif
   }
 
-  #ifdef __linux__
+  #if defined(__linux__) || defined(_WIN32)
   void refresh_cursor_fx_tray_menu() {
+    refresh_sunbeam_menu();
+  }
+
+  struct mover_action_t {
+    std::uintptr_t hwnd = 0;
+    std::string device_name;
+  };
+
+  std::mutex &mover_actions_mutex() {
+    static std::mutex mutex;
+    return mutex;
+  }
+
+  std::vector<mover_action_t> &mover_actions() {
+    static std::vector<mover_action_t> actions;
+    return actions;
+  }
+
+  void tray_mm_quick_send_cb(struct tray_menu * /*item*/) {
+    sunbeam::monitor_mover::move_active_window_to_stream_or_next();
+  }
+
+  void tray_mm_picker_cb(struct tray_menu * /*item*/) {
+    sunbeam::monitor_mover::show_quick_picker_popup();
+  }
+
+  void tray_mm_refresh_cb(struct tray_menu * /*item*/) {
+    refresh_sunbeam_menu();
+  }
+
+  void tray_mm_toggle_enabled_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_monitor_mover_enabled(!sunbeam::settings::monitor_mover_enabled());
+  }
+
+  void tray_mm_toggle_companion_cb(struct tray_menu * /*item*/) {
+    sunbeam::settings::set_monitor_mover_system_menu_companion(!sunbeam::settings::monitor_mover_system_menu_companion());
+  }
+
+  void tray_mm_move_window_cb(struct tray_menu *item) {
+    if (!item || !item->context) {
+      return;
+    }
+    const std::size_t idx = reinterpret_cast<std::size_t>(item->context) - 1;
+    mover_action_t act;
+    {
+      std::lock_guard lg {mover_actions_mutex()};
+      if (idx >= mover_actions().size()) {
+        return;
+      }
+      act = mover_actions()[idx];
+    }
+    sunbeam::monitor_mover::move_window_to_monitor(act.hwnd, act.device_name);
     refresh_sunbeam_menu();
   }
 
@@ -807,6 +860,7 @@ namespace system_tray {
     sunbeam::settings::set_virtual_display_grace_seconds(sunbeam::virtual_display::GRACE_KEEP_FOREVER);
   }
 
+  #ifdef SUNSHINE_BUILD_KWIN
   void tray_cursor_fx_toggle_cb(struct tray_menu * /*item*/) {
     sunbeam::settings::set_cursor_teleport_fx(!sunbeam::settings::cursor_teleport_fx_enabled());
   }
@@ -818,6 +872,7 @@ namespace system_tray {
   void tray_dual_cursor_toggle_cb(struct tray_menu * /*item*/) {
     sunbeam::settings::set_dual_cursor_memory(!sunbeam::settings::dual_cursor_memory_enabled());
   }
+  #endif
 
   void tray_iso_clip_toggle_cb(struct tray_menu * /*item*/) {
     auto cfg = sunbeam::settings::isolated_desktop_config();
@@ -895,6 +950,7 @@ namespace system_tray {
     sunbeam::isolated_session::stop_session_now();
   }
 
+  #ifdef SUNSHINE_BUILD_KWIN
   void tray_cursor_fx_sun_to_moon_cb(struct tray_menu * /*item*/) {
     sunbeam::settings::set_cursor_teleport_style(sunbeam::cursor_fx::style_t::sun_to_moon);
   }
@@ -950,6 +1006,7 @@ namespace system_tray {
   void tray_window_size_180_cb(struct tray_menu * /*item*/) {
     sunbeam::settings::set_window_particle_size_percent(180);
   }
+  #endif
 
   void register_sunbeam_tray_extensions_once() {
     static std::once_flag once;
@@ -1048,6 +1105,63 @@ namespace system_tray {
           items.push_back(menu_item_t::submenu_item("Isolated Desktop", std::move(iso_sub)));
         }
 
+        if (sunbeam::monitor_mover::is_supported()) {
+          const auto monitors = sunbeam::monitor_mover::enumerate_monitors();
+          const auto windows = sunbeam::monitor_mover::enumerate_windows(15);
+          std::vector<mover_action_t> next_actions;
+          std::vector<menu_item_t> mm_sub;
+          mm_sub.push_back(menu_item_t::action("Send Active Window -> Stream / Next (Win+Alt+S)", tray_mm_quick_send_cb));
+          mm_sub.push_back(menu_item_t::action("Quick Monitor Picker... (Win+Alt+M)", tray_mm_picker_cb));
+
+          if (monitors.size() >= 2 && !windows.empty()) {
+            mm_sub.push_back(menu_item_t::separator());
+            for (const auto &win : windows) {
+              std::vector<menu_item_t> win_mon_sub;
+              for (std::size_t i = 0; i < monitors.size(); ++i) {
+                const auto &mon = monitors[i];
+                next_actions.push_back(mover_action_t {
+                  .hwnd = win.handle,
+                  .device_name = mon.device_name,
+                });
+                void *ctx = reinterpret_cast<void *>(next_actions.size());
+                win_mon_sub.push_back(menu_item_t::toggle(
+                  sunbeam::monitor_mover::format_monitor_label(i + 1, mon),
+                  mon.device_name == win.monitor_device_name,
+                  tray_mm_move_window_cb,
+                  ctx
+                ));
+              }
+              mm_sub.push_back(menu_item_t::submenu_item(
+                sunbeam::monitor_mover::format_window_menu_label(win.title, 44),
+                std::move(win_mon_sub)
+              ));
+            }
+          } else if (monitors.size() < 2) {
+            mm_sub.push_back(menu_item_t::separator());
+            mm_sub.push_back(menu_item_t::info("Only one monitor detected"));
+          }
+
+          {
+            std::lock_guard lg {mover_actions_mutex()};
+            mover_actions() = std::move(next_actions);
+          }
+
+          mm_sub.push_back(menu_item_t::separator());
+          mm_sub.push_back(menu_item_t::action("Refresh Window List", tray_mm_refresh_cb));
+          mm_sub.push_back(menu_item_t::toggle(
+            "Hotkeys & Monitor Mover",
+            sunbeam::settings::monitor_mover_enabled(),
+            tray_mm_toggle_enabled_cb
+          ));
+          mm_sub.push_back(menu_item_t::toggle(
+            "System Menu Companion (Shift+Right-Click)",
+            sunbeam::settings::monitor_mover_system_menu_companion(),
+            tray_mm_toggle_companion_cb
+          ));
+          items.push_back(menu_item_t::submenu_item("Move Window to Monitor", std::move(mm_sub)));
+        }
+
+  #ifdef SUNSHINE_BUILD_KWIN
         const bool fx_on = sunbeam::settings::cursor_teleport_fx_enabled();
         const bool win_fx_on = sunbeam::settings::window_teleport_fx_enabled();
         const bool dual_on = sunbeam::settings::dual_cursor_memory_enabled();
@@ -1102,6 +1216,7 @@ namespace system_tray {
           ),
         };
         items.push_back(menu_item_t::submenu_item("Teleport FX", std::move(sub)));
+  #endif
       });
     });
   }
@@ -1184,7 +1299,7 @@ namespace system_tray {
       if (stop_token.stop_requested()) {
         return 1;
       }
-  #ifdef __linux__
+  #if defined(__linux__) || defined(_WIN32)
       register_sunbeam_tray_extensions_once();
   #endif
       tray.menu = sunbeam::tray::rebuild_tray_menu(sunbeam_tray_callbacks());
