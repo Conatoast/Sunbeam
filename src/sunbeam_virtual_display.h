@@ -1,6 +1,6 @@
 /**
  * @file src/sunbeam_virtual_display.h
- * @brief Built-in KDE/KWin virtual display management (replaces external StreamScreen helper).
+ * @brief Built-in virtual display management (KDE/KWin on Linux; SudoVDA / MTT VDD on Windows).
  */
 #pragma once
 
@@ -11,6 +11,13 @@
 #include <string_view>
 
 namespace sunbeam::virtual_display {
+  enum class backend_t {
+    none,
+    kwin,
+    sudovda,
+    mtt_vdd,
+  };
+
   enum class scale_mode_t {
     auto_scale,
     s100,
@@ -24,11 +31,12 @@ namespace sunbeam::virtual_display {
     bool enabled = true;
     scale_mode_t scale_mode = scale_mode_t::auto_scale;
     int grace_seconds = 20;  ///< -1 = keep until Sunbeam exits, 0 = immediate removal, 1..300 = delay seconds
-    std::string name = "Stream";  ///< Output name becomes "Virtual-" + name (default: "Virtual-Stream")
+    std::string name = "Stream";  ///< Output name becomes "Virtual-" + name on Linux (default: "Virtual-Stream")
   };
 
   struct status_t {
     bool supported = false;
+    backend_t backend = backend_t::none;
     bool enabled = true;
     bool active = false;
     std::string output_name = "Virtual-Stream";
@@ -44,11 +52,15 @@ namespace sunbeam::virtual_display {
 
   // --- Pure testable helpers ---
 
+  std::string_view backend_to_string(backend_t backend);
   std::string_view scale_mode_to_string(scale_mode_t mode);
   bool parse_scale_mode(std::string_view raw, scale_mode_t &out);
 
   double resolve_scale_factor(scale_mode_t mode, int width, int height);
   std::string format_scale_arg(double scale);
+  int dpi_scale_percent_from_factor(double scale);
+  int compute_windows_dpi_relative_step(int min_relative, int max_relative, int target_percent);
+  bool is_mtt_vdd_display_name(std::string_view friendly_name, std::string_view device_string);
   int clamp_grace_seconds(int seconds);
 
   std::string virtual_output_name(std::string_view name = "Stream");
@@ -66,13 +78,15 @@ namespace sunbeam::virtual_display {
   void stop();
 
   bool is_supported();
+  backend_t active_backend();
+  std::string active_device_name();
   config_t get_config();
   void set_config(const config_t &cfg);
   status_t get_status();
 
   void set_state_change_callback(std::function<void()> cb);
 
-  void on_session_start(int width, int height);
+  void on_session_start(int width, int height, int refresh_rate = 60);
   void on_session_stop();
 
 #ifdef SUNSHINE_TESTS

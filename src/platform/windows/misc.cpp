@@ -59,6 +59,7 @@
 #include "src/logging.h"
 #include "src/platform/common.h"
 #include "src/platform/permissions.h"
+#include "src/sunbeam_update.h"  // Sunbeam
 #include "src/utility.h"
 #include "utf_utils.h"
 
@@ -1336,15 +1337,25 @@ namespace platf {
     STARTUPINFOEXW startup_info {};
     startup_info.StartupInfo.cb = sizeof(startup_info);
 
-    std::array<WCHAR, MAX_PATH> executable;
-    if (GetModuleFileNameW(nullptr, executable.data(), executable.size()) == 0) {
-      auto winerr = GetLastError();
-      BOOST_LOG(fatal) << "Failed to get Sunshine path: "sv << winerr;
-      return;
+    // Sunbeam: support spawning a staged binary override cleanly on Windows.
+    const std::string override_path = sunbeam::update::get_restart_binary_override();
+    std::wstring target_w;
+    LPWSTR cmd_line = nullptr;
+    if (!override_path.empty()) {
+      target_w = utf_utils::from_utf8(override_path);
+    } else {
+      std::array<WCHAR, MAX_PATH> executable;
+      if (GetModuleFileNameW(nullptr, executable.data(), executable.size()) == 0) {
+        auto winerr = GetLastError();
+        BOOST_LOG(fatal) << "Failed to get Sunshine path: "sv << winerr;
+        return;
+      }
+      target_w = executable.data();
+      cmd_line = GetCommandLineW();
     }
 
     PROCESS_INFORMATION process_info;
-    if (!CreateProcessW(executable.data(), GetCommandLineW(), nullptr, nullptr, false, CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, (LPSTARTUPINFOW) &startup_info, &process_info)) {
+    if (!CreateProcessW(target_w.c_str(), cmd_line, nullptr, nullptr, false, CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, (LPSTARTUPINFOW) &startup_info, &process_info)) {
       auto winerr = GetLastError();
       BOOST_LOG(fatal) << "Unable to restart Sunshine: "sv << winerr;
       return;
@@ -1355,9 +1366,9 @@ namespace platf {
   }
 
   void restart() {
-    // If we're running standalone, we have to respawn ourselves via CreateProcess().
-    // If we're running from the service, we should just exit and let it respawn us.
-    if (GetConsoleWindow() != nullptr) {
+    // If we're running standalone (or applying a Sunbeam staged update), respawn via CreateProcess().
+    // If we're running from the service without a staged override, just exit and let it respawn us.
+    if (GetConsoleWindow() != nullptr || !sunbeam::update::get_restart_binary_override().empty()) {
       // Avoid racing with the new process by waiting until we're exiting to start it.
       atexit(restart_on_exit);
     }

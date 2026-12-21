@@ -86,8 +86,8 @@ TEST(SunbeamWindowPlacementTests, SteamGameSpecAndManifestResolution) {
   write_text_file(
     steam_root.path / "steamapps" / "libraryfolders.vdf",
     "\"libraryfolders\"\n{\n"
-    "\t\"0\"\n\t{\n\t\t\"path\"\t\t\"" + steam_root.path.string() + "\"\n\t}\n"
-    "\t\"1\"\n\t{\n\t\t\"path\"\t\t\"" + second_lib.path.string() + "\"\n\t}\n"
+    "\t\"0\"\n\t{\n\t\t\"path\"\t\t\"" + steam_root.path.generic_string() + "\"\n\t}\n"
+    "\t\"1\"\n\t{\n\t\t\"path\"\t\t\"" + second_lib.path.generic_string() + "\"\n\t}\n"
     "}\n"
   );
   write_text_file(

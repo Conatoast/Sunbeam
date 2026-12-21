@@ -1446,7 +1446,11 @@ namespace nvhttp {
         sunbeam::isolated_session::on_session_start(launch_session->width, launch_session->height);
       } else {
         sunbeam::isolated_session::on_stream_detached();
-        sunbeam::virtual_display::on_session_start(launch_session->width, launch_session->height);
+        sunbeam::virtual_display::on_session_start(
+          launch_session->width,
+          launch_session->height,
+          launch_session->fps > 0 ? launch_session->fps : 60
+        );
       }
       display_device::configure_display(config::video, *launch_session);
 
@@ -1566,7 +1570,11 @@ namespace nvhttp {
         sunbeam::isolated_session::on_session_start(launch_session->width, launch_session->height);
       } else {
         sunbeam::isolated_session::on_stream_detached();
-        sunbeam::virtual_display::on_session_start(launch_session->width, launch_session->height);
+        sunbeam::virtual_display::on_session_start(
+          launch_session->width,
+          launch_session->height,
+          launch_session->fps > 0 ? launch_session->fps : 60
+        );
       }
       display_device::configure_display(config::video, *launch_session);
 
