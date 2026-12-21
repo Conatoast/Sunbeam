@@ -264,8 +264,8 @@ TEST(SunbeamAppsTests, DiscoverParsesSteamLibraryAndFiltersRuntimes) {
   const fs::path steam_root = tmp.path / "Steam";
   const fs::path lib2 = tmp.path / "SteamLib2";
   write_text_file(steam_root / "steamapps/libraryfolders.vdf",
-    "\"libraryfolders\"\n{\n  \"0\"\n  {\n    \"path\" \"" + steam_root.string() + "\"\n  }\n"
-    "  \"1\"\n  {\n    \"path\" \"" + lib2.string() + "\"\n  }\n}\n");
+    "\"libraryfolders\"\n{\n  \"0\"\n  {\n    \"path\" \"" + steam_root.generic_string() + "\"\n  }\n"
+    "  \"1\"\n  {\n    \"path\" \"" + lib2.generic_string() + "\"\n  }\n}\n");
 
   write_text_file(steam_root / "steamapps/appmanifest_1493710.acf",
     "\"AppState\"\n{\n  \"appid\" \"1493710\"\n  \"name\" \"Proton Experimental\"\n}\n");
@@ -404,6 +404,9 @@ TEST(SunbeamAppsTests, MaterializePreservesPortraitCoverAspect) {
 }
 
 TEST(SunbeamAppsTests, DiscoverSvgPreviewStaysSquareWhileMaterializeFramesPoster) {
+#ifdef _WIN32
+  GTEST_SKIP() << "SVG rasterization via rsvg-convert/magick is Linux-only";
+#endif
   sunbeam::apps::testing::clear_discover_cache();
   temp_dir_t tmp("svg_preview");
   const fs::path desktop_dir = tmp.path / "applications";
