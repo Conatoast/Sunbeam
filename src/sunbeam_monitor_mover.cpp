@@ -14,6 +14,7 @@
 #include <atomic>
 #include <cmath>
 #include <condition_variable>
+#include <cwchar>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -656,7 +657,7 @@ namespace sunbeam::monitor_mover {
       pill_cls.cbSize = sizeof(pill_cls);
       pill_cls.lpfnWndProc = pill_wnd_proc;
       pill_cls.hInstance = hinst;
-      pill_cls.hCursor = LoadCursorW(nullptr, IDC_HAND);
+      pill_cls.hCursor = LoadCursor(nullptr, IDC_HAND);
       pill_cls.lpszClassName = PILL_CLASS_NAME;
       RegisterClassExW(&pill_cls);
 
