@@ -100,11 +100,13 @@ namespace sunbeam::window_placement {
       }
     }
 
+#ifdef __linux__
     bool is_all_digits(std::string_view s) {
       return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c) {
         return std::isdigit(c) != 0;
       });
     }
+#endif
 
     std::optional<std::string> extract_steam_appid_from_url(std::string_view cmd) {
       const std::string lower = to_lower_copy(cmd);
@@ -685,6 +687,7 @@ namespace sunbeam::window_placement {
     }
 #endif
 
+#if defined(__linux__) && defined(SUNBEAM_HAS_GIO)
     window_info_t parse_window_info(const nlohmann::json &j) {
       window_info_t w;
       if (!j.is_object()) {
@@ -721,6 +724,7 @@ namespace sunbeam::window_placement {
       w.minimizable = get_bool("minimizable", true);
       return w;
     }
+#endif
   }  // namespace
 
   bool is_desktop_app(const proc::ctx_t &app) {
