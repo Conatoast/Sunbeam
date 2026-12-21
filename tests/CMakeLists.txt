@@ -211,6 +211,18 @@ set(SUNSHINE_SOURCES
 # remove main.cpp from the list of sources
 list(REMOVE_ITEM SUNSHINE_SOURCES ${CMAKE_SOURCE_DIR}/src/main.cpp)
 
+# CMake does not propagate nested $<TARGET_OBJECTS:...> through an OBJECT library
+# on Windows, so attach the version-isolated NVENC object libs directly to test executables.
+set(SUNSHINE_EXTRA_OBJECT_LIBS)
+if(WIN32)
+    foreach(_nvenc_target IN ITEMS nvenc_sdk_1100 nvenc_sdk_1200 nvenc_sdk_1300 nvenc_sdk_1301)
+        if(TARGET ${_nvenc_target})
+            list(REMOVE_ITEM SUNSHINE_SOURCES "$<TARGET_OBJECTS:${_nvenc_target}>")
+            list(APPEND SUNSHINE_EXTRA_OBJECT_LIBS "$<TARGET_OBJECTS:${_nvenc_target}>")
+        endif()
+    endforeach()
+endif()
+
 # Build the list of libraries to link
 set(TEST_LINK_LIBRARIES
     ${SUNSHINE_EXTERNAL_LIBRARIES}
@@ -244,7 +256,8 @@ target_compile_options(sunshine_test_objects PRIVATE $<$<COMPILE_LANGUAGE:CXX>:$
 
 add_executable(${PROJECT_NAME}
         ${TEST_SOURCES}
-        $<TARGET_OBJECTS:sunshine_test_objects>)
+        $<TARGET_OBJECTS:sunshine_test_objects>
+        ${SUNSHINE_EXTRA_OBJECT_LIBS})
 target_include_directories(${PROJECT_NAME} BEFORE PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Copy integration-test fixtures to the build directory.
@@ -324,7 +337,8 @@ file(GLOB SUNBEAM_TEST_SOURCES CONFIGURE_DEPENDS
 add_executable(test_sunbeam
         ${CMAKE_SOURCE_DIR}/tests/tests_main.cpp
         ${SUNBEAM_TEST_SOURCES}
-        $<TARGET_OBJECTS:sunshine_test_objects>)
+        $<TARGET_OBJECTS:sunshine_test_objects>
+        ${SUNSHINE_EXTRA_OBJECT_LIBS})
 target_include_directories(test_sunbeam BEFORE PRIVATE "${CMAKE_SOURCE_DIR}")
 add_dependencies(test_sunbeam sync_locale_files)
 target_link_libraries(test_sunbeam ${TEST_LINK_LIBRARIES})
