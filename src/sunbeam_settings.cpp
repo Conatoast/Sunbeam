@@ -30,6 +30,7 @@
 #include "sunbeam_monitor_mover.h"
 #include "sunbeam_settings.h"
 #include "sunbeam_virtual_display.h"
+#include "sunbeam_webcam.h"
 
 namespace fs = std::filesystem;
 
@@ -59,6 +60,7 @@ namespace sunbeam::settings {
       std::atomic<int> fast_window_particle_size_percent {sunbeam::cursor_fx::DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT};
       sunbeam::virtual_display::config_t virtual_display_cfg {};
       sunbeam::isolated_session::config_t isolated_desktop_cfg {};
+      sunbeam::webcam::config_t webcam_cfg {};
       bool monitor_mover_enabled = true;
       bool monitor_mover_system_menu_companion = true;
       std::function<void()> on_change_cb;
@@ -136,6 +138,12 @@ namespace sunbeam::settings {
                            {"enabled", st.monitor_mover_enabled},
                            {"systemMenuCompanion", st.monitor_mover_system_menu_companion},
                          }},
+        {"webcam", {
+                     {"enabled", st.webcam_cfg.enabled},
+                     {"defaultDevice", st.webcam_cfg.default_device},
+                     {"maxHeight", st.webcam_cfg.max_height},
+                     {"fps", st.webcam_cfg.fps},
+                   }},
       };
       const fs::path tmp = path.string() + ".tmp." + std::to_string(
 #ifdef __linux__
@@ -262,6 +270,7 @@ namespace sunbeam::settings {
     int loaded_window_size_percent = sunbeam::cursor_fx::DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT;
     sunbeam::virtual_display::config_t loaded_vd_cfg {};
     sunbeam::isolated_session::config_t loaded_iso_cfg {};
+    sunbeam::webcam::config_t loaded_webcam_cfg {};
     bool loaded_mm_enabled = true;
     bool loaded_mm_companion = true;
     fs::path path;
@@ -376,6 +385,21 @@ namespace sunbeam::settings {
                 st.monitor_mover_system_menu_companion = mm["systemMenuCompanion"].get<bool>();
               }
             }
+            if (doc.contains("webcam") && doc["webcam"].is_object()) {
+              const auto &wc = doc["webcam"];
+              if (wc.contains("enabled") && wc["enabled"].is_boolean()) {
+                st.webcam_cfg.enabled = wc["enabled"].get<bool>();
+              }
+              if (wc.contains("defaultDevice") && wc["defaultDevice"].is_string()) {
+                st.webcam_cfg.default_device = wc["defaultDevice"].get<std::string>();
+              }
+              if (wc.contains("maxHeight") && wc["maxHeight"].is_number_integer()) {
+                st.webcam_cfg.max_height = sunbeam::webcam::clamp_max_height(wc["maxHeight"].get<int>());
+              }
+              if (wc.contains("fps") && wc["fps"].is_number_integer()) {
+                st.webcam_cfg.fps = sunbeam::webcam::clamp_fps(wc["fps"].get<int>());
+              }
+            }
           }
         }
       }
@@ -388,6 +412,7 @@ namespace sunbeam::settings {
       loaded_window_size_percent = st.window_particle_size_percent;
       loaded_vd_cfg = st.virtual_display_cfg;
       loaded_iso_cfg = st.isolated_desktop_cfg;
+      loaded_webcam_cfg = st.webcam_cfg;
       loaded_mm_enabled = st.monitor_mover_enabled;
       loaded_mm_companion = st.monitor_mover_system_menu_companion;
     }
@@ -400,6 +425,7 @@ namespace sunbeam::settings {
     sunbeam::cursor_fx::set_window_particle_size_percent(loaded_window_size_percent);
     sunbeam::virtual_display::set_config(loaded_vd_cfg);
     sunbeam::isolated_session::set_config(loaded_iso_cfg);
+    sunbeam::webcam::set_config(loaded_webcam_cfg);
     sunbeam::monitor_mover::set_config(sunbeam::monitor_mover::config_t {
       .enabled = loaded_mm_enabled,
       .system_menu_companion = loaded_mm_companion,
@@ -682,10 +708,28 @@ namespace sunbeam::settings {
     state().on_change_cb = std::move(cb);
   }
 
+  sunbeam::webcam::config_t webcam_config() {
+    std::lock_guard lg {state().mutex};
+    return state().webcam_cfg;
+  }
+
+  void set_webcam_config(const sunbeam::webcam::config_t &cfg) {
+    sunbeam::webcam::config_t clamped = sunbeam::webcam::clamp_config(cfg);
+    {
+      auto &st = state();
+      std::lock_guard lg {st.mutex};
+      st.webcam_cfg = clamped;
+      persist_effects_locked(st);
+    }
+    sunbeam::webcam::set_config(clamped);
+    notify_changed();
+  }
+
   std::string status_json() {
     const diagnostics_state_t diag = get_diagnostics_state();
     const auto vd_status = sunbeam::virtual_display::get_status();
     const auto iso_status = sunbeam::isolated_session::get_status();
+    const auto wc_cfg = webcam_config();
     nlohmann::json body = {
       {"sunbeam", true},
       {"schemaVersion", 1},
@@ -734,6 +778,13 @@ namespace sunbeam::settings {
                          {"enabled", monitor_mover_enabled()},
                          {"systemMenuCompanion", monitor_mover_system_menu_companion()},
                        }},
+      {"webcam", {
+                   {"supported", sunbeam::webcam::is_supported()},
+                   {"enabled", wc_cfg.enabled},
+                   {"defaultDevice", wc_cfg.default_device},
+                   {"maxHeight", wc_cfg.max_height},
+                   {"fps", wc_cfg.fps},
+                 }},
     };
     return body.dump();
   }
@@ -1013,6 +1064,55 @@ namespace sunbeam::settings {
       }
     }
 
+    bool has_wc_enabled_update = false;
+    bool new_wc_enabled = true;
+    bool has_wc_device_update = false;
+    std::string new_wc_device;
+    bool has_wc_max_height_update = false;
+    int new_wc_max_height = sunbeam::webcam::DEFAULT_MAX_HEIGHT;
+    bool has_wc_fps_update = false;
+    int new_wc_fps = sunbeam::webcam::DEFAULT_FPS;
+
+    if (doc.contains("webcam")) {
+      const auto &wc = doc["webcam"];
+      if (!wc.is_object()) {
+        out_error = "Field 'webcam' must be an object";
+        return false;
+      }
+      if (wc.contains("enabled")) {
+        if (!wc["enabled"].is_boolean()) {
+          out_error = "Field 'webcam.enabled' must be a boolean";
+          return false;
+        }
+        has_wc_enabled_update = true;
+        new_wc_enabled = wc["enabled"].get<bool>();
+      }
+      if (wc.contains("defaultDevice")) {
+        if (!wc["defaultDevice"].is_string()) {
+          out_error = "Field 'webcam.defaultDevice' must be a string";
+          return false;
+        }
+        has_wc_device_update = true;
+        new_wc_device = wc["defaultDevice"].get<std::string>();
+      }
+      if (wc.contains("maxHeight")) {
+        if (!wc["maxHeight"].is_number_integer()) {
+          out_error = "Field 'webcam.maxHeight' must be an integer";
+          return false;
+        }
+        has_wc_max_height_update = true;
+        new_wc_max_height = sunbeam::webcam::clamp_max_height(wc["maxHeight"].get<int>());
+      }
+      if (wc.contains("fps")) {
+        if (!wc["fps"].is_number_integer()) {
+          out_error = "Field 'webcam.fps' must be an integer";
+          return false;
+        }
+        has_wc_fps_update = true;
+        new_wc_fps = sunbeam::webcam::clamp_fps(wc["fps"].get<int>());
+      }
+    }
+
     if (has_diag_update) {
       set_text_input_diagnostics(new_enabled, timeout_minutes);
     }
@@ -1107,6 +1207,30 @@ namespace sunbeam::settings {
       notify_changed();
     }
 
+    if (has_wc_enabled_update || has_wc_device_update || has_wc_max_height_update || has_wc_fps_update) {
+      sunbeam::webcam::config_t wc_cfg;
+      {
+        auto &st = state();
+        std::lock_guard lg {st.mutex};
+        if (has_wc_enabled_update) {
+          st.webcam_cfg.enabled = new_wc_enabled;
+        }
+        if (has_wc_device_update) {
+          st.webcam_cfg.default_device = new_wc_device;
+        }
+        if (has_wc_max_height_update) {
+          st.webcam_cfg.max_height = new_wc_max_height;
+        }
+        if (has_wc_fps_update) {
+          st.webcam_cfg.fps = new_wc_fps;
+        }
+        wc_cfg = st.webcam_cfg;
+        persist_effects_locked(st);
+      }
+      sunbeam::webcam::set_config(wc_cfg);
+      notify_changed();
+    }
+
     out_json = status_json();
     return true;
   }
@@ -1151,6 +1275,7 @@ namespace sunbeam::settings {
         st.fast_window_particle_size_percent.store(sunbeam::cursor_fx::DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT, std::memory_order_release);
         st.virtual_display_cfg = sunbeam::virtual_display::config_t {};
         st.isolated_desktop_cfg = sunbeam::isolated_session::config_t {};
+        st.webcam_cfg = sunbeam::webcam::config_t {};
         st.monitor_mover_enabled = true;
         st.monitor_mover_system_menu_companion = true;
         st.on_change_cb = nullptr;
@@ -1166,6 +1291,7 @@ namespace sunbeam::settings {
       sunbeam::cursor_fx::set_window_particle_size_percent(sunbeam::cursor_fx::DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT);
       sunbeam::virtual_display::testing::reset();
       sunbeam::isolated_session::testing::reset();
+      sunbeam::webcam::testing::reset();
     }
   }  // namespace testing
 #endif

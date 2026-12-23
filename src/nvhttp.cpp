@@ -43,6 +43,7 @@
 #include "sunbeam_settings.h"  // Sunbeam
 #include "sunbeam_update.h"  // Sunbeam
 #include "sunbeam_virtual_display.h"  // Sunbeam
+#include "sunbeam_webcam.h"  // Sunbeam
 #include "system_tray.h"
 #include "utility.h"
 #include "uuid.h"
@@ -1952,6 +1953,60 @@ namespace nvhttp {
       } else {
         resp->write(SimpleWeb::StatusCode::server_error_internal_server_error, body.dump(), headers);
       }
+    };
+    // Sunbeam: paired-client host webcam streaming API (lazy V4L2/MJPEG, non-blocking async send)
+    https_server.resource["^/sunbeam-webcam/devices$"]["GET"] = [](auto resp, auto req) {
+      SimpleWeb::CaseInsensitiveMultimap headers;
+      headers.emplace("Content-Type", "application/json");
+      headers.emplace("Cache-Control", "no-store");
+      resp->write(SimpleWeb::StatusCode::success_ok, sunbeam::webcam::list_devices_json(), headers);
+    };
+    https_server.resource["^/sunbeam-webcam/snapshot$"]["GET"] = [](auto resp, auto req) {
+      auto args = req->parse_query_string();
+      const std::string device(get_arg(args, "device"));
+      const auto max_h_sv = get_arg(args, "maxHeight");
+      const auto params = sunbeam::webcam::parse_stream_params(
+        device, max_h_sv, "", sunbeam::webcam::get_config()
+      );
+      std::vector<uint8_t> jpeg;
+      std::string err;
+      int status_code = 500;
+      if (!sunbeam::webcam::capture_snapshot(params.device_id, params.max_height, jpeg, err, status_code)) {
+        SimpleWeb::CaseInsensitiveMultimap headers;
+        headers.emplace("Content-Type", "application/json");
+        nlohmann::json body = {{"error", err}};
+        const auto sc = static_cast<SimpleWeb::StatusCode>(status_code);
+        resp->write(sc, body.dump(), headers);
+        return;
+      }
+      SimpleWeb::CaseInsensitiveMultimap headers;
+      headers.emplace("Content-Type", "image/jpeg");
+      headers.emplace("Cache-Control", "no-store");
+      resp->write(
+        SimpleWeb::StatusCode::success_ok,
+        std::string_view(reinterpret_cast<const char *>(jpeg.data()), jpeg.size()),
+        headers
+      );
+    };
+    https_server.resource["^/sunbeam-webcam/stream$"]["GET"] = [](auto resp, auto req) {
+      auto args = req->parse_query_string();
+      const std::string device(get_arg(args, "device"));
+      const auto params = sunbeam::webcam::parse_stream_params(
+        device,
+        get_arg(args, "maxHeight"),
+        get_arg(args, "fps"),
+        sunbeam::webcam::get_config()
+      );
+      sunbeam::webcam::start_mjpeg_http_stream<resp_https_t, SimpleWeb::error_code>(
+        resp,
+        params,
+        [](resp_https_t r, int status_code, std::string_view err_msg) {
+          SimpleWeb::CaseInsensitiveMultimap headers;
+          headers.emplace("Content-Type", "application/json");
+          nlohmann::json body = {{"error", err_msg}};
+          r->write(static_cast<SimpleWeb::StatusCode>(status_code), body.dump(), headers);
+        }
+      );
     };
 
     https_server.config.reuse_address = true;

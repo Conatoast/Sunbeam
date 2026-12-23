@@ -58,6 +58,46 @@ TEST(SunbeamSettingsTests, DefaultsToDisabledAndSerializesSchema) {
   EXPECT_EQ(json.at("virtualDisplay").at("outputName").get<std::string>(), "Virtual-Stream");
   EXPECT_EQ(json.at("virtualDisplay").at("scaleMode").get<std::string>(), "auto");
   EXPECT_EQ(json.at("virtualDisplay").at("graceSeconds").get<int>(), 20);
+  EXPECT_TRUE(json.contains("webcam"));
+  EXPECT_TRUE(json.at("webcam").at("enabled").get<bool>());
+  EXPECT_EQ(json.at("webcam").at("maxHeight").get<int>(), 720);
+  EXPECT_EQ(json.at("webcam").at("fps").get<int>(), 24);
+  sunbeam::settings::testing::reset();
+}
+
+TEST(SunbeamSettingsTests, PatchesWebcamSettingsAndPersists) {
+  sunbeam::settings::testing::reset();
+  const std::filesystem::path tmp_path = std::filesystem::temp_directory_path() / "sunbeam_webcam_settings_test.json";
+  std::error_code ec;
+  std::filesystem::remove(tmp_path, ec);
+  sunbeam::settings::testing::set_settings_path_override(tmp_path);
+
+  std::string out;
+  std::string err;
+  ASSERT_TRUE(sunbeam::settings::apply_patch_json(
+    R"({"webcam":{"enabled":false,"defaultDevice":"/dev/video0","maxHeight":480,"fps":15}})",
+    out,
+    err
+  )) << err;
+  auto doc = nlohmann::json::parse(out);
+  EXPECT_FALSE(doc.at("webcam").at("enabled").get<bool>());
+  EXPECT_EQ(doc.at("webcam").at("defaultDevice").get<std::string>(), "/dev/video0");
+  EXPECT_EQ(doc.at("webcam").at("maxHeight").get<int>(), 480);
+  EXPECT_EQ(doc.at("webcam").at("fps").get<int>(), 15);
+
+  EXPECT_FALSE(sunbeam::settings::apply_patch_json(R"({"webcam":{"enabled":"yes"}})", out, err));
+  EXPECT_FALSE(err.empty());
+
+  sunbeam::settings::testing::reset();
+  sunbeam::settings::testing::set_settings_path_override(tmp_path);
+  sunbeam::settings::init();
+  const auto loaded = sunbeam::settings::webcam_config();
+  EXPECT_FALSE(loaded.enabled);
+  EXPECT_EQ(loaded.default_device, "/dev/video0");
+  EXPECT_EQ(loaded.max_height, 480);
+  EXPECT_EQ(loaded.fps, 15);
+
+  std::filesystem::remove(tmp_path, ec);
   sunbeam::settings::testing::reset();
 }
 

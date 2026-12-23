@@ -190,6 +190,8 @@ set(SUNSHINE_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/sunbeam_update.h"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_virtual_display.cpp"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_virtual_display.h"
+        "${CMAKE_SOURCE_DIR}/src/sunbeam_webcam.cpp"
+        "${CMAKE_SOURCE_DIR}/src/sunbeam_webcam.h"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_window_placement.cpp"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_window_placement.h"
         "${CMAKE_SOURCE_DIR}/src/video.cpp"

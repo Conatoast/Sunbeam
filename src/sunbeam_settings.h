@@ -16,6 +16,7 @@
 #include "sunbeam_cursor_fx.h"
 #include "sunbeam_isolated_session.h"
 #include "sunbeam_virtual_display.h"
+#include "sunbeam_webcam.h"
 
 namespace sunbeam::settings {
   constexpr int DEFAULT_DIAGNOSTICS_TIMEOUT_MINUTES = 15;
@@ -187,6 +188,16 @@ namespace sunbeam::settings {
    * @brief Enable or disable the non-injecting System Menu companion pill (persisted).
    */
   void set_monitor_mover_system_menu_companion(bool enabled);
+
+  /**
+   * @brief Return the configured host webcam streaming config.
+   */
+  sunbeam::webcam::config_t webcam_config();
+
+  /**
+   * @brief Persist and apply updated host webcam streaming config.
+   */
+  void set_webcam_config(const sunbeam::webcam::config_t &cfg);
 
   /**
    * @brief Register a callback invoked (outside internal locks) when any setting changes.
