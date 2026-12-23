@@ -22,6 +22,10 @@ namespace sunbeam::webcam {
   constexpr int MAX_FPS = 30;
   constexpr int DEFAULT_FPS = 24;
 
+  constexpr int64_t FIRST_FRAME_TIMEOUT_MS = 2500;
+  constexpr int64_t FRAME_STALL_TIMEOUT_MS = 3000;
+  constexpr int MAX_CAPTURE_REOPENS = 2;
+
   constexpr std::string_view MULTIPART_BOUNDARY = "sunbeamframe";
 
   struct config_t {
@@ -81,6 +85,7 @@ namespace sunbeam::webcam {
     const std::vector<device_info_t> &devices
   );
   int http_status_for(open_status_t status);
+  bool should_recover_from_stall(int64_t elapsed_ms, bool received_any_frame);
 
   /**
    * @brief Depth-1 latest-frame mailbox used by async HTTP stream subscribers so slow clients
@@ -160,7 +165,8 @@ namespace sunbeam::webcam {
     const stream_params_t &params,
     std::function<void(std::shared_ptr<const std::vector<uint8_t>>)> on_frame,
     std::shared_ptr<stream_subscription_t> &out_sub,
-    std::string &out_err
+    std::string &out_err,
+    std::function<void()> on_closed = nullptr
   );
 
   /**
@@ -311,13 +317,19 @@ namespace sunbeam::webcam {
 
     std::string err;
     std::shared_ptr<stream_subscription_t> sub;
+    std::weak_ptr<mjpeg_stream_sender_t<RespPtr, ErrorCode>> weak_sender = sender;
     const open_status_t status = subscribe(
       params,
       [sender](std::shared_ptr<const std::vector<uint8_t>> frame) {
         sender->on_frame(std::move(frame));
       },
       sub,
-      err
+      err,
+      [weak_sender]() {
+        if (auto s = weak_sender.lock()) {
+          s->close_and_unsub();
+        }
+      }
     );
     if (status != open_status_t::ok) {
       sender->close_and_unsub();

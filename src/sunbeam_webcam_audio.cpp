@@ -48,6 +48,7 @@ namespace sunbeam::webcam_audio {
     struct subscriber_entry_t {
       uint64_t id = 0;
       std::function<void(std::shared_ptr<const std::vector<uint8_t>>)> on_chunk;
+      std::function<void()> on_closed;
     };
 
     struct capture_state_t {
@@ -191,7 +192,23 @@ namespace sunbeam::webcam_audio {
         BOOST_LOG(warning) << "Sunbeam webcam audio: pa_simple_new failed on source ["
                            << (source_id.empty() ? "default" : source_id) << "]: "
                            << pa_strerror(pa_err);
-        st.running.store(false, std::memory_order_release);
+        std::vector<std::function<void()>> close_cbs;
+        {
+          std::lock_guard lg {st.mutex};
+          st.running.store(false, std::memory_order_release);
+          if (!st.stop_requested.load(std::memory_order_acquire)) {
+            for (auto &sub : st.subscribers) {
+              if (sub.on_closed) {
+                close_cbs.push_back(std::move(sub.on_closed));
+              }
+            }
+            st.subscribers.clear();
+            st.active_source.clear();
+          }
+        }
+        for (const auto &cb : close_cbs) {
+          cb();
+        }
         return;
       }
 
@@ -229,17 +246,37 @@ namespace sunbeam::webcam_audio {
       }
 
       pa_simple_free(pa);
-      st.running.store(false, std::memory_order_release);
+      std::vector<std::function<void()>> close_cbs;
+      {
+        std::lock_guard lg {st.mutex};
+        st.running.store(false, std::memory_order_release);
+        if (!st.stop_requested.load(std::memory_order_acquire)) {
+          for (auto &sub : st.subscribers) {
+            if (sub.on_closed) {
+              close_cbs.push_back(std::move(sub.on_closed));
+            }
+          }
+          st.subscribers.clear();
+          st.active_source.clear();
+        }
+      }
       BOOST_LOG(info) << "Sunbeam webcam audio: stopped capture";
+      for (const auto &cb : close_cbs) {
+        cb();
+      }
     }
 
     void stop_worker_locked(capture_state_t &st) {
       st.stop_requested.store(true, std::memory_order_release);
       if (st.worker.joinable()) {
         std::thread t = std::move(st.worker);
-        st.mutex.unlock();
-        t.join();
-        st.mutex.lock();
+        if (t.get_id() == std::this_thread::get_id()) {
+          t.detach();
+        } else {
+          st.mutex.unlock();
+          t.join();
+          st.mutex.lock();
+        }
       }
       st.running.store(false, std::memory_order_release);
       st.active_source.clear();
@@ -452,12 +489,14 @@ namespace sunbeam::webcam_audio {
     const stream_params_t &params,
     std::function<void(std::shared_ptr<const std::vector<uint8_t>>)> on_chunk,
     std::shared_ptr<audio_subscription_t> &out_sub,
-    std::string &out_err
+    std::string &out_err,
+    std::function<void()> on_closed
   ) {
 #ifndef __linux__
     (void) params;
     (void) on_chunk;
     (void) out_sub;
+    (void) on_closed;
     out_err = "Webcam microphone streaming is only supported on Linux hosts";
     return open_status_t::unsupported;
 #else
@@ -487,7 +526,7 @@ namespace sunbeam::webcam_audio {
     }
 
     const uint64_t id = st.next_sub_id++;
-    st.subscribers.push_back(subscriber_entry_t {id, std::move(on_chunk)});
+    st.subscribers.push_back(subscriber_entry_t {id, std::move(on_chunk), std::move(on_closed)});
     st.active_source = chosen;
     st.active_rate = rate;
 

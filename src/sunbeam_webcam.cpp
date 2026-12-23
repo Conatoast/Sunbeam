@@ -51,6 +51,7 @@ namespace sunbeam::webcam {
     struct subscriber_entry_t {
       std::shared_ptr<stream_subscription_t> handle;
       std::function<void(std::shared_ptr<const std::vector<uint8_t>>)> on_frame;
+      std::function<void()> on_closed;
     };
 
 #ifdef __linux__
@@ -423,6 +424,10 @@ namespace sunbeam::webcam {
           out_err = "Camera is in use by another app";
           return open_status_t::busy;
         }
+        if (e == EIO) {
+          out_err = "Transient USB I/O error starting webcam stream";
+          return open_status_t::error;
+        }
         out_err = std::string("Failed to start webcam stream: ") + std::strerror(e);
         return open_status_t::error;
       }
@@ -431,6 +436,22 @@ namespace sunbeam::webcam {
                       << out.width << "x" << out.height << " @" << out.fps << "fps "
                       << (out.is_mjpeg ? "MJPEG passthrough" : "YUYV->MJPEG") << ")";
       return open_status_t::ok;
+    }
+
+    open_status_t open_v4l2_capture_with_retry(
+      const std::string &device_id,
+      int max_height,
+      int fps,
+      opened_v4l2_t &out,
+      std::string &out_err
+    ) {
+      open_status_t st = open_v4l2_capture(device_id, max_height, fps, out, out_err);
+      if (st == open_status_t::busy || (st == open_status_t::error && out_err.find("I/O error") != std::string::npos)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        out_err.clear();
+        st = open_v4l2_capture(device_id, max_height, fps, out, out_err);
+      }
+      return st;
     }
 #endif
 
@@ -458,9 +479,13 @@ namespace sunbeam::webcam {
       mgr.stop_requested.store(true, std::memory_order_release);
       if (mgr.capture_thread.joinable()) {
         std::thread t = std::move(mgr.capture_thread);
-        mgr.mutex.unlock();
-        t.join();
-        mgr.mutex.lock();
+        if (t.get_id() == std::this_thread::get_id()) {
+          t.detach();
+        } else {
+          mgr.mutex.unlock();
+          t.join();
+          mgr.mutex.lock();
+        }
       }
       mgr.running.store(false, std::memory_order_release);
       mgr.active_device.clear();
@@ -489,10 +514,13 @@ namespace sunbeam::webcam {
     }
 
 #ifdef __linux__
-    void capture_loop(std::shared_ptr<opened_v4l2_t> dev, std::string device_id) {
+    void capture_loop(std::shared_ptr<opened_v4l2_t> dev, std::string device_id, int max_height, int fps) {
       auto &mgr = manager();
       const auto min_interval = std::chrono::microseconds(1'000'000 / std::max(1, dev->fps));
       auto next_emit = std::chrono::steady_clock::now();
+      auto last_frame_at = std::chrono::steady_clock::now();
+      bool received_any_frame = false;
+      int reopen_attempts = 0;
       std::vector<uint8_t> encoded;
 
       while (!mgr.stop_requested.load(std::memory_order_acquire)) {
@@ -508,6 +536,35 @@ namespace sunbeam::webcam {
           break;
         }
         if (pr == 0) {
+          const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - last_frame_at
+          ).count();
+          if (should_recover_from_stall(elapsed_ms, received_any_frame)) {
+            if (reopen_attempts >= MAX_CAPTURE_REOPENS) {
+              BOOST_LOG(warning) << "Sunbeam webcam: giving up after " << elapsed_ms
+                                 << "ms stall on " << device_id;
+              break;
+            }
+            ++reopen_attempts;
+            BOOST_LOG(warning) << "Sunbeam webcam: no frames from " << device_id
+                               << " for " << elapsed_ms << "ms (reopen "
+                               << reopen_attempts << "/" << MAX_CAPTURE_REOPENS << ")";
+            dev->close_all();
+            for (int i = 0; i < 6 && !mgr.stop_requested.load(std::memory_order_acquire); ++i) {
+              std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            }
+            if (mgr.stop_requested.load(std::memory_order_acquire)) {
+              break;
+            }
+            std::string reopen_err;
+            if (open_v4l2_capture_with_retry(device_id, max_height, fps, *dev, reopen_err) != open_status_t::ok) {
+              BOOST_LOG(warning) << "Sunbeam webcam: reopen failed on " << device_id << ": " << reopen_err;
+              break;
+            }
+            last_frame_at = std::chrono::steady_clock::now();
+            next_emit = last_frame_at;
+            received_any_frame = false;
+          }
           continue;
         }
 
@@ -529,12 +586,18 @@ namespace sunbeam::webcam {
             if (is_valid_jpeg(raw, buf.bytesused)) {
               auto frame = std::make_shared<std::vector<uint8_t>>(raw, raw + buf.bytesused);
               publish_frame(std::move(frame));
+              last_frame_at = now;
+              received_any_frame = true;
+              reopen_attempts = 0;
               next_emit = now + min_interval;
             }
           } else {
             if (dev->encoder.encode(raw, buf.bytesused, encoded)) {
               auto frame = std::make_shared<std::vector<uint8_t>>(encoded);
               publish_frame(std::move(frame));
+              last_frame_at = now;
+              received_any_frame = true;
+              reopen_attempts = 0;
               next_emit = now + min_interval;
             }
           }
@@ -547,8 +610,26 @@ namespace sunbeam::webcam {
       }
 
       dev->close_all();
-      mgr.running.store(false, std::memory_order_release);
+      std::vector<std::function<void()>> close_cbs;
+      {
+        std::lock_guard lg {mgr.mutex};
+        mgr.running.store(false, std::memory_order_release);
+        if (!mgr.stop_requested.load(std::memory_order_acquire)) {
+          close_cbs.reserve(mgr.subscribers.size());
+          for (auto &[id, entry] : mgr.subscribers) {
+            if (entry.on_closed) {
+              close_cbs.push_back(std::move(entry.on_closed));
+            }
+          }
+          mgr.subscribers.clear();
+          mgr.active_device.clear();
+          mgr.frame_cv.notify_all();
+        }
+      }
       BOOST_LOG(info) << "Sunbeam webcam: closed " << device_id;
+      for (const auto &cb : close_cbs) {
+        cb();
+      }
     }
 #endif
 
@@ -703,6 +784,11 @@ namespace sunbeam::webcam {
     }
   }
 
+  bool should_recover_from_stall(int64_t elapsed_ms, bool received_any_frame) {
+    const int64_t threshold = received_any_frame ? FRAME_STALL_TIMEOUT_MS : FIRST_FRAME_TIMEOUT_MS;
+    return elapsed_ms >= threshold;
+  }
+
   bool latest_frame_mailbox_t::push(std::shared_ptr<const std::vector<uint8_t>> frame) {
     std::lock_guard lg {mutex_};
     if (closed_) {
@@ -829,13 +915,15 @@ namespace sunbeam::webcam {
     const stream_params_t &params,
     std::function<void(std::shared_ptr<const std::vector<uint8_t>>)> on_frame,
     std::shared_ptr<stream_subscription_t> &out_sub,
-    std::string &out_err
+    std::string &out_err,
+    std::function<void()> on_closed
   ) {
     out_sub.reset();
     out_err.clear();
 #ifndef __linux__
     (void) params;
     (void) on_frame;
+    (void) on_closed;
     out_err = "Webcam streaming is currently supported on Linux hosts";
     return open_status_t::unsupported;
 #else
@@ -867,7 +955,7 @@ namespace sunbeam::webcam {
     if (need_open) {
       join_capture_thread_locked(mgr);
       auto dev = std::make_shared<opened_v4l2_t>();
-      const open_status_t st = open_v4l2_capture(target_device, eff_h, eff_fps, *dev, out_err);
+      const open_status_t st = open_v4l2_capture_with_retry(target_device, eff_h, eff_fps, *dev, out_err);
       if (st != open_status_t::ok) {
         return st;
       }
@@ -877,8 +965,8 @@ namespace sunbeam::webcam {
       mgr.latest_frame.reset();
       mgr.stop_requested.store(false, std::memory_order_release);
       mgr.running.store(true, std::memory_order_release);
-      mgr.capture_thread = std::thread([dev, target_device]() {
-        capture_loop(dev, target_device);
+      mgr.capture_thread = std::thread([dev, target_device, eff_h, eff_fps]() {
+        capture_loop(dev, target_device, eff_h, eff_fps);
       });
     }
 
@@ -888,6 +976,7 @@ namespace sunbeam::webcam {
     mgr.subscribers[sub->id] = subscriber_entry_t {
       .handle = sub,
       .on_frame = std::move(on_frame),
+      .on_closed = std::move(on_closed),
     };
     out_sub = sub;
     return open_status_t::ok;

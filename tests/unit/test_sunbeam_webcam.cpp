@@ -216,3 +216,37 @@ TEST(SunbeamWebcamTests, SenderFlushesFramesAfterHeaderCompletesBeforeFirstFrame
   resp.reset();
   EXPECT_TRUE(weak_resp.expired());
 }
+
+TEST(SunbeamWebcamTests, StallWatchdogDistinguishesFirstFrameAndMidStream) {
+  EXPECT_FALSE(sunbeam::webcam::should_recover_from_stall(2499, false));
+  EXPECT_TRUE(sunbeam::webcam::should_recover_from_stall(2500, false));
+  EXPECT_FALSE(sunbeam::webcam::should_recover_from_stall(2999, true));
+  EXPECT_TRUE(sunbeam::webcam::should_recover_from_stall(3000, true));
+}
+
+TEST(SunbeamWebcamTests, CloseAndUnsubReleasesSenderBeforeAnyFrameArrives) {
+  struct mock_resp_t {
+    bool close_connection_after_response = false;
+    void write(const char *, std::streamsize) {}
+    void send(std::function<void(const std::error_code &)>) {}
+  };
+  auto resp = std::make_shared<mock_resp_t>();
+  int unsub_count = 0;
+  auto sender = std::make_shared<sunbeam::webcam::mjpeg_stream_sender_t<std::shared_ptr<mock_resp_t>>>(
+    resp,
+    [&](const std::shared_ptr<sunbeam::webcam::stream_subscription_t> &) {
+      ++unsub_count;
+    }
+  );
+  sender->reserve_for_headers();
+  auto sub = std::make_shared<sunbeam::webcam::stream_subscription_t>();
+  sub->id = 77;
+  sender->set_subscription(sub);
+  sender->start_headers();
+
+  // Capture exited unexpectedly before any frame arrived -> close_and_unsub fires cleanly once.
+  sender->close_and_unsub();
+  sender->close_and_unsub();
+  EXPECT_TRUE(sender->is_closed());
+  EXPECT_EQ(unsub_count, 1);
+}

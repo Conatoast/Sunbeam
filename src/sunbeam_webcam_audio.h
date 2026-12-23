@@ -120,7 +120,8 @@ namespace sunbeam::webcam_audio {
     const stream_params_t &params,
     std::function<void(std::shared_ptr<const std::vector<uint8_t>>)> on_chunk,
     std::shared_ptr<audio_subscription_t> &out_sub,
-    std::string &out_err
+    std::string &out_err,
+    std::function<void()> on_closed = nullptr
   );
 
   /**
@@ -267,13 +268,19 @@ namespace sunbeam::webcam_audio {
 
     std::string err;
     std::shared_ptr<audio_subscription_t> sub;
+    std::weak_ptr<pcm_stream_sender_t<RespPtr, ErrorCode>> weak_sender = sender;
     const open_status_t status = subscribe(
       params,
       [sender](std::shared_ptr<const std::vector<uint8_t>> chunk) {
         sender->on_chunk(std::move(chunk));
       },
       sub,
-      err
+      err,
+      [weak_sender]() {
+        if (auto s = weak_sender.lock()) {
+          s->close_and_unsub();
+        }
+      }
     );
     if (status != open_status_t::ok) {
       sender->close_and_unsub();
