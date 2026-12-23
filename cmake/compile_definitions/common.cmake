@@ -182,6 +182,8 @@ set(SUNSHINE_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/sunbeam_monitor_mover.h"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_settings.cpp"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_settings.h"
+        "${CMAKE_SOURCE_DIR}/src/sunbeam_talkback.cpp"
+        "${CMAKE_SOURCE_DIR}/src/sunbeam_talkback.h"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_text_input.cpp"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_text_input.h"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_tray.cpp"

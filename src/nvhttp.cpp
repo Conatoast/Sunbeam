@@ -41,6 +41,7 @@
 #include "sunbeam_cursor_fx.h"  // Sunbeam
 #include "sunbeam_isolated_session.h"  // Sunbeam
 #include "sunbeam_settings.h"  // Sunbeam
+#include "sunbeam_talkback.h"  // Sunbeam
 #include "sunbeam_update.h"  // Sunbeam
 #include "sunbeam_virtual_display.h"  // Sunbeam
 #include "sunbeam_webcam.h"  // Sunbeam
@@ -2011,6 +2012,50 @@ namespace nvhttp {
           r->write(static_cast<SimpleWeb::StatusCode>(status_code), body.dump(), headers);
         }
       );
+    };
+    // Sunbeam: paired-client Phone Mic -> PC Speaker talkback endpoints (HTTP keep-alive)
+    https_server.resource["^/sunbeam-talkback/status$"]["GET"] = [](auto resp, auto req) {
+      SimpleWeb::CaseInsensitiveMultimap headers;
+      headers.emplace("Content-Type", "application/json");
+      headers.emplace("Cache-Control", "no-store");
+      resp->write(SimpleWeb::StatusCode::success_ok, sunbeam::talkback::status_json(), headers);
+    };
+    https_server.resource["^/sunbeam-talkback/pcm$"]["POST"] = [](auto resp, auto req) {
+      auto args = req->parse_query_string();
+      int rate = sunbeam::talkback::DEFAULT_SAMPLE_RATE;
+      int channels = 1;
+      try {
+        rate = std::stoi(get_arg(args, "rate", "24000"));
+      } catch (...) {
+      }
+      try {
+        channels = std::stoi(get_arg(args, "channels", "1"));
+      } catch (...) {
+      }
+      const std::string body_bytes = req->content.string();
+      std::string err;
+      int status_code = 200;
+      SimpleWeb::CaseInsensitiveMultimap headers;
+      headers.emplace("Content-Type", "application/json");
+      if (!sunbeam::talkback::push_pcm(
+            reinterpret_cast<const uint8_t *>(body_bytes.data()),
+            body_bytes.size(),
+            rate,
+            channels,
+            err,
+            status_code
+          )) {
+        nlohmann::json out = {{"error", err}};
+        resp->write(static_cast<SimpleWeb::StatusCode>(status_code), out.dump(), headers);
+        return;
+      }
+      resp->write(SimpleWeb::StatusCode::success_ok, R"({"ok":true})", headers);
+    };
+    https_server.resource["^/sunbeam-talkback/stop$"]["POST"] = [](auto resp, auto req) {
+      sunbeam::talkback::stop();
+      SimpleWeb::CaseInsensitiveMultimap headers;
+      headers.emplace("Content-Type", "application/json");
+      resp->write(SimpleWeb::StatusCode::success_ok, R"({"ok":true})", headers);
     };
 
     https_server.config.reuse_address = true;
