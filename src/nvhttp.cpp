@@ -45,6 +45,7 @@
 #include "sunbeam_update.h"  // Sunbeam
 #include "sunbeam_virtual_display.h"  // Sunbeam
 #include "sunbeam_webcam.h"  // Sunbeam
+#include "sunbeam_webcam_audio.h"  // Sunbeam
 #include "system_tray.h"
 #include "utility.h"
 #include "uuid.h"
@@ -2006,6 +2007,30 @@ namespace nvhttp {
         params,
         [](resp_https_t r, int status_code, std::string_view err_msg) {
           BOOST_LOG(warning) << "Sunbeam webcam stream error (" << status_code << "): " << err_msg;
+          SimpleWeb::CaseInsensitiveMultimap headers;
+          headers.emplace("Content-Type", "application/json");
+          nlohmann::json body = {{"error", err_msg}};
+          r->write(static_cast<SimpleWeb::StatusCode>(status_code), body.dump(), headers);
+        }
+      );
+    };
+    // Sunbeam: paired-client host webcam microphone streaming API (lazy PulseAudio/PipeWire capture)
+    https_server.resource["^/sunbeam-webcam/audio-sources$"]["GET"] = [](auto resp, auto req) {
+      SimpleWeb::CaseInsensitiveMultimap headers;
+      headers.emplace("Content-Type", "application/json");
+      headers.emplace("Cache-Control", "no-store");
+      resp->write(SimpleWeb::StatusCode::success_ok, sunbeam::webcam_audio::list_audio_sources_json(), headers);
+    };
+    https_server.resource["^/sunbeam-webcam/audio$"]["GET"] = [](auto resp, auto req) {
+      auto args = req->parse_query_string();
+      const std::string source = get_arg(args, "source", "");
+      const std::string rate_str = get_arg(args, "rate", "");
+      const auto params = sunbeam::webcam_audio::parse_stream_params(source, rate_str);
+      sunbeam::webcam_audio::start_pcm_http_stream<resp_https_t, SimpleWeb::error_code>(
+        resp,
+        params,
+        [](resp_https_t r, int status_code, std::string_view err_msg) {
+          BOOST_LOG(warning) << "Sunbeam webcam audio error (" << status_code << "): " << err_msg;
           SimpleWeb::CaseInsensitiveMultimap headers;
           headers.emplace("Content-Type", "application/json");
           nlohmann::json body = {{"error", err_msg}};
