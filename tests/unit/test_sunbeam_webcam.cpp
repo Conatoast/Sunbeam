@@ -140,3 +140,79 @@ TEST(SunbeamWebcamTests, SerializesDevicesJsonAndHttpStatus) {
   EXPECT_EQ(sunbeam::webcam::http_status_for(sunbeam::webcam::open_status_t::disabled), 403);
   EXPECT_EQ(sunbeam::webcam::http_status_for(sunbeam::webcam::open_status_t::not_found), 404);
 }
+
+TEST(SunbeamWebcamTests, SenderFlushesFramesAfterHeaderCompletesBeforeFirstFrame) {
+  struct mock_resp_t {
+    bool close_connection_after_response = false;
+    std::string pending_buf;
+    std::vector<std::string> sent_chunks;
+    std::vector<std::function<void(const std::error_code &)>> callbacks;
+
+    void write(const char *data, std::streamsize n) {
+      pending_buf.append(data, static_cast<std::size_t>(n));
+    }
+
+    void send(std::function<void(const std::error_code &)> cb) {
+      sent_chunks.push_back(std::move(pending_buf));
+      pending_buf.clear();
+      callbacks.push_back(std::move(cb));
+    }
+
+    void complete_next(const std::error_code &ec = {}) {
+      ASSERT_FALSE(callbacks.empty());
+      auto cb = std::move(callbacks.front());
+      callbacks.erase(callbacks.begin());
+      cb(ec);
+    }
+  };
+
+  auto resp = std::make_shared<mock_resp_t>();
+  std::weak_ptr<mock_resp_t> weak_resp = resp;
+  int unsub_count = 0;
+
+  auto sender = std::make_shared<sunbeam::webcam::mjpeg_stream_sender_t<std::shared_ptr<mock_resp_t>>>(
+    resp,
+    [&](const std::shared_ptr<sunbeam::webcam::stream_subscription_t> &) {
+      ++unsub_count;
+    }
+  );
+  sender->reserve_for_headers();
+  auto sub = std::make_shared<sunbeam::webcam::stream_subscription_t>();
+  sub->id = 42;
+  sender->set_subscription(sub);
+  sender->start_headers();
+
+  // Header flushes BEFORE any frame arrives from the camera.
+  ASSERT_EQ(resp->sent_chunks.size(), 1u);
+  EXPECT_NE(resp->sent_chunks[0].find("200 OK"), std::string::npos);
+  resp->complete_next();
+
+  // Now frame 1 arrives — sender MUST still have a valid completion path and flush immediately.
+  auto f1 = std::make_shared<std::vector<uint8_t>>(std::vector<uint8_t> {0xFF, 0xD8, 1, 0xFF, 0xD9});
+  auto f2 = std::make_shared<std::vector<uint8_t>>(std::vector<uint8_t> {0xFF, 0xD8, 2, 0xFF, 0xD9});
+  auto f3 = std::make_shared<std::vector<uint8_t>>(std::vector<uint8_t> {0xFF, 0xD8, 3, 0xFF, 0xD9});
+  sender->on_frame(f1);
+  ASSERT_EQ(resp->sent_chunks.size(), 2u);
+  EXPECT_NE(resp->sent_chunks[1].find("Content-Length: 5\r\n\r\n"), std::string::npos);
+  EXPECT_EQ(static_cast<uint8_t>(resp->sent_chunks[1][resp->sent_chunks[1].size() - 5]), 1u);
+
+  // While frame 1 send is in flight, frames 2 & 3 arrive: frame 2 is dropped, frame 3 queues.
+  sender->on_frame(f2);
+  sender->on_frame(f3);
+  EXPECT_EQ(resp->sent_chunks.size(), 2u);
+  EXPECT_EQ(sender->dropped_count(), 1u);
+
+  // Completing frame 1 flushes frame 3.
+  resp->complete_next();
+  ASSERT_EQ(resp->sent_chunks.size(), 3u);
+  EXPECT_EQ(static_cast<uint8_t>(resp->sent_chunks[2][resp->sent_chunks[2].size() - 5]), 3u);
+
+  // Simulated disconnect error unsubscribes and releases RespPtr with no reference cycle.
+  resp->complete_next(std::make_error_code(std::errc::broken_pipe));
+  EXPECT_TRUE(sender->is_closed());
+  EXPECT_EQ(unsub_count, 1);
+
+  sender.reset();
+  resp.reset();
+  EXPECT_TRUE(weak_resp.expired());
+}

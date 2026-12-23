@@ -170,6 +170,128 @@ namespace sunbeam::webcam {
   void unsubscribe(const std::shared_ptr<stream_subscription_t> &sub);
 
   /**
+   * @brief Cycle-free async MJPEG sender over Simple-Web-Server's non-blocking Response::send().
+   *        Uses a depth-1 latest-frame mailbox so slow clients always drop stale frames.
+   */
+  template<typename RespPtr, typename ErrorCode = std::error_code>
+  class mjpeg_stream_sender_t: public std::enable_shared_from_this<mjpeg_stream_sender_t<RespPtr, ErrorCode>> {
+  public:
+    using unsubscribe_fn_t = std::function<void(const std::shared_ptr<stream_subscription_t> &)>;
+
+    mjpeg_stream_sender_t(RespPtr resp, unsubscribe_fn_t on_unsubscribe):
+        resp_(std::move(resp)),
+        on_unsubscribe_(std::move(on_unsubscribe)) {}
+
+    void reserve_for_headers() {
+      // Reserve sending state before subscribe() so no frame can overtake the HTTP headers.
+      mailbox_.push(std::make_shared<std::vector<uint8_t>>());
+    }
+
+    void set_subscription(std::shared_ptr<stream_subscription_t> sub) {
+      std::lock_guard lg {state_mutex_};
+      sub_ = std::move(sub);
+    }
+
+    void start_headers() {
+      auto self = this->shared_from_this();
+      std::lock_guard lg {write_mutex_};
+      if (mailbox_.is_closed() || !resp_) {
+        return;
+      }
+      resp_->close_connection_after_response = true;
+      const std::string header =
+        "HTTP/1.1 200 OK\r\n"
+        "Content-Type: multipart/x-mixed-replace; boundary=" +
+        std::string(MULTIPART_BOUNDARY) +
+        "\r\n"
+        "Cache-Control: no-store, no-cache, must-revalidate, max-age=0\r\n"
+        "Pragma: no-cache\r\n"
+        "Connection: close\r\n\r\n";
+      resp_->write(header.data(), static_cast<std::streamsize>(header.size()));
+      resp_->send([self](const ErrorCode &ec) {
+        self->on_send_complete(ec);
+      });
+    }
+
+    void on_frame(std::shared_ptr<const std::vector<uint8_t>> frame) {
+      if (!frame || frame->empty()) {
+        return;
+      }
+      if (mailbox_.push(std::move(frame))) {
+        auto next = mailbox_.take_next_or_idle();
+        if (next && !next->empty()) {
+          send_frame(next);
+        }
+      }
+    }
+
+    void close_and_unsub() {
+      mailbox_.close();
+      std::shared_ptr<stream_subscription_t> sub_copy;
+      unsubscribe_fn_t unsub_cb;
+      {
+        std::lock_guard lg {state_mutex_};
+        sub_copy = std::move(sub_);
+        unsub_cb = on_unsubscribe_;
+      }
+      if (sub_copy && unsub_cb) {
+        unsub_cb(sub_copy);
+      }
+      std::lock_guard lg {write_mutex_};
+      resp_.reset();
+    }
+
+    bool is_closed() const {
+      return mailbox_.is_closed();
+    }
+
+    std::size_t dropped_count() const {
+      return mailbox_.dropped_count();
+    }
+
+  private:
+    void on_send_complete(const ErrorCode &ec) {
+      if (ec) {
+        close_and_unsub();
+        return;
+      }
+      auto next = mailbox_.take_next_or_idle();
+      if (next && !next->empty()) {
+        send_frame(next);
+      } else if (next) {
+        // Header sentinel popped; drain once more in case a real frame raced in.
+        auto after = mailbox_.take_next_or_idle();
+        if (after && !after->empty()) {
+          send_frame(after);
+        }
+      }
+    }
+
+    void send_frame(const std::shared_ptr<const std::vector<uint8_t>> &frame) {
+      if (!frame || frame->empty() || mailbox_.is_closed()) {
+        return;
+      }
+      const std::string part = format_mjpeg_part(frame->data(), frame->size());
+      auto self = this->shared_from_this();
+      std::lock_guard lg {write_mutex_};
+      if (mailbox_.is_closed() || !resp_) {
+        return;
+      }
+      resp_->write(part.data(), static_cast<std::streamsize>(part.size()));
+      resp_->send([self](const ErrorCode &ec) {
+        self->on_send_complete(ec);
+      });
+    }
+
+    RespPtr resp_;
+    unsubscribe_fn_t on_unsubscribe_;
+    latest_frame_mailbox_t mailbox_;
+    std::mutex state_mutex_;
+    std::shared_ptr<stream_subscription_t> sub_;
+    std::mutex write_mutex_;
+  };
+
+  /**
    * @brief Async, non-blocking Simple-Web-Server handler for GET /sunbeam-webcam/stream.
    *        Header-templated so sunbeam_webcam.cpp has no dependency on OpenSSL/Simple-Web-Server.
    */
@@ -179,135 +301,32 @@ namespace sunbeam::webcam {
     const stream_params_t &params,
     std::function<void(RespPtr, int, std::string_view)> send_json_error
   ) {
-    struct state_t {
-      RespPtr resp;
-      latest_frame_mailbox_t mailbox;
-      std::mutex state_mutex;
-      std::shared_ptr<stream_subscription_t> sub;
-      std::mutex write_mutex;
-    };
-
-    auto st = std::make_shared<state_t>();
-    st->resp = resp;
-
-    // Reserve sending state before subscribe() so no frame can overtake the HTTP headers.
-    st->mailbox.push(std::make_shared<std::vector<uint8_t>>());
-
-    auto send_next = std::make_shared<std::function<void(const std::shared_ptr<const std::vector<uint8_t>> &)>>();
-    auto on_complete = std::make_shared<std::function<void(const ErrorCode &)>>();
-
-    std::weak_ptr<std::function<void(const std::shared_ptr<const std::vector<uint8_t>> &)>> weak_send = send_next;
-    std::weak_ptr<std::function<void(const ErrorCode &)>> weak_complete = on_complete;
-
-    auto close_and_unsub = [st, weak_send, weak_complete]() {
-      st->mailbox.close();
-      std::shared_ptr<stream_subscription_t> sub_copy;
-      {
-        std::lock_guard lg {st->state_mutex};
-        sub_copy = std::move(st->sub);
+    auto sender = std::make_shared<mjpeg_stream_sender_t<RespPtr, ErrorCode>>(
+      resp,
+      [](const std::shared_ptr<stream_subscription_t> &s) {
+        unsubscribe(s);
       }
-      if (sub_copy) {
-        unsubscribe(sub_copy);
-      }
-      {
-        std::lock_guard lg {st->write_mutex};
-        st->resp.reset();
-      }
-      if (auto s = weak_send.lock()) {
-        *s = nullptr;
-      }
-      if (auto c = weak_complete.lock()) {
-        *c = nullptr;
-      }
-    };
-
-    *on_complete = [st, weak_send, close_and_unsub](const ErrorCode &ec) {
-      if (ec) {
-        // Move closure to stack before clearing *on_complete to avoid self-destruction.
-        auto cleanup = close_and_unsub;
-        cleanup();
-        return;
-      }
-      auto next = st->mailbox.take_next_or_idle();
-      if (next && !next->empty()) {
-        if (auto s = weak_send.lock()) {
-          if (*s) {
-            (*s)(next);
-          }
-        }
-      } else if (next) {
-        auto after = st->mailbox.take_next_or_idle();
-        if (after && !after->empty()) {
-          if (auto s = weak_send.lock()) {
-            if (*s) {
-              (*s)(after);
-            }
-          }
-        }
-      }
-    };
-
-    *send_next = [st, weak_complete](const std::shared_ptr<const std::vector<uint8_t>> &frame) {
-      if (!frame || frame->empty() || st->mailbox.is_closed()) {
-        return;
-      }
-      const std::string part = format_mjpeg_part(frame->data(), frame->size());
-      std::lock_guard lg {st->write_mutex};
-      if (st->mailbox.is_closed() || !st->resp) {
-        return;
-      }
-      st->resp->write(part.data(), static_cast<std::streamsize>(part.size()));
-      auto complete_sp = weak_complete.lock();
-      if (!complete_sp || !*complete_sp) {
-        return;
-      }
-      st->resp->send([complete_sp](const ErrorCode &ec) {
-        if (*complete_sp) {
-          (*complete_sp)(ec);
-        }
-      });
-    };
+    );
+    sender->reserve_for_headers();
 
     std::string err;
     std::shared_ptr<stream_subscription_t> sub;
     const open_status_t status = subscribe(
       params,
-      [st, send_next](std::shared_ptr<const std::vector<uint8_t>> frame) {
-        if (st->mailbox.push(std::move(frame))) {
-          auto next = st->mailbox.take_next_or_idle();
-          if (next && *send_next) {
-            (*send_next)(next);
-          }
-        }
+      [sender](std::shared_ptr<const std::vector<uint8_t>> frame) {
+        sender->on_frame(std::move(frame));
       },
       sub,
       err
     );
     if (status != open_status_t::ok) {
-      close_and_unsub();
+      sender->close_and_unsub();
       send_json_error(resp, http_status_for(status), err);
       return;
     }
 
-    {
-      std::lock_guard lg {st->state_mutex};
-      st->sub = sub;
-    }
-
-    std::lock_guard lg {st->write_mutex};
-    resp->close_connection_after_response = true;
-    const std::string header =
-      "HTTP/1.1 200 OK\r\n"
-      "Content-Type: multipart/x-mixed-replace; boundary=" +
-      std::string(MULTIPART_BOUNDARY) +
-      "\r\n"
-      "Cache-Control: no-store, no-cache, must-revalidate, max-age=0\r\n"
-      "Pragma: no-cache\r\n"
-      "Connection: close\r\n\r\n";
-    resp->write(header.data(), static_cast<std::streamsize>(header.size()));
-    resp->send([on_complete](const ErrorCode &ec) {
-      (*on_complete)(ec);
-    });
+    sender->set_subscription(std::move(sub));
+    sender->start_headers();
   }
 
 #ifdef SUNSHINE_TESTS
