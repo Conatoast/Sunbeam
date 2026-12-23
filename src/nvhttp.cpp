@@ -1963,15 +1963,16 @@ namespace nvhttp {
     };
     https_server.resource["^/sunbeam-webcam/snapshot$"]["GET"] = [](auto resp, auto req) {
       auto args = req->parse_query_string();
-      const std::string device(get_arg(args, "device"));
-      const auto max_h_sv = get_arg(args, "maxHeight");
+      const std::string device = get_arg(args, "device", "");
+      const std::string max_h_str = get_arg(args, "maxHeight", "");
       const auto params = sunbeam::webcam::parse_stream_params(
-        device, max_h_sv, "", sunbeam::webcam::get_config()
+        device, max_h_str, "", sunbeam::webcam::get_config()
       );
       std::vector<uint8_t> jpeg;
       std::string err;
       int status_code = 500;
       if (!sunbeam::webcam::capture_snapshot(params.device_id, params.max_height, jpeg, err, status_code)) {
+        BOOST_LOG(warning) << "Sunbeam webcam snapshot error (" << status_code << "): " << err;
         SimpleWeb::CaseInsensitiveMultimap headers;
         headers.emplace("Content-Type", "application/json");
         nlohmann::json body = {{"error", err}};
@@ -1990,17 +1991,20 @@ namespace nvhttp {
     };
     https_server.resource["^/sunbeam-webcam/stream$"]["GET"] = [](auto resp, auto req) {
       auto args = req->parse_query_string();
-      const std::string device(get_arg(args, "device"));
+      const std::string device = get_arg(args, "device", "");
+      const std::string max_h_str = get_arg(args, "maxHeight", "");
+      const std::string fps_str = get_arg(args, "fps", "");
       const auto params = sunbeam::webcam::parse_stream_params(
         device,
-        get_arg(args, "maxHeight"),
-        get_arg(args, "fps"),
+        max_h_str,
+        fps_str,
         sunbeam::webcam::get_config()
       );
       sunbeam::webcam::start_mjpeg_http_stream<resp_https_t, SimpleWeb::error_code>(
         resp,
         params,
         [](resp_https_t r, int status_code, std::string_view err_msg) {
+          BOOST_LOG(warning) << "Sunbeam webcam stream error (" << status_code << "): " << err_msg;
           SimpleWeb::CaseInsensitiveMultimap headers;
           headers.emplace("Content-Type", "application/json");
           nlohmann::json body = {{"error", err_msg}};

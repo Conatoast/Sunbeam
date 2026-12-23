@@ -196,7 +196,10 @@ namespace sunbeam::webcam {
     auto send_next = std::make_shared<std::function<void(const std::shared_ptr<const std::vector<uint8_t>> &)>>();
     auto on_complete = std::make_shared<std::function<void(const ErrorCode &)>>();
 
-    auto close_and_unsub = [st]() {
+    std::weak_ptr<std::function<void(const std::shared_ptr<const std::vector<uint8_t>> &)>> weak_send = send_next;
+    std::weak_ptr<std::function<void(const ErrorCode &)>> weak_complete = on_complete;
+
+    auto close_and_unsub = [st, weak_send, weak_complete]() {
       st->mailbox.close();
       std::shared_ptr<stream_subscription_t> sub_copy;
       {
@@ -206,36 +209,62 @@ namespace sunbeam::webcam {
       if (sub_copy) {
         unsubscribe(sub_copy);
       }
+      {
+        std::lock_guard lg {st->write_mutex};
+        st->resp.reset();
+      }
+      if (auto s = weak_send.lock()) {
+        *s = nullptr;
+      }
+      if (auto c = weak_complete.lock()) {
+        *c = nullptr;
+      }
     };
 
-    *on_complete = [st, send_next, close_and_unsub](const ErrorCode &ec) {
+    *on_complete = [st, weak_send, close_and_unsub](const ErrorCode &ec) {
       if (ec) {
-        close_and_unsub();
+        // Move closure to stack before clearing *on_complete to avoid self-destruction.
+        auto cleanup = close_and_unsub;
+        cleanup();
         return;
       }
       auto next = st->mailbox.take_next_or_idle();
       if (next && !next->empty()) {
-        (*send_next)(next);
+        if (auto s = weak_send.lock()) {
+          if (*s) {
+            (*s)(next);
+          }
+        }
       } else if (next) {
         auto after = st->mailbox.take_next_or_idle();
         if (after && !after->empty()) {
-          (*send_next)(after);
+          if (auto s = weak_send.lock()) {
+            if (*s) {
+              (*s)(after);
+            }
+          }
         }
       }
     };
 
-    *send_next = [st, on_complete](const std::shared_ptr<const std::vector<uint8_t>> &frame) {
+    *send_next = [st, weak_complete](const std::shared_ptr<const std::vector<uint8_t>> &frame) {
       if (!frame || frame->empty() || st->mailbox.is_closed()) {
         return;
       }
       const std::string part = format_mjpeg_part(frame->data(), frame->size());
       std::lock_guard lg {st->write_mutex};
-      if (st->mailbox.is_closed()) {
+      if (st->mailbox.is_closed() || !st->resp) {
         return;
       }
       st->resp->write(part.data(), static_cast<std::streamsize>(part.size()));
-      st->resp->send([on_complete](const ErrorCode &ec) {
-        (*on_complete)(ec);
+      auto complete_sp = weak_complete.lock();
+      if (!complete_sp || !*complete_sp) {
+        return;
+      }
+      st->resp->send([complete_sp](const ErrorCode &ec) {
+        if (*complete_sp) {
+          (*complete_sp)(ec);
+        }
       });
     };
 
@@ -245,14 +274,17 @@ namespace sunbeam::webcam {
       params,
       [st, send_next](std::shared_ptr<const std::vector<uint8_t>> frame) {
         if (st->mailbox.push(std::move(frame))) {
-          (*send_next)(st->mailbox.take_next_or_idle());
+          auto next = st->mailbox.take_next_or_idle();
+          if (next && *send_next) {
+            (*send_next)(next);
+          }
         }
       },
       sub,
       err
     );
     if (status != open_status_t::ok) {
-      st->mailbox.close();
+      close_and_unsub();
       send_json_error(resp, http_status_for(status), err);
       return;
     }
