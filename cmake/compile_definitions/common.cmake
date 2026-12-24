@@ -177,10 +177,14 @@ set(SUNSHINE_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/sunbeam_async_http_stream.h"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_cursor_fx.cpp"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_cursor_fx.h"
+        "${CMAKE_SOURCE_DIR}/src/sunbeam_cursor_fx_kwin.cpp"
+        "${CMAKE_SOURCE_DIR}/src/sunbeam_cursor_fx_kwin.h"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_dbus_host.cpp"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_dbus_host.h"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_diagnostics.cpp"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_diagnostics.h"
+        "${CMAKE_SOURCE_DIR}/src/sunbeam_dual_cursor.cpp"
+        "${CMAKE_SOURCE_DIR}/src/sunbeam_dual_cursor.h"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_grace_timer.cpp"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_grace_timer.h"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_http.cpp"
@@ -322,6 +326,25 @@ configure_file(
         "${CMAKE_BINARY_DIR}/generated-src/sunbeam_version.h"
         @ONLY)
 include_directories(SYSTEM "${CMAKE_BINARY_DIR}/generated-src")
+
+# Embed Sunbeam QML overlay sources into a build-time generated header so staged single binaries
+# remain self-contained while keeping real lintable .qml files in src_assets/linux/assets/sunbeam/.
+set(SUNBEAM_QML_ASSETS_HEADER "${CMAKE_BINARY_DIR}/generated-src/sunbeam_qml_assets.h")
+set(SUNBEAM_CURSOR_FX_OVERLAY_QML "${CMAKE_SOURCE_DIR}/src_assets/linux/assets/sunbeam/cursor_fx_overlay.qml")
+add_custom_command(
+        OUTPUT "${SUNBEAM_QML_ASSETS_HEADER}"
+        COMMAND "${CMAKE_COMMAND}"
+                "-DOUTPUT_FILE=${SUNBEAM_QML_ASSETS_HEADER}"
+                "-DNAMESPACE=sunbeam::assets"
+                "-DASSETS=k_cursor_fx_overlay_qml=${SUNBEAM_CURSOR_FX_OVERLAY_QML}"
+                -P "${CMAKE_SOURCE_DIR}/cmake/embed_text_assets.cmake"
+        DEPENDS
+                "${CMAKE_SOURCE_DIR}/cmake/embed_text_assets.cmake"
+                "${SUNBEAM_CURSOR_FX_OVERLAY_QML}"
+        COMMENT "Generating embedded Sunbeam QML assets header"
+        VERBATIM)
+add_custom_target(generate_sunbeam_qml_assets DEPENDS "${SUNBEAM_QML_ASSETS_HEADER}")
+list(APPEND SUNSHINE_TARGET_DEPENDENCIES generate_sunbeam_qml_assets)
 
 # Copy Sunbeam tray icons to the build assets directory
 set(SUNBEAM_TRAY_ICONS

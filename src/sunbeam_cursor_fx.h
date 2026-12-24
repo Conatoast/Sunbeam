@@ -6,12 +6,19 @@
 
 // standard includes
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
 
+// local includes
+#include "sunbeam_dual_cursor.h"
+
 namespace sunbeam::cursor_fx {
+  using rect_t = sunbeam::dual_cursor::rect_t;
+  using point_t = sunbeam::dual_cursor::point_t;
+  using dual_cursor_state_t = sunbeam::dual_cursor::state_t;
+  using desk_warp_callback_t = sunbeam::dual_cursor::desk_warp_callback_t;
+
   enum class style_t {
     sun_to_moon,  ///< Sunbeam golden sunlight departure on PC -> Moonbeam dark purple coalescence on Fold (default)
     moon_to_sun,  ///< Moonbeam dark purple departure on PC -> Sunbeam golden sunlight coalescence on Fold
@@ -112,18 +119,6 @@ namespace sunbeam::cursor_fx {
     from_stream,  ///< Window moved from target_output onto a PC monitor
   };
 
-  struct rect_t {
-    double x = 0.0;
-    double y = 0.0;
-    double width = 0.0;
-    double height = 0.0;
-  };
-
-  struct point_t {
-    double x = 0.0;
-    double y = 0.0;
-  };
-
   struct transition_sample_t {
     std::string prev_screen;
     std::string curr_screen;
@@ -216,54 +211,6 @@ namespace sunbeam::cursor_fx {
    *        the shared monitor border.
    */
   bool should_trigger_teleport_fx(const transition_sample_t &sample);
-
-  /**
-   * @brief Pure testable Dual Cursor Memory state machine for normal shared-desktop mode.
-   */
-  struct dual_cursor_state_t {
-    static constexpr std::int64_t STREAM_INPUT_HOLD_MS = 150;
-    static constexpr std::int64_t WARP_SUPPRESS_MS = 180;
-    static constexpr double DESK_SNAP_THRESHOLD_PX = 12.0;
-
-    enum class owner_t {
-      unknown,
-      desk,
-      stream,
-      desk_on_stream,
-    };
-
-    struct snap_event_t {
-      bool snap_to_desk = false;
-      point_t from {};
-      point_t to {};
-    };
-
-    bool enabled = true;
-    std::string target_output;
-    rect_t target_rect {};
-    rect_t desktop_rect {};
-    std::optional<point_t> last_desk_pos;
-    std::optional<point_t> last_stream_pos;
-    std::optional<point_t> stream_anchor_pos;
-    std::optional<point_t> last_stream_seen_pos;
-    owner_t owner = owner_t::unknown;
-    std::int64_t last_stream_input_ms = 0;
-    std::int64_t suppress_until_ms = 0;
-    double desk_accum_dist = 0.0;
-
-    void reset_session(std::string_view output_name);
-    std::optional<point_t> on_stream_input(std::int64_t now_ms, std::optional<point_t> abs_pos);
-    snap_event_t on_kwin_cursor_moved(
-      std::int64_t now_ms,
-      std::string_view screen_name,
-      point_t pos,
-      bool was_edge_crossing_to_stream,
-      const rect_t &target_r,
-      const rect_t &desktop_r
-    );
-  };
-
-  using desk_warp_callback_t = std::function<void(point_t to, rect_t desktop_rect)>;
 
   /**
    * @brief Return true when a window transition represents a non-drag jump between target_output

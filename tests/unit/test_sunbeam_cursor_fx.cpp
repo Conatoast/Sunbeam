@@ -386,6 +386,9 @@ TEST(SunbeamCursorFxTests, GeneratesWindowTeleportOverlayAndFeatureFlags) {
   EXPECT_NE(qml.find("function playCursorPoof("), std::string::npos);
   EXPECT_NE(qml.find("dualCursorEnabled:"), std::string::npos);
   EXPECT_NE(qml.find("ReportCursor"), std::string::npos);
+  EXPECT_NE(qml.find("function getDesktopBounds("), std::string::npos);
+  EXPECT_NE(qml.find("function onScreensChanged()"), std::string::npos);
+  EXPECT_NE(qml.find("function onVirtualScreenGeometryChanged()"), std::string::npos);
   EXPECT_EQ(qml.find("__DUAL_CURSOR_ENABLED__"), std::string::npos);
   EXPECT_EQ(qml.find("__DBUS_SERVICE__"), std::string::npos);
 
