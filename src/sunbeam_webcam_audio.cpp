@@ -24,6 +24,7 @@
 
 // local includes
 #include "logging.h"
+#include "sunbeam_pulse_probe.h"
 #include "sunbeam_webcam.h"
 #include "sunbeam_webcam_audio.h"
 
@@ -52,6 +53,7 @@ namespace sunbeam::webcam_audio {
     };
 
     struct capture_state_t {
+      std::mutex lifecycle_mutex;  ///< Serializes worker start/stop without holding state mutex across join().
       std::mutex mutex;
       uint64_t next_sub_id = 1;
       std::vector<subscriber_entry_t> subscribers;
@@ -68,96 +70,22 @@ namespace sunbeam::webcam_audio {
     }
 
 #ifdef __linux__
-    struct source_query_result_t {
-      std::string default_source;
-      std::vector<audio_source_info_t> sources;
-      bool server_done = false;
-      bool sources_done = false;
-    };
-
-    void on_server_info(pa_context *, const pa_server_info *srv_info, void *userdata) {
-      auto *res = static_cast<source_query_result_t *>(userdata);
-      if (srv_info && srv_info->default_source_name) {
-        res->default_source = srv_info->default_source_name;
-      }
-      res->server_done = true;
-    }
-
-    void on_source_info(pa_context *, const pa_source_info *src_info, int eol, void *userdata) {
-      auto *res = static_cast<source_query_result_t *>(userdata);
-      if (eol > 0) {
-        res->sources_done = true;
-        return;
-      }
-      if (!src_info || !src_info->name) {
-        return;
-      }
-      if (src_info->monitor_of_sink != PA_INVALID_INDEX || is_monitor_source(src_info->name)) {
-        return;
-      }
-      audio_source_info_t entry;
-      entry.id = src_info->name;
-      entry.name = (src_info->description && src_info->description[0] != '\0')
-                     ? src_info->description
-                     : src_info->name;
-      entry.is_usb = is_usb_audio_source(entry.id, entry.name);
-      res->sources.push_back(std::move(entry));
-    }
-
     std::vector<audio_source_info_t> query_linux_sources(std::string &out_default_source) {
-      out_default_source.clear();
-      pa_mainloop *ml = pa_mainloop_new();
-      if (!ml) {
-        return {};
-      }
-      pa_mainloop_api *api = pa_mainloop_get_api(ml);
-      pa_context *ctx = pa_context_new(api, "Sunbeam Webcam Audio Probe");
-      if (!ctx) {
-        pa_mainloop_free(ml);
-        return {};
-      }
-
-      source_query_result_t res;
-      bool failed = false;
-      if (pa_context_connect(ctx, nullptr, PA_CONTEXT_NOFLAGS, nullptr) < 0) {
-        failed = true;
-      }
-
-      bool queries_started = false;
-      const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
-      while (!failed && std::chrono::steady_clock::now() < deadline) {
-        int ret = 0;
-        if (pa_mainloop_iterate(ml, 0, &ret) < 0) {
-          break;
+      const auto snap = sunbeam::pulse_probe::query_sources("Sunbeam Webcam Audio Probe", 500);
+      out_default_source = snap.default_source;
+      std::vector<audio_source_info_t> out;
+      out.reserve(snap.sources.size());
+      for (const auto &src : snap.sources) {
+        if (src.is_monitor || is_monitor_source(src.name)) {
+          continue;
         }
-        const pa_context_state_t st = pa_context_get_state(ctx);
-        if (st == PA_CONTEXT_FAILED || st == PA_CONTEXT_TERMINATED) {
-          break;
-        }
-        if (st == PA_CONTEXT_READY && !queries_started) {
-          queries_started = true;
-          if (pa_operation *op = pa_context_get_server_info(ctx, on_server_info, &res)) {
-            pa_operation_unref(op);
-          } else {
-            res.server_done = true;
-          }
-          if (pa_operation *op = pa_context_get_source_info_list(ctx, on_source_info, &res)) {
-            pa_operation_unref(op);
-          } else {
-            res.sources_done = true;
-          }
-        }
-        if (res.server_done && res.sources_done) {
-          break;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        audio_source_info_t entry;
+        entry.id = src.name;
+        entry.name = src.description.empty() ? src.name : src.description;
+        entry.is_usb = is_usb_audio_source(entry.id, entry.name);
+        out.push_back(std::move(entry));
       }
-
-      pa_context_disconnect(ctx);
-      pa_context_unref(ctx);
-      pa_mainloop_free(ml);
-      out_default_source = res.default_source;
-      return res.sources;
+      return out;
     }
 
     void capture_worker(std::string source_id, int sample_rate) {
@@ -266,19 +194,24 @@ namespace sunbeam::webcam_audio {
       }
     }
 
-    void stop_worker_locked(capture_state_t &st) {
-      st.stop_requested.store(true, std::memory_order_release);
-      if (st.worker.joinable()) {
-        std::thread t = std::move(st.worker);
-        if (t.get_id() == std::this_thread::get_id()) {
-          t.detach();
+    void stop_worker_serialized(capture_state_t &st) {
+      std::thread to_join;
+      {
+        std::lock_guard lg {st.mutex};
+        st.stop_requested.store(true, std::memory_order_release);
+        if (st.worker.joinable()) {
+          to_join = std::move(st.worker);
+        }
+      }
+      if (to_join.joinable()) {
+        if (to_join.get_id() == std::this_thread::get_id()) {
+          to_join.detach();
         } else {
-          st.mutex.unlock();
-          t.join();
-          st.mutex.lock();
+          to_join.join();
         }
       }
       st.running.store(false, std::memory_order_release);
+      std::lock_guard lg {st.mutex};
       st.active_source.clear();
     }
 #endif
@@ -515,32 +448,52 @@ namespace sunbeam::webcam_audio {
 
     const int rate = clamp_sample_rate(params.sample_rate);
     auto &st = state();
-    std::lock_guard lg {st.mutex};
+    std::vector<std::function<void()>> replaced_close_cbs;
+    {
+      std::lock_guard life_lg {st.lifecycle_mutex};
+      bool need_restart = false;
+      bool switching_stream = false;
+      {
+        std::lock_guard lg {st.mutex};
+        switching_stream = (!st.active_source.empty() && st.active_source != chosen) ||
+                           (st.running.load(std::memory_order_acquire) && st.active_rate != rate);
+        need_restart = !st.running.load(std::memory_order_acquire) ||
+                       st.subscribers.empty() ||
+                       switching_stream;
+        if (switching_stream && !st.subscribers.empty()) {
+          for (auto &sub : st.subscribers) {
+            if (sub.on_closed) {
+              replaced_close_cbs.push_back(std::move(sub.on_closed));
+            }
+          }
+          st.subscribers.clear();
+        }
+      }
+      if (need_restart) {
+        stop_worker_serialized(st);
+      }
 
-    const bool need_restart = !st.running.load(std::memory_order_acquire)
-                              || st.subscribers.empty()
-                              || st.active_source != chosen
-                              || st.active_rate != rate;
-    if (need_restart && st.worker.joinable()) {
-      stop_worker_locked(st);
+      std::lock_guard lg {st.mutex};
+      const uint64_t id = st.next_sub_id++;
+      st.subscribers.push_back(subscriber_entry_t {id, std::move(on_chunk), std::move(on_closed)});
+      st.active_source = chosen;
+      st.active_rate = rate;
+
+      if (need_restart) {
+        st.stop_requested.store(false, std::memory_order_release);
+        st.running.store(true, std::memory_order_release);
+        st.worker = std::thread(capture_worker, chosen, rate);
+      }
+
+      auto sub = std::make_shared<audio_subscription_t>();
+      sub->id = id;
+      sub->source_id = chosen;
+      sub->sample_rate = rate;
+      out_sub = std::move(sub);
     }
-
-    const uint64_t id = st.next_sub_id++;
-    st.subscribers.push_back(subscriber_entry_t {id, std::move(on_chunk), std::move(on_closed)});
-    st.active_source = chosen;
-    st.active_rate = rate;
-
-    if (need_restart) {
-      st.stop_requested.store(false, std::memory_order_release);
-      st.running.store(true, std::memory_order_release);
-      st.worker = std::thread(capture_worker, chosen, rate);
+    for (const auto &cb : replaced_close_cbs) {
+      cb();
     }
-
-    auto sub = std::make_shared<audio_subscription_t>();
-    sub->id = id;
-    sub->source_id = chosen;
-    sub->sample_rate = rate;
-    out_sub = std::move(sub);
     return open_status_t::ok;
 #endif
   }
@@ -550,17 +503,22 @@ namespace sunbeam::webcam_audio {
       return;
     }
     auto &st = state();
-    std::lock_guard lg {st.mutex};
-    auto &subs = st.subscribers;
-    subs.erase(
-      std::remove_if(subs.begin(), subs.end(), [&](const subscriber_entry_t &e) {
-        return e.id == sub->id;
-      }),
-      subs.end()
-    );
+    std::lock_guard life_lg {st.lifecycle_mutex};
+    bool should_stop = false;
+    {
+      std::lock_guard lg {st.mutex};
+      auto &subs = st.subscribers;
+      subs.erase(
+        std::remove_if(subs.begin(), subs.end(), [&](const subscriber_entry_t &e) {
+          return e.id == sub->id;
+        }),
+        subs.end()
+      );
+      should_stop = subs.empty();
+    }
 #ifdef __linux__
-    if (subs.empty() && st.worker.joinable()) {
-      stop_worker_locked(st);
+    if (should_stop) {
+      stop_worker_serialized(st);
     }
 #endif
   }

@@ -456,6 +456,7 @@ namespace sunbeam::webcam {
 #endif
 
     struct manager_state_t {
+      std::mutex lifecycle_mutex;  ///< Serializes capture thread open/join transitions without holding mutex across join().
       std::mutex mutex;
       config_t cfg {};
       uint64_t next_sub_id = 1;
@@ -475,20 +476,37 @@ namespace sunbeam::webcam {
       return instance;
     }
 
-    void join_capture_thread_locked(manager_state_t &mgr) {
-      mgr.stop_requested.store(true, std::memory_order_release);
-      if (mgr.capture_thread.joinable()) {
-        std::thread t = std::move(mgr.capture_thread);
-        if (t.get_id() == std::this_thread::get_id()) {
-          t.detach();
+    void join_capture_thread_serialized(manager_state_t &mgr) {
+      std::thread to_join;
+      {
+        std::lock_guard lg {mgr.mutex};
+        mgr.stop_requested.store(true, std::memory_order_release);
+        if (mgr.capture_thread.joinable()) {
+          to_join = std::move(mgr.capture_thread);
+        }
+      }
+      if (to_join.joinable()) {
+        if (to_join.get_id() == std::this_thread::get_id()) {
+          to_join.detach();
         } else {
-          mgr.mutex.unlock();
-          t.join();
-          mgr.mutex.lock();
+          to_join.join();
         }
       }
       mgr.running.store(false, std::memory_order_release);
+      std::lock_guard lg {mgr.mutex};
       mgr.active_device.clear();
+    }
+
+    std::vector<std::function<void()>> drain_subscribers_locked(manager_state_t &mgr) {
+      std::vector<std::function<void()>> close_cbs;
+      close_cbs.reserve(mgr.subscribers.size());
+      for (auto &[id, entry] : mgr.subscribers) {
+        if (entry.on_closed) {
+          close_cbs.push_back(std::move(entry.on_closed));
+        }
+      }
+      mgr.subscribers.clear();
+      return close_cbs;
     }
 
     void publish_frame(std::shared_ptr<const std::vector<uint8_t>> frame) {
@@ -789,6 +807,13 @@ namespace sunbeam::webcam {
     return elapsed_ms >= threshold;
   }
 
+  void latest_frame_mailbox_t::reserve_for_headers() {
+    std::lock_guard lg {mutex_};
+    if (!closed_) {
+      sending_ = true;
+    }
+  }
+
   bool latest_frame_mailbox_t::push(std::shared_ptr<const std::vector<uint8_t>> frame) {
     std::lock_guard lg {mutex_};
     if (closed_) {
@@ -853,15 +878,25 @@ namespace sunbeam::webcam {
 
   void set_config(const config_t &cfg) {
     auto &mgr = manager();
-    std::lock_guard lg {mgr.mutex};
-    const bool disabled_now = mgr.cfg.enabled && !cfg.enabled;
-    mgr.cfg = clamp_config(cfg);
-    if (disabled_now && !mgr.subscribers.empty()) {
-      for (auto &[id, entry] : mgr.subscribers) {
-        entry.handle->mailbox.close();
+    std::vector<std::function<void()>> close_cbs;
+    bool should_stop = false;
+    {
+      std::lock_guard life_lg {mgr.lifecycle_mutex};
+      {
+        std::lock_guard lg {mgr.mutex};
+        const bool disabled_now = mgr.cfg.enabled && !cfg.enabled;
+        mgr.cfg = clamp_config(cfg);
+        if (disabled_now) {
+          close_cbs = drain_subscribers_locked(mgr);
+          should_stop = true;
+        }
       }
-      mgr.subscribers.clear();
-      join_capture_thread_locked(mgr);
+      if (should_stop) {
+        join_capture_thread_serialized(mgr);
+      }
+    }
+    for (const auto &cb : close_cbs) {
+      cb();
     }
   }
 
@@ -946,39 +981,61 @@ namespace sunbeam::webcam {
     const int eff_h = std::min(clamp_max_height(params.max_height), clamp_max_height(cfg.max_height));
     const int eff_fps = std::min(clamp_fps(params.fps), clamp_fps(cfg.fps));
 
-    std::lock_guard lg {mgr.mutex};
-    // Re-open if no active stream, or if switching devices / quality.
-    const bool need_open = !mgr.running.load(std::memory_order_acquire) ||
-                           mgr.active_device != target_device ||
-                           (mgr.subscribers.empty()) ||
-                           (params.device_id != mgr.active_device && !params.device_id.empty());
-    if (need_open) {
-      join_capture_thread_locked(mgr);
-      auto dev = std::make_shared<opened_v4l2_t>();
-      const open_status_t st = open_v4l2_capture_with_retry(target_device, eff_h, eff_fps, *dev, out_err);
-      if (st != open_status_t::ok) {
-        return st;
+    std::vector<std::function<void()>> replaced_close_cbs;
+    {
+      std::lock_guard life_lg {mgr.lifecycle_mutex};
+      bool need_open = false;
+      bool switching_device = false;
+      {
+        std::lock_guard lg {mgr.mutex};
+        if (!mgr.cfg.enabled) {
+          out_err = "Webcam streaming is disabled on the host";
+          return open_status_t::disabled;
+        }
+        switching_device = !mgr.active_device.empty() && mgr.active_device != target_device;
+        need_open = !mgr.running.load(std::memory_order_acquire) ||
+                    switching_device ||
+                    mgr.subscribers.empty();
+        if (switching_device && !mgr.subscribers.empty()) {
+          replaced_close_cbs = drain_subscribers_locked(mgr);
+        }
       }
-      mgr.active_device = target_device;
-      mgr.active_max_height = eff_h;
-      mgr.active_fps = eff_fps;
-      mgr.latest_frame.reset();
-      mgr.stop_requested.store(false, std::memory_order_release);
-      mgr.running.store(true, std::memory_order_release);
-      mgr.capture_thread = std::thread([dev, target_device, eff_h, eff_fps]() {
-        capture_loop(dev, target_device, eff_h, eff_fps);
-      });
-    }
+      if (need_open) {
+        join_capture_thread_serialized(mgr);
+        auto dev = std::make_shared<opened_v4l2_t>();
+        const open_status_t st = open_v4l2_capture_with_retry(target_device, eff_h, eff_fps, *dev, out_err);
+        if (st != open_status_t::ok) {
+          for (const auto &cb : replaced_close_cbs) {
+            cb();
+          }
+          return st;
+        }
+        std::lock_guard lg {mgr.mutex};
+        mgr.active_device = target_device;
+        mgr.active_max_height = eff_h;
+        mgr.active_fps = eff_fps;
+        mgr.latest_frame.reset();
+        mgr.stop_requested.store(false, std::memory_order_release);
+        mgr.running.store(true, std::memory_order_release);
+        mgr.capture_thread = std::thread([dev, target_device, eff_h, eff_fps]() {
+          capture_loop(dev, target_device, eff_h, eff_fps);
+        });
+      }
 
-    auto sub = std::make_shared<stream_subscription_t>();
-    sub->id = mgr.next_sub_id++;
-    sub->device_id = mgr.active_device;
-    mgr.subscribers[sub->id] = subscriber_entry_t {
-      .handle = sub,
-      .on_frame = std::move(on_frame),
-      .on_closed = std::move(on_closed),
-    };
-    out_sub = sub;
+      std::lock_guard lg {mgr.mutex};
+      auto sub = std::make_shared<stream_subscription_t>();
+      sub->id = mgr.next_sub_id++;
+      sub->device_id = mgr.active_device;
+      mgr.subscribers[sub->id] = subscriber_entry_t {
+        .handle = sub,
+        .on_frame = std::move(on_frame),
+        .on_closed = std::move(on_closed),
+      };
+      out_sub = sub;
+    }
+    for (const auto &cb : replaced_close_cbs) {
+      cb();
+    }
     return open_status_t::ok;
 #endif
   }
@@ -988,10 +1045,15 @@ namespace sunbeam::webcam {
       return;
     }
     auto &mgr = manager();
-    std::lock_guard lg {mgr.mutex};
-    mgr.subscribers.erase(sub->id);
-    if (mgr.subscribers.empty()) {
-      join_capture_thread_locked(mgr);
+    std::lock_guard life_lg {mgr.lifecycle_mutex};
+    bool should_stop = false;
+    {
+      std::lock_guard lg {mgr.mutex};
+      mgr.subscribers.erase(sub->id);
+      should_stop = mgr.subscribers.empty();
+    }
+    if (should_stop) {
+      join_capture_thread_serialized(mgr);
     }
   }
 
@@ -1052,14 +1114,21 @@ namespace sunbeam::webcam {
   namespace testing {
     void reset() {
       auto &mgr = manager();
-      std::lock_guard lg {mgr.mutex};
-      for (auto &[id, entry] : mgr.subscribers) {
-        entry.handle->mailbox.close();
+      std::vector<std::function<void()>> close_cbs;
+      {
+        std::lock_guard life_lg {mgr.lifecycle_mutex};
+        {
+          std::lock_guard lg {mgr.mutex};
+          close_cbs = drain_subscribers_locked(mgr);
+        }
+        join_capture_thread_serialized(mgr);
+        std::lock_guard lg {mgr.mutex};
+        mgr.cfg = config_t {};
+        mgr.latest_frame.reset();
       }
-      mgr.subscribers.clear();
-      join_capture_thread_locked(mgr);
-      mgr.cfg = config_t {};
-      mgr.latest_frame.reset();
+      for (const auto &cb : close_cbs) {
+        cb();
+      }
     }
   }  // namespace testing
 #endif

@@ -12,7 +12,11 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
+
+// local includes
+#include "sunbeam_async_http_stream.h"
 
 namespace sunbeam::webcam_audio {
   constexpr int MIN_SAMPLE_RATE = 16000;
@@ -133,30 +137,31 @@ namespace sunbeam::webcam_audio {
    * @brief Cycle-free async PCM sender over Simple-Web-Server's non-blocking Response::send().
    */
   template<typename RespPtr, typename ErrorCode = std::error_code>
-  class pcm_stream_sender_t: public std::enable_shared_from_this<pcm_stream_sender_t<RespPtr, ErrorCode>> {
+  class pcm_stream_sender_t:
+      public sunbeam::media::async_http_stream_sender_t<
+        RespPtr,
+        audio_subscription_t,
+        pcm_stream_mailbox_t,
+        ErrorCode> {
+    using base_t = sunbeam::media::async_http_stream_sender_t<
+      RespPtr,
+      audio_subscription_t,
+      pcm_stream_mailbox_t,
+      ErrorCode>;
+
   public:
-    using unsubscribe_fn_t = std::function<void(const std::shared_ptr<audio_subscription_t> &)>;
+    using unsubscribe_fn_t = typename base_t::unsubscribe_fn_t;
 
     pcm_stream_sender_t(RespPtr resp, unsubscribe_fn_t on_unsubscribe):
-        resp_(std::move(resp)),
-        on_unsubscribe_(std::move(on_unsubscribe)) {}
-
-    void reserve_for_headers() {
-      mailbox_.reserve_for_headers();
-    }
-
-    void set_subscription(std::shared_ptr<audio_subscription_t> sub) {
-      std::lock_guard lg {state_mutex_};
-      sub_ = std::move(sub);
-    }
+        base_t(
+          std::move(resp),
+          std::move(on_unsubscribe),
+          [](const RespPtr &r, const std::shared_ptr<const std::vector<uint8_t>> &chunk) {
+            r->write(reinterpret_cast<const char *>(chunk->data()), static_cast<std::streamsize>(chunk->size()));
+          }
+        ) {}
 
     void start_headers(int sample_rate, const std::string &source_id) {
-      auto self = this->shared_from_this();
-      std::lock_guard lg {write_mutex_};
-      if (mailbox_.is_closed() || !resp_) {
-        return;
-      }
-      resp_->close_connection_after_response = true;
       const std::string header =
         "HTTP/1.1 200 OK\r\n"
         "Content-Type: application/octet-stream\r\n"
@@ -171,81 +176,12 @@ namespace sunbeam::webcam_audio {
         "Cache-Control: no-store, no-cache, must-revalidate, max-age=0\r\n"
         "Pragma: no-cache\r\n"
         "Connection: close\r\n\r\n";
-      resp_->write(header.data(), static_cast<std::streamsize>(header.size()));
-      resp_->send([self](const ErrorCode &ec) {
-        self->on_send_complete(ec);
-      });
+      this->start_headers_raw(header);
     }
 
     void on_chunk(std::shared_ptr<const std::vector<uint8_t>> chunk) {
-      if (!chunk || chunk->empty()) {
-        return;
-      }
-      if (mailbox_.push(std::move(chunk))) {
-        auto next = mailbox_.take_next_or_idle();
-        if (next && !next->empty()) {
-          send_chunk(next);
-        }
-      }
+      this->push_payload(std::move(chunk));
     }
-
-    void close_and_unsub() {
-      mailbox_.close();
-      std::shared_ptr<audio_subscription_t> sub_copy;
-      unsubscribe_fn_t unsub_cb;
-      {
-        std::lock_guard lg {state_mutex_};
-        sub_copy = std::move(sub_);
-        unsub_cb = on_unsubscribe_;
-      }
-      if (sub_copy && unsub_cb) {
-        unsub_cb(sub_copy);
-      }
-      std::lock_guard lg {write_mutex_};
-      resp_.reset();
-    }
-
-    bool is_closed() const {
-      return mailbox_.is_closed();
-    }
-
-    std::size_t dropped_count() const {
-      return mailbox_.dropped_count();
-    }
-
-  private:
-    void on_send_complete(const ErrorCode &ec) {
-      if (ec) {
-        close_and_unsub();
-        return;
-      }
-      auto next = mailbox_.take_next_or_idle();
-      if (next && !next->empty()) {
-        send_chunk(next);
-      }
-    }
-
-    void send_chunk(const std::shared_ptr<const std::vector<uint8_t>> &chunk) {
-      if (!chunk || chunk->empty() || mailbox_.is_closed()) {
-        return;
-      }
-      auto self = this->shared_from_this();
-      std::lock_guard lg {write_mutex_};
-      if (mailbox_.is_closed() || !resp_) {
-        return;
-      }
-      resp_->write(reinterpret_cast<const char *>(chunk->data()), static_cast<std::streamsize>(chunk->size()));
-      resp_->send([self](const ErrorCode &ec) {
-        self->on_send_complete(ec);
-      });
-    }
-
-    RespPtr resp_;
-    unsubscribe_fn_t on_unsubscribe_;
-    pcm_stream_mailbox_t mailbox_;
-    std::mutex state_mutex_;
-    std::shared_ptr<audio_subscription_t> sub_;
-    std::mutex write_mutex_;
   };
 
   /**
