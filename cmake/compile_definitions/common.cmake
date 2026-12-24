@@ -183,6 +183,8 @@ set(SUNSHINE_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/sunbeam_http.h"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_isolated_session.cpp"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_isolated_session.h"
+        "${CMAKE_SOURCE_DIR}/src/sunbeam_kwin_scripting.cpp"
+        "${CMAKE_SOURCE_DIR}/src/sunbeam_kwin_scripting.h"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_lifecycle.cpp"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_lifecycle.h"
         "${CMAKE_SOURCE_DIR}/src/sunbeam_monitor_mover.cpp"
