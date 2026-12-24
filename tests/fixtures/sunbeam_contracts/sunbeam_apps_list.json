@@ -1,0 +1,59 @@
+{
+  "sunbeam": true,
+  "schemaVersion": 1,
+  "canDiscover": true,
+  "canWrite": true,
+  "canCloseAppOnQuit": true,
+  "runningAppId": 204810,
+  "apps": [
+    {
+      "index": 0,
+      "id": 100100,
+      "name": "Desktop",
+      "image-path": "desktop.png",
+      "prep-cmd": [
+        {
+          "do": "xrandr --output HDMI-1 --mode 1920x1080",
+          "undo": "xrandr --output HDMI-1 --mode 1920x1200",
+          "elevated": false
+        }
+      ],
+      "exclude-global-prep-cmd": false,
+      "auto-detach": true,
+      "wait-all": true
+    },
+    {
+      "index": 1,
+      "id": 204810,
+      "name": "Balatro",
+      "detached": [
+        "setsid steam steam://rungameid/2379780"
+      ],
+      "image-path": "/home/test/.config/sunshine/covers/balatro_1234abcd.png",
+      "working-dir": "/home/test",
+      "output": "/tmp/balatro.log",
+      "exclude-global-prep-cmd": true,
+      "auto-detach": false,
+      "wait-all": true,
+      "exit-timeout": 12
+    },
+    {
+      "index": 2,
+      "id": 309920,
+      "name": "RetroArch",
+      "cmd": "/usr/bin/retroarch --fullscreen",
+      "working-dir": "/home/test/roms",
+      "prep-cmd": [
+        {
+          "do": "gamemoderun --check",
+          "undo": "true",
+          "elevated": true
+        }
+      ],
+      "auto-detach": true,
+      "wait-all": false,
+      "exit-timeout": 5,
+      "sunbeam-isolated": true
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "supported": true,
+  "enabled": true,
+  "defaultDevice": "/dev/video0",
+  "maxHeight": 720,
+  "fps": 24,
+  "activeViewers": 1,
+  "devices": [
+    {
+      "id": "/dev/video0",
+      "name": "Logitech BRIO 4K",
+      "nativeMjpeg": true,
+      "maxWidth": 1920,
+      "maxHeight": 1080
+    },
+    {
+      "id": "/dev/video2",
+      "name": "USB 2.0 Desk Camera",
+      "nativeMjpeg": false,
+      "maxWidth": 1280,
+      "maxHeight": 720
+    }
+  ]
+}

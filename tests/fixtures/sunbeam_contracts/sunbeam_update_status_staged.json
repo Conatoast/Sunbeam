@@ -1,0 +1,12 @@
+{
+  "sunbeam": true,
+  "version": "0.4.2",
+  "commit": "a1b2c3d4",
+  "bootId": "4218-1766600000000",
+  "staged": true,
+  "stagedVersion": "0.4.3",
+  "stagedCommit": "e5f6a7b8",
+  "stagedNotes": "Faster webcam negotiation and virtual display scale polish",
+  "stagedSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "stagedAt": "2026-12-24T20:00:00Z"
+}

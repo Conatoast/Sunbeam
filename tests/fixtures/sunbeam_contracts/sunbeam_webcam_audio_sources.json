@@ -1,0 +1,18 @@
+{
+  "supported": true,
+  "enabled": true,
+  "activeListeners": 1,
+  "defaultSource": "alsa_input.usb-Logitech_BRIO_12345678-03.mono-fallback",
+  "sources": [
+    {
+      "id": "alsa_input.usb-Logitech_BRIO_12345678-03.mono-fallback",
+      "name": "Logitech BRIO Microphone",
+      "usb": true
+    },
+    {
+      "id": "alsa_input.pci-0000_0b_00.4.analog-stereo",
+      "name": "Built-in Audio Analog Stereo",
+      "usb": false
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "sunbeam": true,
+  "schemaVersion": 1,
+  "diagnostics": {
+    "textInputLogging": true,
+    "remainingSeconds": 840,
+    "defaultTimeoutMinutes": 15
+  },
+  "effects": {
+    "cursorTeleport": true,
+    "windowTeleport": true,
+    "dualCursorMemory": true,
+    "cursorTeleportStyle": "moon_to_sun",
+    "windowTeleportStyle": "wind_powder",
+    "windowParticleDensity": "high",
+    "windowParticleDensityPercent": 215,
+    "windowParticleSizePercent": 85
+  },
+  "virtualDisplay": {
+    "supported": true,
+    "backend": "kwin",
+    "enabled": true,
+    "active": true,
+    "outputName": "Virtual-Stream",
+    "scaleMode": "150",
+    "effectiveScale": 1.5,
+    "graceSeconds": 60
+  },
+  "isolatedDesktop": {
+    "supported": true,
+    "running": true,
+    "activeStream": true,
+    "socketName": "wayland-sunbeam-1",
+    "graceSeconds": 300,
+    "clipboardSync": true,
+    "separateBrowserProfile": false,
+    "scaleMode": "125",
+    "effectiveScale": 1.25
+  },
+  "monitorMover": {
+    "supported": false,
+    "enabled": true,
+    "systemMenuCompanion": true
+  },
+  "webcam": {
+    "supported": true,
+    "enabled": true,
+    "defaultDevice": "/dev/video0",
+    "maxHeight": 720,
+    "fps": 24
+  }
+}
