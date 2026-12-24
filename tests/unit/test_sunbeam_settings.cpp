@@ -463,3 +463,61 @@ TEST(SunbeamSettingsTests, PatchesDualCursorMemoryAndIsolatedDesktopAndPersists)
   std::filesystem::remove(tmp_path, ec);
   sunbeam::settings::testing::reset();
 }
+
+TEST(SunbeamSettingsTests, MultiSectionPatchNotifiesOnceAndPersistsAtomically) {
+  sunbeam::settings::testing::reset();
+  const std::filesystem::path tmp_path = std::filesystem::temp_directory_path() / "sunbeam_batched_patch_test.json";
+  std::error_code ec;
+  std::filesystem::remove(tmp_path, ec);
+  sunbeam::settings::testing::set_settings_path_override(tmp_path);
+
+  int notify_count = 0;
+  sunbeam::settings::set_on_change_callback([&]() {
+    ++notify_count;
+  });
+
+  std::string out;
+  std::string err;
+  ASSERT_TRUE(sunbeam::settings::apply_patch_json(
+    R"({
+      "effects": {
+        "cursorTeleport": false,
+        "windowTeleport": false,
+        "dualCursorMemory": false,
+        "cursorTeleportStyle": "moon_to_sun",
+        "windowTeleportStyle": "wind_powder",
+        "windowParticleDensityPercent": 225,
+        "windowParticleSizePercent": 120
+      },
+      "virtualDisplay": {"enabled": false, "scaleMode": "150", "graceSeconds": 60},
+      "isolatedDesktop": {"graceSeconds": 120, "clipboardSync": false, "separateBrowserProfile": false, "scaleMode": "125"},
+      "monitorMover": {"enabled": false, "systemMenuCompanion": false},
+      "webcam": {"enabled": false, "defaultDevice": "/dev/video2", "maxHeight": 480, "fps": 15}
+    })",
+    out,
+    err
+  )) << err;
+
+  // Previously triggered up to 13 notifications and 11 disk writes; now fires exactly once.
+  EXPECT_EQ(notify_count, 1);
+
+  // Verify persisted file contains all 5 updated sections
+  sunbeam::settings::testing::reset();
+  sunbeam::settings::testing::set_settings_path_override(tmp_path);
+  sunbeam::settings::init();
+  EXPECT_FALSE(sunbeam::settings::cursor_teleport_fx_enabled());
+  EXPECT_FALSE(sunbeam::settings::window_teleport_fx_enabled());
+  EXPECT_FALSE(sunbeam::settings::dual_cursor_memory_enabled());
+  EXPECT_EQ(sunbeam::settings::window_particle_density_percent(), 225);
+  EXPECT_EQ(sunbeam::settings::window_particle_size_percent(), 120);
+  EXPECT_FALSE(sunbeam::settings::virtual_display_enabled());
+  EXPECT_EQ(sunbeam::settings::virtual_display_grace_seconds(), 60);
+  EXPECT_EQ(sunbeam::settings::isolated_desktop_config().grace_seconds, 120);
+  EXPECT_FALSE(sunbeam::settings::monitor_mover_enabled());
+  EXPECT_FALSE(sunbeam::settings::monitor_mover_system_menu_companion());
+  EXPECT_FALSE(sunbeam::settings::webcam_config().enabled);
+  EXPECT_EQ(sunbeam::settings::webcam_config().default_device, "/dev/video2");
+
+  std::filesystem::remove(tmp_path, ec);
+  sunbeam::settings::testing::reset();
+}

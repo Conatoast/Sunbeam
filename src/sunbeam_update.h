@@ -44,7 +44,12 @@ namespace sunbeam::update {
   std::filesystem::path state_dir();
 
   /**
-   * @brief Read and verify staged-update.json against the running executable.
+   * @brief Return the compiled/running Sunbeam version string without touching disk or hashing staged binaries.
+   */
+  std::string running_version();
+
+  /**
+   * @brief Read and verify staged-update.json against the running executable (cached by file mtime/size).
    */
   status_t check_status();
 
@@ -67,6 +72,7 @@ namespace sunbeam::update {
   namespace testing {
     void set_running_sha256(std::string sha256);
     void set_state_dir_override(std::filesystem::path dir);
+    std::uint64_t sha256_call_count();
     void reset();
   }  // namespace testing
 #endif
