@@ -37,6 +37,8 @@
 #include "logging.h"
 #include "process.h"
 #include "sunbeam_apps.h"
+#include "sunbeam_process_util.h"
+#include "sunbeam_steam_manifest.h"
 
 namespace fs = std::filesystem;
 
@@ -147,16 +149,6 @@ namespace sunbeam::apps {
       return dirs;
     }
 
-    std::vector<fs::path> default_steam_roots() {
-      std::vector<fs::path> dirs;
-      std::set<std::string> seen;
-      if (auto home = get_home_dir()) {
-        add_unique_dir(dirs, seen, fs::path(*home) / ".local/share/Steam");
-        add_unique_dir(dirs, seen, fs::path(*home) / ".steam/steam");
-      }
-      return dirs;
-    }
-
     bool read_file_bytes(const fs::path &p, std::string &out) {
       std::ifstream in(p, std::ios::binary | std::ios::ate);
       if (!in) {
@@ -207,39 +199,7 @@ namespace sunbeam::apps {
     }
 
     bool run_exec_quiet(const std::vector<std::string> &args) {
-#ifdef _WIN32
-      (void) args;
-      return false;
-#else
-      if (args.empty()) {
-        return false;
-      }
-      pid_t pid = fork();
-      if (pid < 0) {
-        return false;
-      }
-      if (pid == 0) {
-        int devnull = open("/dev/null", O_WRONLY);
-        if (devnull >= 0) {
-          dup2(devnull, STDOUT_FILENO);
-          dup2(devnull, STDERR_FILENO);
-          close(devnull);
-        }
-        std::vector<char *> argv;
-        argv.reserve(args.size() + 1);
-        for (const auto &a : args) {
-          argv.push_back(const_cast<char *>(a.c_str()));
-        }
-        argv.push_back(nullptr);
-        execvp(argv[0], argv.data());
-        _exit(127);
-      }
-      int status = 0;
-      if (waitpid(pid, &status, 0) < 0) {
-        return false;
-      }
-      return WIFEXITED(status) && WEXITSTATUS(status) == 0;
-#endif
+      return sunbeam::process_util::run_exec_quiet(args);
     }
 
     bool rasterize_svg_to_png(const fs::path &src, const fs::path &dst, int size_px) {
@@ -471,37 +431,6 @@ namespace sunbeam::apps {
       return apps_file_path.empty() ? config::stream.file_apps : apps_file_path;
     }
 
-    // Extract "key" "value" from Valve VDF / ACF lines.
-    std::optional<std::pair<std::string, std::string>> parse_vdf_kv(std::string_view line) {
-      std::vector<std::string> tokens;
-      std::size_t i = 0;
-      while (i < line.size() && tokens.size() < 2) {
-        while (i < line.size() && std::isspace(static_cast<unsigned char>(line[i]))) {
-          ++i;
-        }
-        if (i >= line.size() || line[i] != '"') {
-          return std::nullopt;
-        }
-        ++i;
-        std::string tok;
-        while (i < line.size() && line[i] != '"') {
-          if (line[i] == '\\' && i + 1 < line.size()) {
-            ++i;
-          }
-          tok.push_back(line[i++]);
-        }
-        if (i >= line.size() || line[i] != '"') {
-          return std::nullopt;
-        }
-        ++i;
-        tokens.push_back(std::move(tok));
-      }
-      if (tokens.size() == 2) {
-        return std::make_pair(std::move(tokens[0]), std::move(tokens[1]));
-      }
-      return std::nullopt;
-    }
-
     bool is_steam_runtime_or_tool(std::string_view name) {
       const std::string lower = to_lower_copy(name);
       return lower.rfind("proton ", 0) == 0 ||
@@ -685,21 +614,7 @@ namespace sunbeam::apps {
       std::set<std::string> seen_appids;
 
       for (const auto &steam_root : steam_roots) {
-        std::vector<fs::path> libraries;
-        std::set<std::string> seen_libs;
-        add_unique_dir(libraries, seen_libs, steam_root);
-
-        fs::path vdf = steam_root / "steamapps" / "libraryfolders.vdf";
-        std::ifstream vdf_in(vdf);
-        if (vdf_in) {
-          std::string line;
-          while (std::getline(vdf_in, line)) {
-            auto kv = parse_vdf_kv(line);
-            if (kv && to_lower_copy(kv->first) == "path") {
-              add_unique_dir(libraries, seen_libs, fs::path(kv->second));
-            }
-          }
-        }
+        const auto libraries = sunbeam::steam_manifest::find_steam_library_paths(steam_root);
 
         for (const auto &lib : libraries) {
           fs::path steamapps = lib / "steamapps";
@@ -715,25 +630,12 @@ namespace sunbeam::apps {
             if (fname.rfind("appmanifest_", 0) != 0 || entry.path().extension() != ".acf") {
               continue;
             }
-            std::ifstream acf_in(entry.path());
-            if (!acf_in) {
+            const auto manifest = sunbeam::steam_manifest::parse_app_manifest_acf_file(entry.path());
+            if (!manifest) {
               continue;
             }
-            std::string appid;
-            std::string name;
-            std::string line;
-            while (std::getline(acf_in, line)) {
-              auto kv = parse_vdf_kv(line);
-              if (!kv) {
-                continue;
-              }
-              const std::string k = to_lower_copy(kv->first);
-              if (k == "appid" && appid.empty()) {
-                appid = kv->second;
-              } else if (k == "name" && name.empty()) {
-                name = kv->second;
-              }
-            }
+            const std::string &appid = manifest->appid;
+            const std::string &name = manifest->name;
             if (appid.empty() || name.empty() || is_steam_runtime_or_tool(name)) {
               continue;
             }
@@ -1069,7 +971,7 @@ namespace sunbeam::apps {
   std::string discover_apps_json(const discover_options_t &opts) {
     const auto desktop_dirs = opts.desktop_dirs.empty() ? default_desktop_dirs() : opts.desktop_dirs;
     const auto icon_dirs = opts.icon_dirs.empty() ? default_icon_dirs() : opts.icon_dirs;
-    const auto steam_roots = opts.steam_roots.empty() ? default_steam_roots() : opts.steam_roots;
+    const auto steam_roots = opts.steam_roots.empty() ? sunbeam::steam_manifest::default_steam_roots() : opts.steam_roots;
 
     std::vector<discovered_entry_t> items;
     std::unordered_map<std::string, fs::path> icon_map;

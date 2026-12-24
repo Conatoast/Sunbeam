@@ -37,6 +37,7 @@
 // local includes
 #include "logging.h"
 #include "sunbeam_cursor_fx.h"
+#include "sunbeam_dbus_host.h"
 #include "sunbeam_kwin_scripting.h"
 #include "sunbeam_window_poof_qsb.h"
 
@@ -1889,16 +1890,9 @@ QtObject {
       bool desk_fi_failed = false;
 #endif
 
-      // Worker-owned KWin/GDBus state
-      GDBusConnection *dbus_conn = nullptr;
-      GDBusNodeInfo *introspection = nullptr;
-      GMainContext *main_ctx = nullptr;
-      GMainLoop *main_loop = nullptr;
-      std::thread loop_thread;
-      bool loop_started = false;
-      guint registration_id = 0;
-      std::string unique_bus_name;
-      bool dbus_warned = false;
+      // Worker-owned KWin/GDBus state (shared session bus & loop hosted by sunbeam::dbus_host)
+      GDBusConnection *dbus_conn = nullptr;  // borrowed from sunbeam::dbus_host
+      sunbeam::dbus_host::registration_t dbus_reg;
       int loaded_script_id = -1;
       std::string loaded_output;
       style_t loaded_style = style_t::sun_to_moon;
@@ -2095,19 +2089,7 @@ QtObject {
       if (!has_graphical_session()) {
         return nullptr;
       }
-      GError *err = nullptr;
-      st.dbus_conn = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, &err);
-      if (!st.dbus_conn) {
-        if (!st.dbus_warned) {
-          BOOST_LOG(warning) << "Sunbeam cursor FX: failed to connect to session D-Bus: "
-                             << (err ? err->message : "unknown error");
-          st.dbus_warned = true;
-        }
-        if (err) {
-          g_error_free(err);
-        }
-        return nullptr;
-      }
+      st.dbus_conn = sunbeam::dbus_host::session_connection("Sunbeam cursor FX");
       return st.dbus_conn;
     }
 
@@ -2310,86 +2292,21 @@ QtObject {
     };
 
     void ensure_dbus_service(runtime_state_t &st) {
-      if (!st.dbus_conn) {
+      if (!st.dbus_conn || st.dbus_reg) {
         return;
       }
-      if (!st.introspection) {
-        GError *err = nullptr;
-        st.introspection = g_dbus_node_info_new_for_xml(DBUS_INTROSPECTION_XML, &err);
-        if (!st.introspection || !st.introspection->interfaces || !st.introspection->interfaces[0]) {
-          if (err) {
-            g_error_free(err);
-          }
-          return;
-        }
-      }
-      if (!st.main_ctx) {
-        st.main_ctx = g_main_context_new();
-      }
-      if (!st.main_loop) {
-        st.main_loop = g_main_loop_new(st.main_ctx, FALSE);
-      }
-      if (st.registration_id == 0) {
-        g_main_context_push_thread_default(st.main_ctx);
-        GError *err = nullptr;
-        st.registration_id = g_dbus_connection_register_object(
-          st.dbus_conn,
-          DBUS_PATH,
-          st.introspection->interfaces[0],
-          &k_dbus_vtable,
-          nullptr,
-          nullptr,
-          &err
-        );
-        g_main_context_pop_thread_default(st.main_ctx);
-        if (st.registration_id == 0) {
-          BOOST_LOG(warning) << "Sunbeam cursor FX: failed to register D-Bus object: "
-                             << (err ? err->message : "unknown error");
-          if (err) {
-            g_error_free(err);
-          }
-          return;
-        }
-      }
-      const gchar *unique = g_dbus_connection_get_unique_name(st.dbus_conn);
-      st.unique_bus_name = unique ? std::string(unique) : std::string {};
-      if (!st.loop_started && !st.unique_bus_name.empty()) {
-        GMainContext *ctx = st.main_ctx;
-        GMainLoop *loop = st.main_loop;
-        st.loop_thread = std::thread([ctx, loop]() {
-          g_main_context_push_thread_default(ctx);
-          g_main_loop_run(loop);
-          g_main_context_pop_thread_default(ctx);
-        });
-        st.loop_started = true;
-      }
+      st.dbus_reg = sunbeam::dbus_host::register_object(
+        DBUS_PATH,
+        DBUS_INTROSPECTION_XML,
+        &k_dbus_vtable,
+        nullptr,
+        nullptr,
+        "Sunbeam cursor FX"
+      );
     }
 
     void teardown_dbus_service(runtime_state_t &st) {
-      if (st.main_loop) {
-        g_main_loop_quit(st.main_loop);
-      }
-      if (st.loop_thread.joinable()) {
-        st.loop_thread.join();
-      }
-      st.loop_started = false;
-      if (st.dbus_conn && st.registration_id != 0) {
-        g_dbus_connection_unregister_object(st.dbus_conn, st.registration_id);
-        st.registration_id = 0;
-      }
-      if (st.main_loop) {
-        g_main_loop_unref(st.main_loop);
-        st.main_loop = nullptr;
-      }
-      if (st.main_ctx) {
-        g_main_context_unref(st.main_ctx);
-        st.main_ctx = nullptr;
-      }
-      if (st.introspection) {
-        g_dbus_node_info_unref(st.introspection);
-        st.introspection = nullptr;
-      }
-      st.unique_bus_name.clear();
+      sunbeam::dbus_host::unregister_object(st.dbus_reg);
     }
 
     void load_for_output(
@@ -2423,7 +2340,7 @@ QtObject {
       params.cursor_enabled = cursor_enabled;
       params.window_enabled = window_enabled;
       params.dual_cursor_enabled = dual_cursor_enabled;
-      params.dbus_service = st.unique_bus_name;
+      params.dbus_service = st.dbus_reg.unique_bus_name;
       const std::string qml = generate_kwin_qml_script(params);
       const std::string path = write_temp_qml(st, qml);
       if (path.empty()) {
@@ -2533,10 +2450,7 @@ QtObject {
 #ifdef SUNSHINE_BUILD_KWIN
       close_desk_fake_input(st);
 #endif
-      if (st.dbus_conn) {
-        g_object_unref(st.dbus_conn);
-        st.dbus_conn = nullptr;
-      }
+      st.dbus_conn = nullptr;
     }
   }  // namespace
 

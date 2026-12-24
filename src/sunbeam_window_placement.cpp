@@ -41,7 +41,9 @@
 
 // local includes
 #include "logging.h"
+#include "sunbeam_dbus_host.h"
 #include "sunbeam_kwin_scripting.h"
+#include "sunbeam_steam_manifest.h"
 #include "sunbeam_window_placement.h"
 
 namespace fs = std::filesystem;
@@ -128,112 +130,15 @@ namespace sunbeam::window_placement {
       return std::nullopt;
     }
 
-    std::optional<std::pair<std::string, std::string>> parse_vdf_kv(std::string_view line) {
-      auto read_quoted = [&](std::size_t &pos) -> std::optional<std::string> {
-        while (pos < line.size() && std::isspace(static_cast<unsigned char>(line[pos]))) {
-          ++pos;
-        }
-        if (pos >= line.size() || line[pos] != '"') {
-          return std::nullopt;
-        }
-        ++pos;
-        std::string out;
-        while (pos < line.size()) {
-          const char c = line[pos++];
-          if (c == '\\' && pos < line.size()) {
-            out.push_back(line[pos++]);
-          } else if (c == '"') {
-            return out;
-          } else {
-            out.push_back(c);
-          }
-        }
-        return std::nullopt;
-      };
-
-      std::size_t pos = 0;
-      auto k = read_quoted(pos);
-      if (!k) {
-        return std::nullopt;
-      }
-      auto v = read_quoted(pos);
-      if (!v) {
-        return std::nullopt;
-      }
-      return std::make_pair(std::move(*k), std::move(*v));
-    }
-
-    void add_unique_dir(std::vector<fs::path> &out, std::set<std::string> &seen, const fs::path &p) {
-      std::error_code ec;
-      if (!fs::is_directory(p, ec)) {
-        return;
-      }
-      fs::path norm = fs::weakly_canonical(p, ec);
-      const std::string key = ec ? p.string() : norm.string();
-      if (seen.insert(key).second) {
-        out.push_back(ec ? p : norm);
-      }
-    }
-
-    std::vector<fs::path> default_steam_roots() {
-      std::vector<fs::path> dirs;
-      std::set<std::string> seen;
-      if (const char *home = std::getenv("HOME"); home && home[0] != '\0') {
-        add_unique_dir(dirs, seen, fs::path(home) / ".local/share/Steam");
-        add_unique_dir(dirs, seen, fs::path(home) / ".steam/steam");
-      }
-      return dirs;
-    }
-
     void resolve_steam_manifest(
       const std::string &appid,
       const steam_lookup_options_t &opts,
       std::string &out_install_dir,
       std::string &out_manifest_name
     ) {
-      if (appid.empty()) {
-        return;
-      }
-      const auto steam_roots = opts.steam_roots.empty() ? default_steam_roots() : opts.steam_roots;
-      for (const auto &steam_root : steam_roots) {
-        std::vector<fs::path> libraries;
-        std::set<std::string> seen_libs;
-        add_unique_dir(libraries, seen_libs, steam_root);
-
-        std::ifstream vdf_in(steam_root / "steamapps" / "libraryfolders.vdf");
-        if (vdf_in) {
-          std::string line;
-          while (std::getline(vdf_in, line)) {
-            auto kv = parse_vdf_kv(line);
-            if (kv && to_lower_copy(kv->first) == "path") {
-              add_unique_dir(libraries, seen_libs, fs::path(kv->second));
-            }
-          }
-        }
-
-        for (const auto &lib : libraries) {
-          const fs::path acf = lib / "steamapps" / ("appmanifest_" + appid + ".acf");
-          std::ifstream acf_in(acf);
-          if (!acf_in) {
-            continue;
-          }
-          std::string line;
-          while (std::getline(acf_in, line)) {
-            auto kv = parse_vdf_kv(line);
-            if (!kv) {
-              continue;
-            }
-            const std::string key = to_lower_copy(kv->first);
-            if (key == "installdir" && out_install_dir.empty()) {
-              out_install_dir = kv->second;
-            } else if (key == "name" && out_manifest_name.empty()) {
-              out_manifest_name = kv->second;
-            }
-          }
-          if (!out_install_dir.empty() || !out_manifest_name.empty()) {
-            return;
-          }
-        }
+      if (const auto manifest = sunbeam::steam_manifest::resolve_app_manifest(appid, opts.steam_roots)) {
+        out_install_dir = manifest->install_dir;
+        out_manifest_name = manifest->name;
       }
     }
 
@@ -1581,16 +1486,8 @@ namespace sunbeam::window_placement {
       std::mutex mutex;
       std::condition_variable scan_cv;
 
-      GDBusConnection *dbus_conn = nullptr;
-      GDBusNodeInfo *introspection = nullptr;
-      guint registration_id = 0;
-      GMainContext *main_ctx = nullptr;
-      GMainLoop *main_loop = nullptr;
-      std::thread loop_thread;
-      bool loop_started = false;
-      bool dbus_warned = false;
+      sunbeam::dbus_host::registration_t dbus_reg;
 
-      std::string unique_bus_name;
       std::string active_scan_id;
       launch_spec_t active_spec;
       bool has_active_spec = false;
@@ -1859,95 +1756,45 @@ namespace sunbeam::window_placement {
 
     bool ensure_dbus_started(std::string &out_bus_name) {
       auto &st = rt();
-      std::lock_guard lg {st.mutex};
-      if (st.loop_started && st.dbus_conn && st.registration_id > 0) {
-        out_bus_name = st.unique_bus_name;
-        return true;
-      }
-
-      if (!st.dbus_conn) {
-        GError *err = nullptr;
-        st.dbus_conn = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, &err);
-        if (!st.dbus_conn) {
-          if (!st.dbus_warned) {
-            BOOST_LOG(info) << "Sunbeam window placement: session D-Bus unavailable: " << (err ? err->message : "unknown error");
-            st.dbus_warned = true;
-          }
-          if (err) {
-            g_error_free(err);
-          }
-          return false;
+      {
+        std::lock_guard lg {st.mutex};
+        if (st.dbus_reg) {
+          out_bus_name = st.dbus_reg.unique_bus_name;
+          return true;
         }
       }
 
-      if (!st.introspection) {
-        GError *err = nullptr;
-        st.introspection = g_dbus_node_info_new_for_xml(DBUS_INTROSPECTION_XML, &err);
-        if (!st.introspection || !st.introspection->interfaces || !st.introspection->interfaces[0]) {
-          if (err) {
-            g_error_free(err);
-          }
-          return false;
-        }
-      }
-
-      if (!st.main_ctx) {
-        st.main_ctx = g_main_context_new();
-      }
-      if (!st.main_loop) {
-        st.main_loop = g_main_loop_new(st.main_ctx, FALSE);
-      }
-
-      if (st.registration_id == 0) {
-        g_main_context_push_thread_default(st.main_ctx);
-        GError *err = nullptr;
-        st.registration_id = g_dbus_connection_register_object(
-          st.dbus_conn,
-          DBUS_PATH,
-          st.introspection->interfaces[0],
-          &k_vtable,
-          nullptr,
-          nullptr,
-          &err
-        );
-        g_main_context_pop_thread_default(st.main_ctx);
-        if (st.registration_id == 0) {
-          if (!st.dbus_warned) {
-            BOOST_LOG(warning) << "Sunbeam window placement: failed to register D-Bus object: " << (err ? err->message : "unknown error");
-            st.dbus_warned = true;
-          }
-          if (err) {
-            g_error_free(err);
-          }
-          return false;
-        }
-      }
-
-      const gchar *unique = g_dbus_connection_get_unique_name(st.dbus_conn);
-      st.unique_bus_name = unique ? std::string(unique) : std::string {};
-      if (st.unique_bus_name.empty()) {
+      auto reg = sunbeam::dbus_host::register_object(
+        DBUS_PATH,
+        DBUS_INTROSPECTION_XML,
+        &k_vtable,
+        nullptr,
+        nullptr,
+        "Sunbeam window placement"
+      );
+      if (!reg) {
         return false;
       }
 
-      if (!st.loop_started) {
-        GMainContext *ctx = st.main_ctx;
-        GMainLoop *loop = st.main_loop;
-        st.loop_thread = std::thread([ctx, loop]() {
-          g_main_context_push_thread_default(ctx);
-          g_main_loop_run(loop);
-          g_main_context_pop_thread_default(ctx);
-        });
-        st.loop_started = true;
+      bool duplicate = false;
+      {
+        std::lock_guard lg {st.mutex};
+        if (st.dbus_reg) {
+          out_bus_name = st.dbus_reg.unique_bus_name;
+          duplicate = true;
+        } else {
+          st.dbus_reg = std::move(reg);
+          out_bus_name = st.dbus_reg.unique_bus_name;
+        }
       }
-
-      out_bus_name = st.unique_bus_name;
+      if (duplicate) {
+        sunbeam::dbus_host::unregister_object(reg);
+      }
       return true;
     }
 
     GDBusConnection *get_dbus_conn() {
-      auto &st = rt();
-      std::lock_guard lg {st.mutex};
-      return st.dbus_conn;
+      return sunbeam::dbus_host::session_connection("Sunbeam window placement");
     }
 
     void kwin_unload_script(GDBusConnection *conn, const char *plugin_name = KWIN_PLUGIN_NAME) {
@@ -2097,6 +1944,7 @@ namespace sunbeam::window_placement {
     int script_id = -1;
     std::string script_path;
     GDBusConnection *conn = nullptr;
+    bool has_dbus = false;
     {
       std::lock_guard lg {st.mutex};
       st.has_active_spec = false;
@@ -2110,9 +1958,13 @@ namespace sunbeam::window_placement {
       st.active_script_id = -1;
       script_path = std::move(st.active_script_path);
       st.active_script_path.clear();
-      conn = st.dbus_conn;
+      has_dbus = static_cast<bool>(st.dbus_reg);
     }
     st.scan_cv.notify_all();
+
+    if (has_dbus && (!script_path.empty() || script_id >= 0)) {
+      conn = get_dbus_conn();
+    }
 
     if (conn) {
       if (script_id >= 0) {
@@ -2263,58 +2115,13 @@ namespace sunbeam::window_placement {
   void shutdown() {
     stop();
     auto &st = rt();
-    GMainLoop *loop = nullptr;
-    GMainContext *ctx = nullptr;
-    std::thread thread;
-    GDBusConnection *conn = nullptr;
-    GDBusNodeInfo *introspection = nullptr;
-    guint reg_id = 0;
+    sunbeam::dbus_host::registration_t reg;
     {
       std::lock_guard lg {st.mutex};
-      reg_id = st.registration_id;
-      st.registration_id = 0;
-      loop = st.main_loop;
-      st.main_loop = nullptr;
-      ctx = st.main_ctx;
-      st.main_ctx = nullptr;
-      if (st.loop_started) {
-        thread = std::move(st.loop_thread);
-        st.loop_started = false;
-      }
-      conn = st.dbus_conn;
-      st.dbus_conn = nullptr;
-      introspection = st.introspection;
-      st.introspection = nullptr;
+      reg = std::move(st.dbus_reg);
+      st.dbus_reg = {};
     }
-
-    if (conn && reg_id > 0) {
-      g_dbus_connection_unregister_object(conn, reg_id);
-    }
-    if (loop && ctx) {
-      g_main_context_invoke(
-        ctx,
-        [](gpointer data) -> gboolean {
-          g_main_loop_quit(static_cast<GMainLoop *>(data));
-          return G_SOURCE_REMOVE;
-        },
-        loop
-      );
-    }
-    if (thread.joinable()) {
-      thread.join();
-    }
-    if (loop) {
-      g_main_loop_unref(loop);
-    }
-    if (ctx) {
-      g_main_context_unref(ctx);
-    }
-    if (introspection) {
-      g_dbus_node_info_unref(introspection);
-    }
-    if (conn) {
-      g_object_unref(conn);
-    }
+    sunbeam::dbus_host::unregister_object(reg);
   }
 #else
   existing_route_result_t prepare_and_route_existing(

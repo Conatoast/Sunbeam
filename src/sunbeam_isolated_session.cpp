@@ -8,6 +8,9 @@
 #include "sunbeam_isolated_session.h"
 
 #include "logging.h"
+#include "sunbeam_grace_timer.h"
+#include "sunbeam_kscreen.h"
+#include "sunbeam_process_util.h"
 
 // standard includes
 #include <algorithm>
@@ -108,12 +111,7 @@ namespace sunbeam::isolated_session {
       std::function<void()> on_state_change;
 
       // Grace timer coordination
-      std::condition_variable timer_cv;
-      bool timer_armed = false;
-      uint64_t timer_generation = 0;
-      std::chrono::steady_clock::time_point timer_deadline {};
-      bool timer_stop = false;
-      std::thread timer_thread;
+      sunbeam::grace_timer_t grace_timer;
 
 #ifdef SUNSHINE_BUILD_KWIN
       pid_t session_pgid = -1;
@@ -486,105 +484,18 @@ namespace sunbeam::isolated_session {
       }
     }
 
-    struct cmd_result_t {
-      int exit_code = -1;
-      std::string output;
-    };
-
-    cmd_result_t run_exec_capture_on_display(const std::string &wl_display, const std::vector<std::string> &args) {
-      cmd_result_t result;
-      if (args.empty()) {
-        return result;
-      }
-      int pipefd[2] {-1, -1};
-      if (pipe2(pipefd, O_CLOEXEC) != 0) {
-        return result;
-      }
-      const pid_t pid = fork();
-      if (pid < 0) {
-        close(pipefd[0]);
-        close(pipefd[1]);
-        return result;
-      }
-      if (pid == 0) {
-        if (!wl_display.empty()) {
-          setenv("WAYLAND_DISPLAY", wl_display.c_str(), 1);
-        }
-        dup2(pipefd[1], STDOUT_FILENO);
-        dup2(pipefd[1], STDERR_FILENO);
-        close(pipefd[0]);
-        close(pipefd[1]);
-        std::vector<char *> argv;
-        argv.reserve(args.size() + 1);
-        for (const auto &a : args) {
-          argv.push_back(const_cast<char *>(a.c_str()));
-        }
-        argv.push_back(nullptr);
-        execvp(argv[0], argv.data());
-        _exit(127);
-      }
-      close(pipefd[1]);
-      std::array<char, 4096> buf {};
-      ssize_t n = 0;
-      while ((n = read(pipefd[0], buf.data(), buf.size())) > 0) {
-        result.output.append(buf.data(), static_cast<std::size_t>(n));
-      }
-      close(pipefd[0]);
-      int status = 0;
-      while (waitpid(pid, &status, 0) < 0) {
-        if (errno != EINTR) {
-          return result;
-        }
-      }
-      if (WIFEXITED(status)) {
-        result.exit_code = WEXITSTATUS(status);
-      }
-      return result;
-    }
-
-    std::string find_first_kscreen_output(std::string_view kscreen_output) {
-      const std::string clean = sunbeam::virtual_display::strip_ansi_escapes(kscreen_output);
-      std::size_t pos = 0;
-      while (pos < clean.size()) {
-        std::size_t nl = clean.find('\n', pos);
-        if (nl == std::string::npos) {
-          nl = clean.size();
-        }
-        const std::string_view line(clean.data() + pos, nl - pos);
-        pos = nl + 1;
-        if (line.rfind("Output:", 0) == 0) {
-          std::stringstream ss {std::string(line)};
-          std::string tok;
-          while (ss >> tok) {
-            if (tok.rfind("Virtual-", 0) == 0) {
-              return tok;
-            }
-          }
-        }
-      }
-      return "Virtual-1";
-    }
-
     void configure_isolated_output(int width, int height, double scale) {
-      const auto out_info = run_exec_capture_on_display(DEFAULT_SOCKET_NAME, {"kscreen-doctor", "-o"});
-      const std::string out_name = find_first_kscreen_output(out_info.output);
-      std::string mode_id = sunbeam::virtual_display::parse_kscreen_mode_id(out_info.output, out_name, width, height);
-      if (mode_id.empty()) {
-        const std::string add_cmd = std::format("output.{}.addCustomMode.{}.{}.60000.full", out_name, width, height);
-        (void) run_exec_capture_on_display(DEFAULT_SOCKET_NAME, {"kscreen-doctor", add_cmd});
-        const auto updated = run_exec_capture_on_display(DEFAULT_SOCKET_NAME, {"kscreen-doctor", "-o"});
-        mode_id = sunbeam::virtual_display::parse_kscreen_mode_id(updated.output, out_name, width, height);
-      }
-      if (!mode_id.empty()) {
-        const std::string mode_cmd = std::format("output.{}.mode.{}", out_name, mode_id);
-        (void) run_exec_capture_on_display(DEFAULT_SOCKET_NAME, {"kscreen-doctor", mode_cmd});
-      }
-      const std::string scale_cmd = std::format(
-        "output.{}.scale.{}",
+      const auto out_info = sunbeam::kscreen::query_outputs(DEFAULT_SOCKET_NAME);
+      const std::string out_name = sunbeam::kscreen::find_first_virtual_output(out_info.output);
+      sunbeam::kscreen::configure_mode_and_scale(
         out_name,
-        sunbeam::virtual_display::format_scale_arg(scale)
+        width,
+        height,
+        scale,
+        DEFAULT_SOCKET_NAME,
+        nullptr,
+        out_info.output
       );
-      (void) run_exec_capture_on_display(DEFAULT_SOCKET_NAME, {"kscreen-doctor", scale_cmd});
     }
 
     struct probe_ctx_t {
@@ -818,37 +729,6 @@ namespace sunbeam::isolated_session {
       fs::remove(sock, ec);
       fs::remove(sock.string() + ".lock", ec);
       notify_state_changed();
-    }
-
-    void timer_loop() {
-      auto &st = state();
-      while (true) {
-        bool do_teardown = false;
-        {
-          std::unique_lock lk {st.mutex};
-          st.timer_cv.wait(lk, [&st]() {
-            return st.timer_stop || st.timer_armed;
-          });
-          if (st.timer_stop) {
-            return;
-          }
-          const auto gen = st.timer_generation;
-          const auto deadline = st.timer_deadline;
-          st.timer_cv.wait_until(lk, deadline, [&st, gen]() {
-            return st.timer_stop || !st.timer_armed || st.timer_generation != gen;
-          });
-          if (st.timer_stop) {
-            return;
-          }
-          if (st.timer_armed && st.timer_generation == gen && !st.fast_active_stream.load(std::memory_order_acquire)) {
-            st.timer_armed = false;
-            do_teardown = true;
-          }
-        }
-        if (do_teardown) {
-          teardown_session_now();
-        }
-      }
     }
 
     void flush_input_locked(runtime_state_t &st) {
@@ -1199,9 +1079,6 @@ namespace sunbeam::isolated_session {
       st.started = true;
       sep_profile = st.config.separate_browser_profile;
 #ifdef SUNSHINE_BUILD_KWIN
-      st.timer_stop = false;
-      st.timer_armed = false;
-      st.timer_thread = std::thread(timer_loop);
       need_env = true;
 #endif
     }
@@ -1218,7 +1095,6 @@ namespace sunbeam::isolated_session {
 
   void stop() {
 #ifdef SUNSHINE_BUILD_KWIN
-    std::thread timer_to_join;
     {
       auto &st = state();
       std::lock_guard lg {st.mutex};
@@ -1227,15 +1103,8 @@ namespace sunbeam::isolated_session {
       }
       st.started = false;
       st.fast_active_stream.store(false, std::memory_order_release);
-      st.timer_stop = true;
-      st.timer_armed = false;
-      ++st.timer_generation;
-      st.timer_cv.notify_all();
-      timer_to_join = std::move(st.timer_thread);
     }
-    if (timer_to_join.joinable()) {
-      timer_to_join.join();
-    }
+    state().grace_timer.stop();
     teardown_session_now();
 #else
     std::lock_guard lg {state().mutex};
@@ -1386,9 +1255,7 @@ namespace sunbeam::isolated_session {
       auto &st = state();
       std::lock_guard lg {st.mutex};
       cfg = st.config;
-      st.timer_armed = false;
-      ++st.timer_generation;
-      st.timer_cv.notify_all();
+      st.grace_timer.cancel();
       st.last_width = eff_w;
       st.last_height = eff_h;
       const double eff_scale = sunbeam::virtual_display::resolve_scale_factor(cfg.scale_mode, eff_w, eff_h);
@@ -1538,16 +1405,16 @@ namespace sunbeam::isolated_session {
       }
       grace = st.config.grace_seconds;
       if (force_close || grace == 0) {
-        st.timer_armed = false;
-        ++st.timer_generation;
+        st.grace_timer.cancel();
         teardown_now = true;
       } else if (grace < 0) {
         BOOST_LOG(info) << "Sunbeam isolated session: keeping headless session alive in background";
       } else {
-        st.timer_armed = true;
-        ++st.timer_generation;
-        st.timer_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(grace);
-        st.timer_cv.notify_all();
+        st.grace_timer.schedule(std::chrono::seconds(grace), []() {
+          if (!state().fast_active_stream.load(std::memory_order_acquire)) {
+            teardown_session_now();
+          }
+        });
         BOOST_LOG(info) << "Sunbeam isolated session: stopping headless session in " << grace << "s unless resumed";
       }
     }
@@ -1566,8 +1433,7 @@ namespace sunbeam::isolated_session {
     {
       auto &st = state();
       std::lock_guard lg {st.mutex};
-      st.timer_armed = false;
-      ++st.timer_generation;
+      st.grace_timer.cancel();
       st.fast_active_stream.store(false, std::memory_order_release);
     }
     teardown_session_now();
@@ -1787,8 +1653,7 @@ namespace sunbeam::isolated_session {
       state().effective_scale = 1.0;
       state().logical_width.store(1920, std::memory_order_release);
       state().logical_height.store(1080, std::memory_order_release);
-      state().timer_armed = false;
-      ++state().timer_generation;
+      state().grace_timer.cancel();
       state().supported_override.reset();
       state().running_override.reset();
       state().active_stream_override.reset();

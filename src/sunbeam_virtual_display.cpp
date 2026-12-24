@@ -7,6 +7,9 @@
 #include "sunbeam_virtual_display.h"
 
 #include "logging.h"
+#include "sunbeam_grace_timer.h"
+#include "sunbeam_kscreen.h"
+#include "sunbeam_process_util.h"
 
 // standard includes
 #include <algorithm>
@@ -65,12 +68,7 @@ namespace sunbeam::virtual_display {
       std::function<void()> on_state_change;
 
       // Grace timer coordination
-      std::condition_variable timer_cv;
-      bool timer_armed = false;
-      uint64_t timer_generation = 0;
-      std::chrono::steady_clock::time_point timer_deadline {};
-      bool timer_stop = false;
-      std::thread timer_thread;
+      sunbeam::grace_timer_t grace_timer;
 
 #ifdef SUNSHINE_BUILD_KWIN
       std::mutex wayland_mutex;
@@ -131,83 +129,7 @@ namespace sunbeam::virtual_display {
       return it != haystack.end();
     }
 
-    bool token_matches_output_name(std::string_view line, std::string_view output_name) {
-      if (output_name.empty()) {
-        return false;
-      }
-      std::size_t pos = 0;
-      while (pos < line.size()) {
-        while (pos < line.size() && std::isspace(static_cast<unsigned char>(line[pos]))) {
-          ++pos;
-        }
-        std::size_t end = pos;
-        while (end < line.size() && !std::isspace(static_cast<unsigned char>(line[end]))) {
-          ++end;
-        }
-        if (line.substr(pos, end - pos) == output_name) {
-          return true;
-        }
-        pos = end;
-      }
-      return false;
-    }
-
 #ifdef SUNSHINE_BUILD_KWIN
-    struct cmd_result_t {
-      int exit_code = -1;
-      std::string output;
-    };
-
-    cmd_result_t run_exec_capture(const std::vector<std::string> &args) {
-      cmd_result_t result;
-      if (args.empty()) {
-        return result;
-      }
-      int pipefd[2] {-1, -1};
-      if (pipe2(pipefd, O_CLOEXEC) != 0) {
-        return result;
-      }
-      const pid_t pid = fork();
-      if (pid < 0) {
-        close(pipefd[0]);
-        close(pipefd[1]);
-        return result;
-      }
-      if (pid == 0) {
-        dup2(pipefd[1], STDOUT_FILENO);
-        dup2(pipefd[1], STDERR_FILENO);
-        close(pipefd[0]);
-        close(pipefd[1]);
-        std::vector<char *> argv;
-        argv.reserve(args.size() + 1);
-        for (const auto &a : args) {
-          argv.push_back(const_cast<char *>(a.c_str()));
-        }
-        argv.push_back(nullptr);
-        execvp(argv[0], argv.data());
-        _exit(127);
-      }
-
-      close(pipefd[1]);
-      std::array<char, 4096> buf {};
-      ssize_t n = 0;
-      while ((n = read(pipefd[0], buf.data(), buf.size())) > 0) {
-        result.output.append(buf.data(), static_cast<std::size_t>(n));
-      }
-      close(pipefd[0]);
-
-      int status = 0;
-      while (waitpid(pid, &status, 0) < 0) {
-        if (errno != EINTR) {
-          return result;
-        }
-      }
-      if (WIFEXITED(status)) {
-        result.exit_code = WEXITSTATUS(status);
-      }
-      return result;
-    }
-
     bool read_file_trimmed(const std::filesystem::path &p, std::string &out) {
       std::ifstream in(p);
       if (!in) {
@@ -503,51 +425,18 @@ namespace sunbeam::virtual_display {
     }
 
     bool apply_kscreen_scale_only(const std::string &out_name, double scale) {
-      const std::string scale_arg = format_scale_arg(scale);
-      const auto res = run_exec_capture({"kscreen-doctor", std::format("output.{}.scale.{}", out_name, scale_arg)});
-      if (res.exit_code != 0) {
-        BOOST_LOG(warning) << "Sunbeam virtual display: failed to set scale " << scale_arg
-                           << " on [" << out_name << "]: " << res.output;
-        return false;
-      }
-      BOOST_LOG(info) << "Sunbeam virtual display: applied scale " << scale_arg << " on [" << out_name << "]";
-      return true;
+      return sunbeam::kscreen::apply_scale(out_name, scale, {}, "Sunbeam virtual display");
     }
 
     bool configure_kscreen_mode_and_scale(const std::string &out_name, int width, int height, double scale) {
-      auto kscreen_info = run_exec_capture({"kscreen-doctor", "-o"});
-      std::string mode_id = parse_kscreen_mode_id(kscreen_info.output, out_name, width, height);
-      if (mode_id.empty()) {
-        const auto add_res = run_exec_capture({
-          "kscreen-doctor",
-          std::format("output.{}.addCustomMode.{}.{}.60000.full", out_name, width, height),
-        });
-        if (add_res.exit_code != 0) {
-          BOOST_LOG(warning) << "Sunbeam virtual display: addCustomMode failed for "
-                             << width << "x" << height << ": " << add_res.output;
-        }
-        kscreen_info = run_exec_capture({"kscreen-doctor", "-o"});
-        mode_id = parse_kscreen_mode_id(kscreen_info.output, out_name, width, height);
-      }
-
-      if (!mode_id.empty()) {
-        const auto mode_res = run_exec_capture({
-          "kscreen-doctor",
-          std::format("output.{}.mode.{}", out_name, mode_id),
-        });
-        if (mode_res.exit_code == 0) {
-          BOOST_LOG(info) << "Sunbeam virtual display: set [" << out_name << "] to "
-                          << width << "x" << height << " (mode " << mode_id << ")";
-        } else {
-          BOOST_LOG(warning) << "Sunbeam virtual display: failed to set mode " << mode_id
-                             << " on [" << out_name << "]: " << mode_res.output;
-        }
-      } else {
-        BOOST_LOG(warning) << "Sunbeam virtual display: no mode found for " << width << "x" << height
-                           << " on [" << out_name << "]";
-      }
-
-      return apply_kscreen_scale_only(out_name, scale);
+      return sunbeam::kscreen::configure_mode_and_scale(
+        out_name,
+        width,
+        height,
+        scale,
+        {},
+        "Sunbeam virtual display"
+      );
     }
 
     void teardown_virtual_output_now() {
@@ -967,38 +856,6 @@ namespace sunbeam::virtual_display {
       }
     }
 #endif
-
-    void timer_loop() {
-      auto &st = state();
-      while (true) {
-        uint64_t fired_gen = 0;
-        {
-          std::unique_lock ul {st.mutex};
-          st.timer_cv.wait(ul, [&st]() {
-            return st.timer_stop || st.timer_armed;
-          });
-          if (st.timer_stop) {
-            return;
-          }
-          const auto deadline = st.timer_deadline;
-          const uint64_t gen = st.timer_generation;
-          const bool cancelled = st.timer_cv.wait_until(ul, deadline, [&st, gen]() {
-            return st.timer_stop || !st.timer_armed || st.timer_generation != gen;
-          });
-          if (st.timer_stop) {
-            return;
-          }
-          if (cancelled || !st.timer_armed || st.timer_generation != gen) {
-            continue;
-          }
-          st.timer_armed = false;
-          fired_gen = gen;
-        }
-        (void) fired_gen;
-        BOOST_LOG(info) << "Sunbeam virtual display: grace period expired; removing virtual output";
-        teardown_virtual_output_now();
-      }
-    }
   }  // namespace
 
   std::string_view backend_to_string(backend_t backend) {
@@ -1082,14 +939,7 @@ namespace sunbeam::virtual_display {
   }
 
   std::string format_scale_arg(double scale) {
-    std::string s = std::format("{:.2f}", scale);
-    while (!s.empty() && s.back() == '0') {
-      s.pop_back();
-    }
-    if (!s.empty() && s.back() == '.') {
-      s.pop_back();
-    }
-    return s.empty() ? "1" : s;
+    return sunbeam::kscreen::format_scale_arg(scale);
   }
 
   int dpi_scale_percent_from_factor(double scale) {
@@ -1211,108 +1061,15 @@ namespace sunbeam::virtual_display {
   }
 
   std::string strip_ansi_escapes(std::string_view input) {
-    std::string out;
-    out.reserve(input.size());
-    std::size_t i = 0;
-    while (i < input.size()) {
-      if (input[i] == '\x1b' && i + 1 < input.size() && input[i + 1] == '[') {
-        i += 2;
-        while (i < input.size()) {
-          const char c = input[i++];
-          if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
-            break;
-          }
-        }
-        continue;
-      }
-      out.push_back(input[i++]);
-    }
-    return out;
+    return sunbeam::kscreen::strip_ansi_escapes(input);
   }
 
   bool output_exists_in_kscreen(std::string_view kscreen_output, std::string_view output_name) {
-    if (output_name.empty()) {
-      return false;
-    }
-    const std::string clean = strip_ansi_escapes(kscreen_output);
-    std::size_t pos = 0;
-    while (pos < clean.size()) {
-      const std::size_t nl = clean.find('\n', pos);
-      const std::string_view line = (nl == std::string::npos)
-                                      ? std::string_view(clean).substr(pos)
-                                      : std::string_view(clean).substr(pos, nl - pos);
-      if (line.starts_with("Output:") && token_matches_output_name(line, output_name)) {
-        return true;
-      }
-      if (nl == std::string::npos) {
-        break;
-      }
-      pos = nl + 1;
-    }
-    return false;
+    return sunbeam::kscreen::output_exists(kscreen_output, output_name);
   }
 
   std::string parse_kscreen_mode_id(std::string_view kscreen_output, std::string_view output_name, int width, int height) {
-    if (output_name.empty() || width <= 0 || height <= 0) {
-      return {};
-    }
-    const std::string clean = strip_ansi_escapes(kscreen_output);
-    bool in_target_output = false;
-    std::size_t pos = 0;
-    while (pos < clean.size()) {
-      const std::size_t nl = clean.find('\n', pos);
-      const std::string_view line = (nl == std::string::npos)
-                                      ? std::string_view(clean).substr(pos)
-                                      : std::string_view(clean).substr(pos, nl - pos);
-      if (line.starts_with("Output:")) {
-        in_target_output = token_matches_output_name(line, output_name);
-      } else if (in_target_output) {
-        const std::size_t modes_pos = line.find("Modes:");
-        if (modes_pos != std::string_view::npos) {
-          std::string_view rest = line.substr(modes_pos + 6);
-          std::size_t t = 0;
-          while (t < rest.size()) {
-            while (t < rest.size() && std::isspace(static_cast<unsigned char>(rest[t]))) {
-              ++t;
-            }
-            std::size_t tend = t;
-            while (tend < rest.size() && !std::isspace(static_cast<unsigned char>(rest[tend]))) {
-              ++tend;
-            }
-            const std::string_view tok = rest.substr(t, tend - t);
-            t = tend;
-
-            const std::size_t colon = tok.find(':');
-            const std::size_t x_pos = (colon != std::string_view::npos) ? tok.find('x', colon + 1) : std::string_view::npos;
-            const std::size_t at_pos = (x_pos != std::string_view::npos) ? tok.find('@', x_pos + 1) : std::string_view::npos;
-            if (colon == std::string_view::npos || x_pos == std::string_view::npos || at_pos == std::string_view::npos) {
-              continue;
-            }
-
-            const std::string id_str(tok.substr(0, colon));
-            const std::string w_str(tok.substr(colon + 1, x_pos - colon - 1));
-            const std::string h_str(tok.substr(x_pos + 1, at_pos - x_pos - 1));
-
-            char *w_end = nullptr;
-            char *h_end = nullptr;
-            const long mw = std::strtol(w_str.c_str(), &w_end, 10);
-            const long mh = std::strtol(h_str.c_str(), &h_end, 10);
-            if (w_end != w_str.c_str() && *w_end == '\0' && h_end != h_str.c_str() && *h_end == '\0') {
-              const long dw = mw - width;
-              if (mh == height && dw * dw <= 64) {
-                return id_str;
-              }
-            }
-          }
-          return {};
-        }
-      }
-      if (nl == std::string::npos) {
-        break;
-      }
-      pos = nl + 1;
-    }
-    return {};
+    return sunbeam::kscreen::parse_mode_id(kscreen_output, output_name, width, height);
   }
 
   backend_t active_backend() {
@@ -1409,8 +1166,7 @@ namespace sunbeam::virtual_display {
       }
 
       if (became_disabled && st.active && !st.session_active) {
-        st.timer_armed = false;
-        ++st.timer_generation;
+        st.grace_timer.cancel();
         should_teardown_idle = true;
       }
     }
@@ -1483,15 +1239,11 @@ namespace sunbeam::virtual_display {
       return;
     }
     st.started = true;
-    st.timer_stop = false;
-    st.timer_armed = false;
-    st.timer_thread = std::thread(timer_loop);
     BOOST_LOG(info) << "Sunbeam virtual display: initialized (supported=" << (is_supported() ? "yes" : "no")
                     << " backend=" << backend_to_string(active_backend()) << ")";
   }
 
   void stop() {
-    std::thread timer_to_join;
     {
       auto &st = state();
       std::lock_guard lg {st.mutex};
@@ -1500,15 +1252,8 @@ namespace sunbeam::virtual_display {
       }
       st.started = false;
       st.session_active = false;
-      st.timer_stop = true;
-      st.timer_armed = false;
-      ++st.timer_generation;
-      st.timer_cv.notify_all();
-      timer_to_join = std::move(st.timer_thread);
     }
-    if (timer_to_join.joinable()) {
-      timer_to_join.join();
-    }
+    state().grace_timer.stop();
     teardown_virtual_output_now();
   }
 
@@ -1525,9 +1270,7 @@ namespace sunbeam::virtual_display {
       std::lock_guard lg {st.mutex};
       cfg = st.config;
       // Cancel any pending grace teardown immediately
-      st.timer_armed = false;
-      ++st.timer_generation;
-      st.timer_cv.notify_all();
+      st.grace_timer.cancel();
 
       if (!cfg.enabled) {
         st.session_active = false;
@@ -1559,7 +1302,7 @@ namespace sunbeam::virtual_display {
 
     stop_legacy_stream_screen_helper();
 
-    const auto existing = run_exec_capture({"kscreen-doctor", "-o"});
+    const auto existing = sunbeam::kscreen::query_outputs();
     bool reusing = false;
     {
       std::lock_guard wlg {state().wayland_mutex};
@@ -1583,7 +1326,7 @@ namespace sunbeam::virtual_display {
           BOOST_LOG(warning) << "Sunbeam virtual display: holder exited before [" << out_name << "] appeared";
           break;
         }
-        const auto poll_out = run_exec_capture({"kscreen-doctor", "-o"});
+        const auto poll_out = sunbeam::kscreen::query_outputs();
         if (output_exists_in_kscreen(poll_out.output, out_name)) {
           appeared = true;
           break;
@@ -1740,14 +1483,19 @@ namespace sunbeam::virtual_display {
         return;
       }
       if (grace == 0) {
-        st.timer_armed = false;
-        ++st.timer_generation;
+        st.grace_timer.cancel();
         teardown_now = true;
       } else {
-        st.timer_armed = true;
-        ++st.timer_generation;
-        st.timer_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(grace);
-        st.timer_cv.notify_all();
+        st.grace_timer.schedule(std::chrono::seconds(grace), []() {
+          {
+            std::lock_guard lg {state().mutex};
+            if (state().session_active) {
+              return;
+            }
+          }
+          BOOST_LOG(info) << "Sunbeam virtual display: grace period expired; removing virtual output";
+          teardown_virtual_output_now();
+        });
         BOOST_LOG(info) << "Sunbeam virtual display: session stopped; removing virtual output in " << grace << "s unless a stream starts";
       }
     }
@@ -1778,8 +1526,7 @@ namespace sunbeam::virtual_display {
       state().last_refresh_rate = 60;
       state().effective_scale = 1.0;
       state().active_device_name.clear();
-      state().timer_armed = false;
-      ++state().timer_generation;
+      state().grace_timer.cancel();
       state().supported_override.reset();
       state().active_override.reset();
       state().on_state_change = nullptr;
