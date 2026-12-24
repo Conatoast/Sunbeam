@@ -37,6 +37,7 @@
 // local includes
 #include "logging.h"
 #include "sunbeam_cursor_fx.h"
+#include "sunbeam_kwin_scripting.h"
 #include "sunbeam_window_poof_qsb.h"
 
 namespace fs = std::filesystem;
@@ -1868,12 +1869,14 @@ QtObject {
       std::atomic<bool> fast_enabled {true};
       std::atomic<bool> fast_window_enabled {true};
       std::atomic<bool> fast_dual_cursor_enabled {true};
+      std::atomic<bool> fast_session_active {false};
       std::atomic<int> fast_style {static_cast<int>(style_t::sun_to_moon)};
       std::atomic<int> fast_window_style {static_cast<int>(window_style_t::curl_dust)};
       std::atomic<int> fast_window_density_percent {DEFAULT_WINDOW_DENSITY_PERCENT};
       std::atomic<int> fast_window_particle_size_percent {DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT};
 
-      // Dual Cursor Memory state (guarded by mutex)
+      // Dual Cursor Memory state (guarded by dedicated dual_cursor_mutex to keep 1000Hz input off KWin reconcile mutex)
+      std::mutex dual_cursor_mutex;
       dual_cursor_state_t dual_cursor {};
       desk_warp_callback_t desk_warp_cb;
 
@@ -2070,119 +2073,19 @@ QtObject {
     }
 
     void kwin_unload_script(GDBusConnection *conn) {
-      if (!conn) {
-        return;
-      }
-      GError *err = nullptr;
-      GVariant *reply = g_dbus_connection_call_sync(
-        conn,
-        "org.kde.KWin",
-        "/Scripting",
-        "org.kde.kwin.Scripting",
-        "unloadScript",
-        g_variant_new("(s)", KWIN_PLUGIN_NAME),
-        G_VARIANT_TYPE("(b)"),
-        G_DBUS_CALL_FLAGS_NONE,
-        500,
-        nullptr,
-        &err
-      );
-      if (reply) {
-        g_variant_unref(reply);
-      }
-      if (err) {
-        g_error_free(err);
-      }
+      sunbeam::kwin_scripting::unload_script(conn, KWIN_PLUGIN_NAME);
     }
 
     void kwin_stop_script(GDBusConnection *conn, int script_id) {
-      if (!conn || script_id < 0) {
-        return;
-      }
-      const std::string path = "/Scripting/Script" + std::to_string(script_id);
-      GError *err = nullptr;
-      GVariant *reply = g_dbus_connection_call_sync(
-        conn,
-        "org.kde.KWin",
-        path.c_str(),
-        "org.kde.kwin.Script",
-        "stop",
-        nullptr,
-        nullptr,
-        G_DBUS_CALL_FLAGS_NONE,
-        300,
-        nullptr,
-        &err
-      );
-      if (reply) {
-        g_variant_unref(reply);
-      }
-      if (err) {
-        g_error_free(err);
-      }
+      sunbeam::kwin_scripting::stop_script(conn, script_id);
     }
 
     int kwin_load_declarative_script(GDBusConnection *conn, const std::string &script_path) {
-      if (!conn) {
-        return -1;
-      }
-      GError *err = nullptr;
-      GVariant *reply = g_dbus_connection_call_sync(
-        conn,
-        "org.kde.KWin",
-        "/Scripting",
-        "org.kde.kwin.Scripting",
-        "loadDeclarativeScript",
-        g_variant_new("(ss)", script_path.c_str(), KWIN_PLUGIN_NAME),
-        G_VARIANT_TYPE("(i)"),
-        G_DBUS_CALL_FLAGS_NONE,
-        1000,
-        nullptr,
-        &err
-      );
-      if (!reply) {
-        BOOST_LOG(warning) << "Sunbeam cursor FX: KWin loadDeclarativeScript failed: "
-                           << (err ? err->message : "unknown error");
-        if (err) {
-          g_error_free(err);
-        }
-        return -1;
-      }
-      gint32 script_id = -1;
-      g_variant_get(reply, "(i)", &script_id);
-      g_variant_unref(reply);
-      return static_cast<int>(script_id);
+      return sunbeam::kwin_scripting::load_declarative_script(conn, script_path, KWIN_PLUGIN_NAME, "Sunbeam cursor FX");
     }
 
     bool kwin_run_script(GDBusConnection *conn, int script_id) {
-      if (!conn || script_id < 0) {
-        return false;
-      }
-      const std::string path = "/Scripting/Script" + std::to_string(script_id);
-      GError *err = nullptr;
-      GVariant *reply = g_dbus_connection_call_sync(
-        conn,
-        "org.kde.KWin",
-        path.c_str(),
-        "org.kde.kwin.Script",
-        "run",
-        nullptr,
-        nullptr,
-        G_DBUS_CALL_FLAGS_NONE,
-        1000,
-        nullptr,
-        &err
-      );
-      if (!reply) {
-        BOOST_LOG(warning) << "Sunbeam cursor FX: KWin script run failed: "
-                           << (err ? err->message : "unknown error");
-        if (err) {
-          g_error_free(err);
-        }
-        return false;
-      }
-      g_variant_unref(reply);
-      return true;
+      return sunbeam::kwin_scripting::run_script(conn, script_id, "Sunbeam cursor FX");
     }
 
     GDBusConnection *ensure_dbus_conn(runtime_state_t &st) {
@@ -2368,7 +2271,7 @@ QtObject {
       dual_cursor_state_t::snap_event_t snap;
       rect_t desktop_rect {dx, dy, dw, dh};
       {
-        std::lock_guard lg {st.mutex};
+        std::lock_guard lg {st.dual_cursor_mutex};
         snap = st.dual_cursor.on_kwin_cursor_moved(
           steady_now_ms(),
           screen ? std::string_view(screen) : std::string_view {},
@@ -2678,8 +2581,12 @@ QtObject {
       if (!st.session_active || st.desired_output != output_name) {
         st.desired_output.assign(output_name);
         st.session_active = true;
-        st.dual_cursor.reset_session(output_name);
-        st.dual_cursor.enabled = st.dual_cursor_enabled;
+        st.fast_session_active.store(true, std::memory_order_release);
+        {
+          std::lock_guard dclg {st.dual_cursor_mutex};
+          st.dual_cursor.reset_session(output_name);
+          st.dual_cursor.enabled = st.dual_cursor_enabled;
+        }
         st.reconcile_dirty = true;
         changed = true;
       }
@@ -2696,8 +2603,12 @@ QtObject {
       std::lock_guard lg {st.mutex};
       if (st.session_active || !st.desired_output.empty()) {
         st.session_active = false;
+        st.fast_session_active.store(false, std::memory_order_release);
         st.desired_output.clear();
-        st.dual_cursor.reset_session({});
+        {
+          std::lock_guard dclg {st.dual_cursor_mutex};
+          st.dual_cursor.reset_session({});
+        }
         st.reconcile_dirty = true;
         changed = true;
       }
@@ -2756,7 +2667,10 @@ QtObject {
       std::lock_guard lg {st.mutex};
       if (st.dual_cursor_enabled != enabled) {
         st.dual_cursor_enabled = enabled;
-        st.dual_cursor.enabled = enabled;
+        {
+          std::lock_guard dclg {st.dual_cursor_mutex};
+          st.dual_cursor.enabled = enabled;
+        }
         st.fast_dual_cursor_enabled.store(enabled, std::memory_order_release);
         st.reconcile_dirty = true;
         changed = true;
@@ -2778,19 +2692,19 @@ QtObject {
 
   void notify_stream_pointer_abs(double global_x, double global_y) {
     auto &st = rt();
-    std::lock_guard lg {st.mutex};
-    if (!st.session_active) {
+    if (!st.fast_session_active.load(std::memory_order_acquire)) {
       return;
     }
+    std::lock_guard lg {st.dual_cursor_mutex};
     (void) st.dual_cursor.on_stream_input(steady_now_ms(), point_t {global_x, global_y});
   }
 
   std::optional<point_t> notify_stream_pointer_activity() {
     auto &st = rt();
-    std::lock_guard lg {st.mutex};
-    if (!st.session_active) {
+    if (!st.fast_session_active.load(std::memory_order_acquire)) {
       return std::nullopt;
     }
+    std::lock_guard lg {st.dual_cursor_mutex};
     return st.dual_cursor.on_stream_input(steady_now_ms(), std::nullopt);
   }
 

@@ -69,9 +69,8 @@ namespace sunbeam::text_input {
       double display_scale = 1.0;
       std::uint16_t seq = 0;
 
-      bool has_abs_pointer = false;
-      int abs_pointer_x = 0;
-      int abs_pointer_y = 0;
+      std::atomic<bool> has_abs_pointer {false};
+      std::atomic<std::uint64_t> abs_pointer_xy {0};  ///< Packed (uint32_t(x) << 32) | uint32_t(y) for lock-free 1000Hz updates
       std::chrono::steady_clock::time_point click_press_at {};
       std::chrono::steady_clock::time_point click_release_at {};
 
@@ -1250,11 +1249,12 @@ namespace sunbeam::text_input {
       {
         std::lock_guard lg {st.mutex};
         in.display_height = st.display_height;
-        if (st.has_abs_pointer) {
-          in.has_abs_pointer = true;
-          in.abs_pointer_x = st.abs_pointer_x;
-          in.abs_pointer_y = st.abs_pointer_y;
-        }
+      }
+      if (st.has_abs_pointer.load(std::memory_order_acquire)) {
+        const std::uint64_t packed = st.abs_pointer_xy.load(std::memory_order_relaxed);
+        in.has_abs_pointer = true;
+        in.abs_pointer_x = static_cast<int>(static_cast<std::int32_t>(packed >> 32));
+        in.abs_pointer_y = static_cast<int>(static_cast<std::int32_t>(packed & 0xFFFFFFFFu));
       }
 
   #ifdef SUNSHINE_BUILD_X11
@@ -2011,16 +2011,14 @@ namespace sunbeam::text_input {
 
   void notify_pointer_abs(int x, int y) {
     auto &st = state();
-    std::lock_guard lg {st.mutex};
-    st.has_abs_pointer = true;
-    st.abs_pointer_x = x;
-    st.abs_pointer_y = y;
+    const std::uint64_t packed = (static_cast<std::uint64_t>(static_cast<std::uint32_t>(static_cast<std::int32_t>(x))) << 32) |
+                                 static_cast<std::uint32_t>(static_cast<std::int32_t>(y));
+    st.abs_pointer_xy.store(packed, std::memory_order_relaxed);
+    st.has_abs_pointer.store(true, std::memory_order_release);
   }
 
   void notify_pointer_rel() {
-    auto &st = state();
-    std::lock_guard lg {st.mutex};
-    st.has_abs_pointer = false;
+    state().has_abs_pointer.store(false, std::memory_order_release);
   }
 
   void notify_left_click_press() {
@@ -2147,9 +2145,8 @@ namespace sunbeam::text_input {
       st.display_height = 0;
       st.display_scale = 1.0;
       st.seq = 0;
-      st.has_abs_pointer = false;
-      st.abs_pointer_x = 0;
-      st.abs_pointer_y = 0;
+      st.has_abs_pointer.store(false, std::memory_order_release);
+      st.abs_pointer_xy.store(0, std::memory_order_relaxed);
       st.click_press_at = {};
       st.click_release_at = {};
       st.sender = {};

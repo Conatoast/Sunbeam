@@ -41,6 +41,7 @@
 
 // local includes
 #include "logging.h"
+#include "sunbeam_kwin_scripting.h"
 #include "sunbeam_window_placement.h"
 
 namespace fs = std::filesystem;
@@ -1950,140 +1951,26 @@ namespace sunbeam::window_placement {
     }
 
     void kwin_unload_script(GDBusConnection *conn, const char *plugin_name = KWIN_PLUGIN_NAME) {
-      if (!conn) {
-        return;
-      }
-      GError *err = nullptr;
-      GVariant *reply = g_dbus_connection_call_sync(
-        conn,
-        "org.kde.KWin",
-        "/Scripting",
-        "org.kde.kwin.Scripting",
-        "unloadScript",
-        g_variant_new("(s)", plugin_name),
-        G_VARIANT_TYPE("(b)"),
-        G_DBUS_CALL_FLAGS_NONE,
-        500,
-        nullptr,
-        &err
-      );
-      if (reply) {
-        g_variant_unref(reply);
-      }
-      if (err) {
-        g_error_free(err);
-      }
+      sunbeam::kwin_scripting::unload_script(conn, plugin_name);
     }
 
     void kwin_stop_script(GDBusConnection *conn, int script_id) {
-      if (!conn || script_id < 0) {
-        return;
-      }
-      const std::string path = "/Scripting/Script" + std::to_string(script_id);
-      GError *err = nullptr;
-      GVariant *reply = g_dbus_connection_call_sync(
-        conn,
-        "org.kde.KWin",
-        path.c_str(),
-        "org.kde.kwin.Script",
-        "stop",
-        nullptr,
-        nullptr,
-        G_DBUS_CALL_FLAGS_NONE,
-        300,
-        nullptr,
-        &err
-      );
-      if (reply) {
-        g_variant_unref(reply);
-      }
-      if (err) {
-        g_error_free(err);
-      }
+      sunbeam::kwin_scripting::stop_script(conn, script_id);
     }
 
     int kwin_load_script(GDBusConnection *conn, const std::string &script_path, const char *plugin_name = KWIN_PLUGIN_NAME) {
-      if (!conn) {
-        return -1;
-      }
-      GError *err = nullptr;
-      GVariant *reply = g_dbus_connection_call_sync(
-        conn,
-        "org.kde.KWin",
-        "/Scripting",
-        "org.kde.kwin.Scripting",
-        "loadScript",
-        g_variant_new("(ss)", script_path.c_str(), plugin_name),
-        G_VARIANT_TYPE("(i)"),
-        G_DBUS_CALL_FLAGS_NONE,
-        1000,
-        nullptr,
-        &err
-      );
-      if (!reply) {
-        BOOST_LOG(warning) << "Sunbeam window placement: KWin loadScript failed: " << (err ? err->message : "unknown error");
-        if (err) {
-          g_error_free(err);
-        }
-        return -1;
-      }
-      gint32 script_id = -1;
-      g_variant_get(reply, "(i)", &script_id);
-      g_variant_unref(reply);
-      return static_cast<int>(script_id);
+      return sunbeam::kwin_scripting::load_script(conn, script_path, plugin_name, "Sunbeam window placement");
     }
 
     bool kwin_run_script(GDBusConnection *conn, int script_id) {
-      if (!conn || script_id < 0) {
-        return false;
-      }
-      const std::string path = "/Scripting/Script" + std::to_string(script_id);
-      GError *err = nullptr;
-      GVariant *reply = g_dbus_connection_call_sync(
-        conn,
-        "org.kde.KWin",
-        path.c_str(),
-        "org.kde.kwin.Script",
-        "run",
-        nullptr,
-        nullptr,
-        G_DBUS_CALL_FLAGS_NONE,
-        1000,
-        nullptr,
-        &err
-      );
-      if (!reply) {
-        BOOST_LOG(warning) << "Sunbeam window placement: KWin script run failed: " << (err ? err->message : "unknown error");
-        if (err) {
-          g_error_free(err);
-        }
-        return false;
-      }
-      g_variant_unref(reply);
-      return true;
+      return sunbeam::kwin_scripting::run_script(conn, script_id, "Sunbeam window placement");
     }
 
     std::string write_temp_script(const std::string &content, const char *prefix = "sunbeam-window-placement-") {
       const char *runtime_dir = std::getenv("XDG_RUNTIME_DIR");
       const fs::path dir = (runtime_dir && runtime_dir[0] != '\0') ? fs::path(runtime_dir) : fs::temp_directory_path();
       const fs::path path = dir / (std::string(prefix) + std::to_string(getpid()) + ".js");
-      const int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
-      if (fd < 0) {
-        return {};
-      }
-      const char *ptr = content.data();
-      std::size_t rem = content.size();
-      while (rem > 0) {
-        const ssize_t written = write(fd, ptr, rem);
-        if (written <= 0) {
-          close(fd);
-          return {};
-        }
-        ptr += written;
-        rem -= static_cast<std::size_t>(written);
-      }
-      close(fd);
-      return path.string();
+      return sunbeam::kwin_scripting::write_secure_file(path.string(), content.data(), content.size()) ? path.string() : std::string {};
     }
   }  // namespace
 
