@@ -26,9 +26,11 @@
 // local includes
 #include "logging.h"
 #include "sunbeam_cursor_fx.h"
+#include "sunbeam_diagnostics.h"
 #include "sunbeam_isolated_session.h"
 #include "sunbeam_monitor_mover.h"
 #include "sunbeam_settings.h"
+#include "sunbeam_state_store.h"
 #include "sunbeam_virtual_display.h"
 #include "sunbeam_webcam.h"
 
@@ -38,10 +40,6 @@ namespace sunbeam::settings {
   namespace {
     struct settings_state_t {
       std::mutex mutex;
-      bool text_input_logging = false;
-      bool has_expiry = false;
-      std::chrono::steady_clock::time_point expires_at {};
-      std::atomic<bool> fast_text_input_logging {false};
       bool cursor_teleport_fx = true;
       std::atomic<bool> fast_cursor_teleport_fx {true};
       bool window_teleport_fx = true;
@@ -65,7 +63,6 @@ namespace sunbeam::settings {
       bool monitor_mover_system_menu_companion = true;
       std::function<void()> on_change_cb;
 #ifdef SUNSHINE_TESTS
-      testing::clock_fn clock_override = nullptr;
       fs::path settings_path_override;
 #endif
     };
@@ -80,35 +77,14 @@ namespace sunbeam::settings {
       return st.settings_path_override;
 #else
       (void) st;
-      if (const char *env = std::getenv("SUNBEAM_STATE_DIR"); env && env[0] != '\0') {
-        return fs::path(env) / "settings.json";
-      }
-#ifdef _WIN32
-      if (const char *local_app_data = std::getenv("LOCALAPPDATA"); local_app_data && local_app_data[0] != '\0') {
-        return fs::path(local_app_data) / "Sunbeam" / "settings.json";
-      }
-      return {};
-#else
-      if (const char *xdg = std::getenv("XDG_STATE_HOME"); xdg && xdg[0] != '\0') {
-        return fs::path(xdg) / "sunbeam" / "settings.json";
-      }
-      if (const char *home = std::getenv("HOME"); home && home[0] != '\0') {
-        return fs::path(home) / ".local" / "state" / "sunbeam" / "settings.json";
-      }
-      return {};
-#endif
+      const fs::path dir = sunbeam::state_store::state_dir(false);
+      return dir.empty() ? fs::path {} : (dir / "settings.json");
 #endif
     }
 
     void persist_effects_locked(const settings_state_t &st) {
       const fs::path path = resolve_settings_path(st);
       if (path.empty()) {
-        return;
-      }
-      std::error_code ec;
-      fs::create_directories(path.parent_path(), ec);
-      if (ec) {
-        BOOST_LOG(warning) << "Sunbeam settings: failed to create state dir [" << path.parent_path().string() << "]";
         return;
       }
       nlohmann::json doc = {
@@ -145,27 +121,9 @@ namespace sunbeam::settings {
                      {"fps", st.webcam_cfg.fps},
                    }},
       };
-      const fs::path tmp = path.string() + ".tmp." + std::to_string(
-#ifdef __linux__
-        getpid()
-#elif defined(_WIN32)
-        _getpid()
-#else
-        0
-#endif
-      );
-      {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!out) {
-          BOOST_LOG(warning) << "Sunbeam settings: failed to write [" << tmp.string() << "]";
-          return;
-        }
-        out << doc.dump(2) << '\n';
-      }
-      fs::rename(tmp, path, ec);
-      if (ec) {
-        fs::remove(tmp, ec);
-        BOOST_LOG(warning) << "Sunbeam settings: failed to replace [" << path.string() << "]";
+      std::string err;
+      if (!sunbeam::state_store::write_file_atomic(path, doc.dump(2) + "\n", &err)) {
+        BOOST_LOG(warning) << "Sunbeam settings: " << err;
       }
     }
 
@@ -179,84 +137,22 @@ namespace sunbeam::settings {
         cb();
       }
     }
-
-    std::chrono::steady_clock::time_point now_tp(const settings_state_t &st) {
-#ifdef SUNSHINE_TESTS
-      if (st.clock_override) {
-        return st.clock_override();
-      }
-#endif
-      (void) st;
-      return std::chrono::steady_clock::now();
-    }
-
-    void refresh_expiry_locked(settings_state_t &st, std::chrono::steady_clock::time_point now) {
-      if (st.text_input_logging && st.has_expiry && now >= st.expires_at) {
-        st.text_input_logging = false;
-        st.has_expiry = false;
-        st.expires_at = {};
-        st.fast_text_input_logging.store(false, std::memory_order_release);
-        BOOST_LOG(info) << "Sunbeam diagnostics: textInputLogging auto-disabled (timeout expired)";
-      }
-    }
-
-    diagnostics_state_t snapshot_locked(settings_state_t &st, std::chrono::steady_clock::time_point now) {
-      refresh_expiry_locked(st, now);
-      diagnostics_state_t out;
-      out.text_input_logging = st.text_input_logging;
-      if (st.text_input_logging && st.has_expiry) {
-        const auto rem = std::chrono::duration_cast<std::chrono::seconds>(st.expires_at - now).count();
-        out.remaining_seconds = static_cast<int>(std::max<long long>(0, rem));
-      }
-      return out;
-    }
   }  // namespace
 
   bool text_input_diagnostics_enabled() {
-    auto &st = state();
-    if (!st.fast_text_input_logging.load(std::memory_order_acquire)) {
-      return false;
-    }
-    std::lock_guard lg {st.mutex};
-    refresh_expiry_locked(st, now_tp(st));
-    return st.text_input_logging;
+    return sunbeam::diagnostics::text_input_enabled();
   }
 
   diagnostics_state_t get_diagnostics_state() {
-    auto &st = state();
-    std::lock_guard lg {st.mutex};
-    return snapshot_locked(st, now_tp(st));
+    const auto d = sunbeam::diagnostics::get_state();
+    return diagnostics_state_t {
+      .text_input_logging = d.text_input_logging,
+      .remaining_seconds = d.remaining_seconds,
+    };
   }
 
   void set_text_input_diagnostics(bool enabled, int timeout_minutes) {
-    auto &st = state();
-    std::lock_guard lg {st.mutex};
-    const auto now = now_tp(st);
-    if (!enabled) {
-      st.text_input_logging = false;
-      st.has_expiry = false;
-      st.expires_at = {};
-      st.fast_text_input_logging.store(false, std::memory_order_release);
-      BOOST_LOG(info) << "Sunbeam diagnostics: textInputLogging=OFF";
-      return;
-    }
-
-    const int eff_minutes = timeout_minutes < 0
-      ? DEFAULT_DIAGNOSTICS_TIMEOUT_MINUTES
-      : std::clamp(timeout_minutes, 0, MAX_DIAGNOSTICS_TIMEOUT_MINUTES);
-
-    st.text_input_logging = true;
-    if (eff_minutes > 0) {
-      st.has_expiry = true;
-      st.expires_at = now + std::chrono::minutes(eff_minutes);
-      st.fast_text_input_logging.store(true, std::memory_order_release);
-      BOOST_LOG(info) << "Sunbeam diagnostics: textInputLogging=ON (auto-off in " << eff_minutes << "m)";
-    } else {
-      st.has_expiry = false;
-      st.expires_at = {};
-      st.fast_text_input_logging.store(true, std::memory_order_release);
-      BOOST_LOG(info) << "Sunbeam diagnostics: textInputLogging=ON (until restart)";
-    }
+    sunbeam::diagnostics::set_text_input(enabled, timeout_minutes);
   }
 
   void init() {
@@ -1116,34 +1012,66 @@ namespace sunbeam::settings {
     if (has_diag_update) {
       set_text_input_diagnostics(new_enabled, timeout_minutes);
     }
-    if (has_cursor_fx_update) {
-      set_cursor_teleport_fx(new_cursor_fx);
-    }
-    if (has_window_fx_update) {
-      set_window_teleport_fx(new_window_fx);
-    }
-    if (has_dual_cursor_update) {
-      set_dual_cursor_memory(new_dual_cursor);
-    }
-    if (has_cursor_style_update) {
-      set_cursor_teleport_style(new_cursor_style);
-    }
-    if (has_window_style_update) {
-      set_window_teleport_style(new_window_style);
-    }
-    if (has_window_density_percent_update) {
-      set_window_particle_density_percent(new_window_density_percent);
-    } else if (has_window_density_update) {
-      set_window_particle_density(new_window_density);
-    }
-    if (has_window_size_percent_update) {
-      set_window_particle_size_percent(new_window_size_percent);
-    }
-    if (has_vd_enabled_update || has_vd_scale_update || has_vd_grace_update) {
-      sunbeam::virtual_display::config_t cfg_copy;
-      {
-        auto &st = state();
-        std::lock_guard lg {st.mutex};
+
+    const bool has_vd_update = has_vd_enabled_update || has_vd_scale_update || has_vd_grace_update;
+    const bool has_iso_update = has_iso_grace_update || has_iso_clip_update || has_iso_browser_update || has_iso_scale_update;
+    const bool has_mm_update = has_mm_enabled_update || has_mm_companion_update;
+    const bool has_wc_update = has_wc_enabled_update || has_wc_device_update || has_wc_max_height_update || has_wc_fps_update;
+    const bool has_fx_update = has_cursor_fx_update || has_window_fx_update || has_dual_cursor_update ||
+      has_cursor_style_update || has_window_style_update || has_window_density_percent_update ||
+      has_window_density_update || has_window_size_percent_update;
+    const bool has_persisted_update = has_fx_update || has_vd_update || has_iso_update || has_mm_update || has_wc_update;
+
+    int clamped_density_pct = sunbeam::cursor_fx::DEFAULT_WINDOW_DENSITY_PERCENT;
+    int clamped_size_pct = sunbeam::cursor_fx::DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT;
+    sunbeam::virtual_display::config_t vd_cfg_copy {};
+    sunbeam::isolated_session::config_t iso_cfg_copy {};
+    sunbeam::monitor_mover::config_t mm_cfg_copy {};
+    sunbeam::webcam::config_t wc_cfg_copy {};
+
+    if (has_persisted_update) {
+      auto &st = state();
+      std::lock_guard lg {st.mutex};
+      if (has_cursor_fx_update) {
+        st.cursor_teleport_fx = new_cursor_fx;
+        st.fast_cursor_teleport_fx.store(new_cursor_fx, std::memory_order_release);
+      }
+      if (has_window_fx_update) {
+        st.window_teleport_fx = new_window_fx;
+        st.fast_window_teleport_fx.store(new_window_fx, std::memory_order_release);
+      }
+      if (has_dual_cursor_update) {
+        st.dual_cursor_memory = new_dual_cursor;
+        st.fast_dual_cursor_memory.store(new_dual_cursor, std::memory_order_release);
+      }
+      if (has_cursor_style_update) {
+        st.cursor_teleport_style = new_cursor_style;
+        st.fast_cursor_teleport_style.store(static_cast<int>(new_cursor_style), std::memory_order_release);
+      }
+      if (has_window_style_update) {
+        st.window_teleport_style = new_window_style;
+        st.fast_window_teleport_style.store(static_cast<int>(new_window_style), std::memory_order_release);
+      }
+      if (has_window_density_percent_update) {
+        clamped_density_pct = sunbeam::cursor_fx::clamp_window_density_percent(new_window_density_percent);
+        const auto bucket = sunbeam::cursor_fx::density_bucket_from_percent(clamped_density_pct);
+        st.window_particle_density_percent = clamped_density_pct;
+        st.window_particle_density = bucket;
+        st.fast_window_particle_density_percent.store(clamped_density_pct, std::memory_order_release);
+        st.fast_window_particle_density.store(static_cast<int>(bucket), std::memory_order_release);
+      } else if (has_window_density_update) {
+        clamped_density_pct = sunbeam::cursor_fx::density_percent_from_bucket(new_window_density);
+        st.window_particle_density = new_window_density;
+        st.window_particle_density_percent = clamped_density_pct;
+        st.fast_window_particle_density.store(static_cast<int>(new_window_density), std::memory_order_release);
+        st.fast_window_particle_density_percent.store(clamped_density_pct, std::memory_order_release);
+      }
+      if (has_window_size_percent_update) {
+        clamped_size_pct = sunbeam::cursor_fx::clamp_window_particle_size_percent(new_window_size_percent);
+        st.window_particle_size_percent = clamped_size_pct;
+        st.fast_window_particle_size_percent.store(clamped_size_pct, std::memory_order_release);
+      }
+      if (has_vd_update) {
         if (has_vd_enabled_update) {
           st.virtual_display_cfg.enabled = new_vd_enabled;
         }
@@ -1153,17 +1081,9 @@ namespace sunbeam::settings {
         if (has_vd_grace_update) {
           st.virtual_display_cfg.grace_seconds = new_vd_grace;
         }
-        cfg_copy = st.virtual_display_cfg;
-        persist_effects_locked(st);
+        vd_cfg_copy = st.virtual_display_cfg;
       }
-      sunbeam::virtual_display::set_config(cfg_copy);
-      notify_changed();
-    }
-    if (has_iso_grace_update || has_iso_clip_update || has_iso_browser_update || has_iso_scale_update) {
-      sunbeam::isolated_session::config_t cfg_copy;
-      {
-        auto &st = state();
-        std::lock_guard lg {st.mutex};
+      if (has_iso_update) {
         if (has_iso_grace_update) {
           st.isolated_desktop_cfg.grace_seconds = new_iso_grace;
         }
@@ -1176,42 +1096,21 @@ namespace sunbeam::settings {
         if (has_iso_scale_update) {
           st.isolated_desktop_cfg.scale_mode = new_iso_scale;
         }
-        cfg_copy = st.isolated_desktop_cfg;
-        persist_effects_locked(st);
+        iso_cfg_copy = st.isolated_desktop_cfg;
       }
-      sunbeam::isolated_session::set_config(cfg_copy);
-      notify_changed();
-    }
-    if (do_iso_stop) {
-      sunbeam::isolated_session::stop_session_now();
-      notify_changed();
-    }
-    if (has_mm_enabled_update || has_mm_companion_update) {
-      sunbeam::monitor_mover::config_t mm_cfg;
-      {
-        auto &st = state();
-        std::lock_guard lg {st.mutex};
+      if (has_mm_update) {
         if (has_mm_enabled_update) {
           st.monitor_mover_enabled = new_mm_enabled;
         }
         if (has_mm_companion_update) {
           st.monitor_mover_system_menu_companion = new_mm_companion;
         }
-        mm_cfg = {
+        mm_cfg_copy = {
           .enabled = st.monitor_mover_enabled,
           .system_menu_companion = st.monitor_mover_system_menu_companion,
         };
-        persist_effects_locked(st);
       }
-      sunbeam::monitor_mover::set_config(mm_cfg);
-      notify_changed();
-    }
-
-    if (has_wc_enabled_update || has_wc_device_update || has_wc_max_height_update || has_wc_fps_update) {
-      sunbeam::webcam::config_t wc_cfg;
-      {
-        auto &st = state();
-        std::lock_guard lg {st.mutex};
+      if (has_wc_update) {
         if (has_wc_enabled_update) {
           st.webcam_cfg.enabled = new_wc_enabled;
         }
@@ -1224,10 +1123,48 @@ namespace sunbeam::settings {
         if (has_wc_fps_update) {
           st.webcam_cfg.fps = new_wc_fps;
         }
-        wc_cfg = st.webcam_cfg;
-        persist_effects_locked(st);
+        wc_cfg_copy = st.webcam_cfg;
       }
-      sunbeam::webcam::set_config(wc_cfg);
+      persist_effects_locked(st);
+    }
+
+    if (has_cursor_fx_update) {
+      sunbeam::cursor_fx::set_enabled(new_cursor_fx);
+    }
+    if (has_window_fx_update) {
+      sunbeam::cursor_fx::set_window_enabled(new_window_fx);
+    }
+    if (has_dual_cursor_update) {
+      sunbeam::cursor_fx::set_dual_cursor_enabled(new_dual_cursor);
+    }
+    if (has_cursor_style_update) {
+      sunbeam::cursor_fx::set_style(new_cursor_style);
+    }
+    if (has_window_style_update) {
+      sunbeam::cursor_fx::set_window_style(new_window_style);
+    }
+    if (has_window_density_percent_update || has_window_density_update) {
+      sunbeam::cursor_fx::set_window_density_percent(clamped_density_pct);
+    }
+    if (has_window_size_percent_update) {
+      sunbeam::cursor_fx::set_window_particle_size_percent(clamped_size_pct);
+    }
+    if (has_vd_update) {
+      sunbeam::virtual_display::set_config(vd_cfg_copy);
+    }
+    if (has_iso_update) {
+      sunbeam::isolated_session::set_config(iso_cfg_copy);
+    }
+    if (do_iso_stop) {
+      sunbeam::isolated_session::stop_session_now();
+    }
+    if (has_mm_update) {
+      sunbeam::monitor_mover::set_config(mm_cfg_copy);
+    }
+    if (has_wc_update) {
+      sunbeam::webcam::set_config(wc_cfg_copy);
+    }
+    if (has_persisted_update || do_iso_stop) {
       notify_changed();
     }
 
@@ -1238,9 +1175,7 @@ namespace sunbeam::settings {
 #ifdef SUNSHINE_TESTS
   namespace testing {
     void set_clock(clock_fn fn) {
-      auto &st = state();
-      std::lock_guard lg {st.mutex};
-      st.clock_override = fn;
+      sunbeam::diagnostics::testing::set_clock(fn);
     }
 
     void set_settings_path_override(const fs::path &path) {
@@ -1250,13 +1185,10 @@ namespace sunbeam::settings {
     }
 
     void reset() {
+      sunbeam::diagnostics::testing::reset();
       auto &st = state();
       {
         std::lock_guard lg {st.mutex};
-        st.text_input_logging = false;
-        st.has_expiry = false;
-        st.expires_at = {};
-        st.fast_text_input_logging.store(false, std::memory_order_release);
         st.cursor_teleport_fx = true;
         st.fast_cursor_teleport_fx.store(true, std::memory_order_release);
         st.window_teleport_fx = true;
@@ -1279,7 +1211,6 @@ namespace sunbeam::settings {
         st.monitor_mover_enabled = true;
         st.monitor_mover_system_menu_companion = true;
         st.on_change_cb = nullptr;
-        st.clock_override = nullptr;
         st.settings_path_override.clear();
       }
       sunbeam::cursor_fx::set_enabled(true);
@@ -1289,6 +1220,7 @@ namespace sunbeam::settings {
       sunbeam::cursor_fx::set_window_style(sunbeam::cursor_fx::window_style_t::curl_dust);
       sunbeam::cursor_fx::set_window_density_percent(sunbeam::cursor_fx::DEFAULT_WINDOW_DENSITY_PERCENT);
       sunbeam::cursor_fx::set_window_particle_size_percent(sunbeam::cursor_fx::DEFAULT_WINDOW_PARTICLE_SIZE_PERCENT);
+      sunbeam::monitor_mover::set_config({.enabled = true, .system_menu_companion = true});
       sunbeam::virtual_display::testing::reset();
       sunbeam::isolated_session::testing::reset();
       sunbeam::webcam::testing::reset();

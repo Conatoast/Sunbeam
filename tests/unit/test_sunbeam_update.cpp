@@ -141,3 +141,46 @@ TEST(SunbeamUpdateTests, PrepareApplySetsRestartBinaryOverrideOnlyWhenVerified) 
 
   sunbeam::update::testing::reset();
 }
+
+TEST(SunbeamUpdateTests, CachesStagedBinaryHashUntilFilesChange) {
+  temp_dir_t dir;
+  sunbeam::update::testing::reset();
+  sunbeam::update::testing::set_state_dir_override(dir.path);
+  sunbeam::update::testing::set_running_sha256(std::string(64, 'a'));
+
+  const auto bin = dir.path / "sunbeam-cached";
+  write_file_bytes(bin, "binary-v1");
+  const std::string sha1 = sunbeam::update::sha256_file(bin);
+  nlohmann::json manifest = {
+    {"version", "0.11.0"},
+    {"commit", "11111111"},
+    {"notes", "v1"},
+    {"binaryPath", bin.string()},
+    {"sha256", sha1},
+    {"stagedAt", "2026-12-24T00:00:00Z"},
+  };
+  write_file_bytes(dir.path / "staged-update.json", manifest.dump());
+
+  const auto before_first = sunbeam::update::testing::sha256_call_count();
+  const auto st1 = sunbeam::update::check_status();
+  ASSERT_TRUE(st1.staged);
+  const auto after_first = sunbeam::update::testing::sha256_call_count();
+  EXPECT_GE(after_first, before_first + 1);
+
+  // Repeated check_status() and running_version() calls must hit cache with zero re-hashing
+  for (int i = 0; i < 5; ++i) {
+    const auto st_cached = sunbeam::update::check_status();
+    EXPECT_TRUE(st_cached.staged);
+    EXPECT_EQ(st_cached.staged_version, "0.11.0");
+    EXPECT_FALSE(sunbeam::update::running_version().empty());
+  }
+  EXPECT_EQ(sunbeam::update::testing::sha256_call_count(), after_first);
+
+  // Mutating the staged binary (different size) must invalidate cache and fail verification
+  write_file_bytes(bin, "binary-v1-tampered-longer");
+  const auto st_tampered = sunbeam::update::check_status();
+  EXPECT_FALSE(st_tampered.staged);
+  EXPECT_EQ(sunbeam::update::testing::sha256_call_count(), after_first + 1);
+
+  sunbeam::update::testing::reset();
+}

@@ -6,8 +6,10 @@
 // standard includes
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <fstream>
 #include <iomanip>
@@ -28,20 +30,59 @@
 
 // local includes
 #include "logging.h"
-#include "sunbeam_update.h"
 #include "project_version.h"
+#include "sunbeam_state_store.h"
+#include "sunbeam_update.h"
 #include "sunbeam_version.h"
 
 namespace sunbeam::update {
   namespace {
+    struct file_fingerprint_t {
+      std::filesystem::path path;
+      std::uintmax_t size = 0;
+      std::filesystem::file_time_type mtime {};
+      bool exists = false;
+
+      bool operator==(const file_fingerprint_t &other) const = default;
+    };
+
+    file_fingerprint_t stat_file(const std::filesystem::path &path) {
+      file_fingerprint_t fp;
+      fp.path = path;
+      std::error_code ec;
+      if (path.empty() || !std::filesystem::is_regular_file(path, ec)) {
+        return fp;
+      }
+      fp.size = std::filesystem::file_size(path, ec);
+      if (ec) {
+        return {};
+      }
+      fp.mtime = std::filesystem::last_write_time(path, ec);
+      if (ec) {
+        return {};
+      }
+      fp.exists = true;
+      return fp;
+    }
+
+    struct status_cache_t {
+      bool valid = false;
+      file_fingerprint_t manifest_fp;
+      file_fingerprint_t binary_fp;
+      std::string running_sha;
+      status_t status;
+    };
+
     struct update_state_t {
       std::mutex mutex;
       bool initialized = false;
       std::string boot_id;
       std::string running_sha256;
       std::string restart_binary_override;
+      status_cache_t cache;
 #ifdef SUNSHINE_TESTS
       std::filesystem::path state_dir_override;
+      std::atomic<std::uint64_t> sha256_calls {0};
 #endif
     };
 
@@ -105,6 +146,9 @@ namespace sunbeam::update {
   }
 
   std::string sha256_file(const std::filesystem::path &path) {
+#ifdef SUNSHINE_TESTS
+    state().sha256_calls.fetch_add(1, std::memory_order_relaxed);
+#endif
     std::error_code ec;
     if (path.empty() || !std::filesystem::is_regular_file(path, ec)) {
       return {};
@@ -164,22 +208,16 @@ namespace sunbeam::update {
       }
     }
 #endif
-    if (const char *env = std::getenv("SUNBEAM_STATE_DIR"); env && *env) {
-      return std::filesystem::path(env);
-    }
-#ifdef _WIN32
-    if (const char *local_app_data = std::getenv("LOCALAPPDATA"); local_app_data && *local_app_data) {
-      return std::filesystem::path(local_app_data) / "Sunbeam";
-    }
-    return std::filesystem::current_path();
+    return sunbeam::state_store::state_dir(true);
+  }
+
+  std::string running_version() {
+#ifdef SUNBEAM_VERSION
+    return SUNBEAM_VERSION;
+#elif defined(PROJECT_VERSION)
+    return PROJECT_VERSION;
 #else
-    if (const char *xdg = std::getenv("XDG_STATE_HOME"); xdg && *xdg) {
-      return std::filesystem::path(xdg) / "sunbeam";
-    }
-    if (const char *home = std::getenv("HOME"); home && *home) {
-      return std::filesystem::path(home) / ".local" / "state" / "sunbeam";
-    }
-    return std::filesystem::temp_directory_path() / "sunbeam";
+    return "dev";
 #endif
   }
 
@@ -219,17 +257,37 @@ namespace sunbeam::update {
       out.boot_id = st.boot_id;
       running_sha = to_lower_ascii(st.running_sha256);
     }
-#ifdef SUNBEAM_VERSION
-    out.version = SUNBEAM_VERSION;
-#elif defined(PROJECT_VERSION)
-    out.version = PROJECT_VERSION;
-#else
-    out.version = "dev";
-#endif
+    out.version = running_version();
 
     const std::filesystem::path manifest_path = state_dir() / "staged-update.json";
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(manifest_path, ec)) {
+    const file_fingerprint_t manifest_fp = stat_file(manifest_path);
+
+    {
+      auto &st = state();
+      std::lock_guard lg {st.mutex};
+      if (st.cache.valid && st.cache.running_sha == running_sha && st.cache.manifest_fp == manifest_fp) {
+        if (!manifest_fp.exists) {
+          return st.cache.status;
+        }
+        const file_fingerprint_t current_bin_fp = stat_file(st.cache.binary_fp.path);
+        if (current_bin_fp == st.cache.binary_fp) {
+          return st.cache.status;
+        }
+      }
+    }
+
+    auto store_cache = [&](const file_fingerprint_t &bin_fp, const status_t &result) {
+      auto &st = state();
+      std::lock_guard lg {st.mutex};
+      st.cache.valid = true;
+      st.cache.manifest_fp = manifest_fp;
+      st.cache.binary_fp = bin_fp;
+      st.cache.running_sha = running_sha;
+      st.cache.status = result;
+    };
+
+    if (!manifest_fp.exists) {
+      store_cache({}, out);
       return out;
     }
 
@@ -239,17 +297,26 @@ namespace sunbeam::update {
     }
     const nlohmann::json manifest = nlohmann::json::parse(in, nullptr, false);
     if (manifest.is_discarded() || !manifest.is_object()) {
+      store_cache({}, out);
       return out;
     }
 
     const std::string binary_path = json_string(manifest, "binaryPath");
     const std::string manifest_sha = to_lower_ascii(json_string(manifest, "sha256"));
     if (binary_path.empty() || manifest_sha.size() != 64) {
+      store_cache({}, out);
       return out;
     }
 
-    const std::string actual_sha = to_lower_ascii(sha256_file(std::filesystem::path(binary_path)));
+    const file_fingerprint_t bin_fp = stat_file(std::filesystem::path(binary_path));
+    if (!bin_fp.exists) {
+      store_cache(bin_fp, out);
+      return out;
+    }
+
+    const std::string actual_sha = to_lower_ascii(sha256_file(bin_fp.path));
     if (actual_sha.empty() || actual_sha != manifest_sha) {
+      store_cache(bin_fp, out);
       return out;
     }
 
@@ -264,6 +331,7 @@ namespace sunbeam::update {
       if (!m_commit.empty()) {
         out.commit = m_commit;
       }
+      store_cache(bin_fp, out);
       return out;
     }
 
@@ -274,6 +342,7 @@ namespace sunbeam::update {
     out.staged_sha256 = manifest_sha;
     out.staged_at = json_string(manifest, "stagedAt");
     out.staged_binary_path = binary_path;
+    store_cache(bin_fp, out);
     return out;
   }
 
@@ -318,12 +387,18 @@ namespace sunbeam::update {
       auto &st = state();
       std::lock_guard lg {st.mutex};
       st.running_sha256 = std::move(sha256);
+      st.cache = {};
     }
 
     void set_state_dir_override(std::filesystem::path dir) {
       auto &st = state();
       std::lock_guard lg {st.mutex};
       st.state_dir_override = std::move(dir);
+      st.cache = {};
+    }
+
+    std::uint64_t sha256_call_count() {
+      return state().sha256_calls.load(std::memory_order_relaxed);
     }
 
     void reset() {
@@ -333,7 +408,9 @@ namespace sunbeam::update {
       st.boot_id.clear();
       st.running_sha256.clear();
       st.restart_binary_override.clear();
+      st.cache = {};
       st.state_dir_override.clear();
+      st.sha256_calls.store(0, std::memory_order_relaxed);
     }
   }  // namespace testing
 #endif
