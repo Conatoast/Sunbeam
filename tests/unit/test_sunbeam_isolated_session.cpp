@@ -15,6 +15,7 @@
 #endif
 
 // local includes
+#include <src/sunbeam_isolated_keymap.h>
 #include <src/sunbeam_isolated_session.h>
 
 TEST(SunbeamIsolatedSessionTests, ClampsGraceSeconds) {
@@ -123,4 +124,25 @@ TEST(SunbeamIsolatedSessionTests, BuildsIsolatedDbusSessionConfig) {
   EXPECT_LT(svc_pos, inc_pos);
   EXPECT_NE(cfg.find("<deny send_destination=\"org.a11y.Bus\"/>"), std::string::npos);
   EXPECT_NE(cfg.find("<deny own=\"org.a11y.Bus\"/>"), std::string::npos);
+}
+
+TEST(SunbeamIsolatedSessionTests, IsolatedKeymapHandlesExtendedKeysAndUtf8EdgeCases) {
+#ifdef __linux__
+  namespace km = sunbeam::isolated_session::keymap;
+  EXPECT_EQ(km::map_vk_to_linux_key(km::VK_EXT_UNDO), KEY_UNDO);
+  EXPECT_EQ(km::map_vk_to_linux_key(km::VK_EXT_CUT), KEY_CUT);
+  EXPECT_EQ(km::map_vk_to_linux_key(km::VK_EXT_COPY), KEY_COPY);
+  EXPECT_EQ(km::map_vk_to_linux_key(km::VK_EXT_PASTE), KEY_PASTE);
+  EXPECT_EQ(km::map_vk_to_linux_key(0x60), KEY_KP0);
+  EXPECT_EQ(km::map_vk_to_linux_key(0x69), KEY_KP9);
+  EXPECT_EQ(km::map_vk_to_linux_key(0x7C), KEY_F13);
+  EXPECT_EQ(km::map_vk_to_linux_key(0x87), KEY_F24);
+#endif
+
+  // 4-byte UTF-8 emoji (U+1F600) -> 0x0101F600; invalid bytes and overlong encodings are skipped.
+  const std::string mixed = std::string("\xF0\x9F\x98\x80") + "\xFF\xFE" + "\xC0\xAF" + "A";
+  const auto syms = sunbeam::isolated_session::keymap::utf8_to_xkb_keysyms(mixed);
+  ASSERT_EQ(syms.size(), 2u);
+  EXPECT_EQ(syms[0], 0x0101F600u);
+  EXPECT_EQ(syms[1], static_cast<std::uint32_t>('A'));
 }

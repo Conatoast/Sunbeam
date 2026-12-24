@@ -20,6 +20,7 @@
 // local includes
 #include "logging.h"
 #include "sunbeam_dual_cursor.h"
+#include "sunbeam_kwin_fake_input.h"
 
 namespace sunbeam::dual_cursor {
   bool is_valid_rect(const rect_t &r) {
@@ -192,10 +193,7 @@ namespace sunbeam::dual_cursor {
 
 #ifdef SUNSHINE_BUILD_KWIN
       std::mutex desk_wl_mutex;
-      struct wl_display *desk_dpy = nullptr;
-      struct wl_registry *desk_reg = nullptr;
-      struct org_kde_kwin_fake_input *desk_fi = nullptr;
-      uint32_t desk_fi_ver = 0;
+      sunbeam::kwin_fake_input::client_t desk_fi_client;
       bool desk_fi_failed = false;
 #endif
     };
@@ -206,40 +204,9 @@ namespace sunbeam::dual_cursor {
     }
 
 #ifdef SUNSHINE_BUILD_KWIN
-    void on_desk_wl_global(void *data, struct wl_registry *reg, uint32_t name, const char *iface, uint32_t ver) {
-      auto *st = static_cast<runtime_t *>(data);
-      if (std::strcmp(iface, org_kde_kwin_fake_input_interface.name) == 0) {
-        st->desk_fi_ver = std::min<uint32_t>(ver, 6);
-        st->desk_fi = static_cast<struct org_kde_kwin_fake_input *>(
-          wl_registry_bind(reg, name, &org_kde_kwin_fake_input_interface, st->desk_fi_ver)
-        );
-      }
-    }
-
-    void on_desk_wl_remove(void * /*data*/, struct wl_registry * /*reg*/, uint32_t /*name*/) {}
-
-    constexpr struct wl_registry_listener k_desk_wl_listener {
-      on_desk_wl_global,
-      on_desk_wl_remove,
-    };
-
     void close_desk_fake_input(runtime_t &st) {
       std::lock_guard wlg {st.desk_wl_mutex};
-      if (st.desk_fi) {
-        if (st.desk_fi_ver >= 5) {
-          org_kde_kwin_fake_input_destroy(st.desk_fi);
-        }
-        st.desk_fi = nullptr;
-      }
-      st.desk_fi_ver = 0;
-      if (st.desk_reg) {
-        wl_registry_destroy(st.desk_reg);
-        st.desk_reg = nullptr;
-      }
-      if (st.desk_dpy) {
-        wl_display_disconnect(st.desk_dpy);
-        st.desk_dpy = nullptr;
-      }
+      st.desk_fi_client.disconnect();
       st.desk_fi_failed = false;
     }
 
@@ -248,41 +215,19 @@ namespace sunbeam::dual_cursor {
       if (st.desk_fi_failed) {
         return false;
       }
-      if (!st.desk_dpy) {
+      if (!st.desk_fi_client.is_connected()) {
         const char *wl = std::getenv("WAYLAND_DISPLAY");
-        if (!wl || wl[0] == '\0') {
+        if (!wl || wl[0] == '\0' || !st.desk_fi_client.connect(wl, "Sunbeam", "Dual Cursor Memory warp", 3)) {
           st.desk_fi_failed = true;
           return false;
         }
-        st.desk_dpy = wl_display_connect(wl);
-        if (!st.desk_dpy) {
-          st.desk_fi_failed = true;
-          return false;
-        }
-        st.desk_reg = wl_display_get_registry(st.desk_dpy);
-        wl_registry_add_listener(st.desk_reg, &k_desk_wl_listener, &st);
-        wl_display_roundtrip(st.desk_dpy);
-        if (!st.desk_fi || st.desk_fi_ver < 3) {
-          if (st.desk_fi && st.desk_fi_ver >= 5) {
-            org_kde_kwin_fake_input_destroy(st.desk_fi);
-          }
-          st.desk_fi = nullptr;
-          wl_registry_destroy(st.desk_reg);
-          st.desk_reg = nullptr;
-          wl_display_disconnect(st.desk_dpy);
-          st.desk_dpy = nullptr;
-          st.desk_fi_failed = true;
-          return false;
-        }
-        org_kde_kwin_fake_input_authenticate(st.desk_fi, "Sunbeam", "Dual Cursor Memory warp");
-        wl_display_flush(st.desk_dpy);
       }
       org_kde_kwin_fake_input_pointer_motion_absolute(
-        st.desk_fi,
+        st.desk_fi_client.proxy(),
         wl_fixed_from_double(to.x),
         wl_fixed_from_double(to.y)
       );
-      if (wl_display_flush(st.desk_dpy) < 0) {
+      if (!st.desk_fi_client.flush()) {
         st.desk_fi_failed = true;
         return false;
       }

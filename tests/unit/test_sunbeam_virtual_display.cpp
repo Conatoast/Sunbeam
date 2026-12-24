@@ -7,9 +7,16 @@
 #include "../tests_common.h"
 
 // standard includes
+#include <atomic>
+#include <chrono>
+#include <future>
+#include <mutex>
 #include <string>
+#include <thread>
+#include <vector>
 
 // local includes
+#include <src/sunbeam_vdisplay_backend.h>
 #include <src/sunbeam_virtual_display.h>
 
 namespace vd = sunbeam::virtual_display;
@@ -166,4 +173,62 @@ TEST(SunbeamVirtualDisplayTests, WindowsVirtualDisplayHelpers) {
   EXPECT_TRUE(vd::is_mtt_vdd_display_name("mttvdd", ""));
   EXPECT_TRUE(vd::is_mtt_vdd_display_name("", "IddSampleDriver"));
   EXPECT_FALSE(vd::is_mtt_vdd_display_name("DELL U2723QE", "Intel(R) Iris(R) Xe Graphics"));
+}
+
+TEST(SunbeamVirtualDisplayTests, ScaleWorkerSerializesAndCoalescesRapidUpdates) {
+  std::promise<void> first_started;
+  std::promise<void> release_first;
+  auto release_future = release_first.get_future().share();
+
+  std::mutex log_mutex;
+  std::vector<std::pair<std::string, double>> applied;
+  std::atomic<int> in_flight {0};
+  std::atomic<int> max_in_flight {0};
+  std::atomic<int> call_count {0};
+
+  vd::scale_worker_t worker([&](const vd::scale_request_t &req) {
+    const int cur = in_flight.fetch_add(1, std::memory_order_acq_rel) + 1;
+    int prev = max_in_flight.load(std::memory_order_acquire);
+    while (cur > prev && !max_in_flight.compare_exchange_weak(prev, cur)) {}
+
+    if (call_count.fetch_add(1, std::memory_order_acq_rel) == 0) {
+      first_started.set_value();
+      release_future.wait_for(std::chrono::seconds(5));
+    }
+
+    {
+      std::lock_guard lg {log_mutex};
+      applied.emplace_back(req.output_name, req.scale);
+    }
+    in_flight.fetch_sub(1, std::memory_order_acq_rel);
+  });
+
+  // First request starts and blocks inside callback.
+  worker.enqueue({"Virtual-Stream", 1.0});
+  ASSERT_EQ(first_started.get_future().wait_for(std::chrono::seconds(5)), std::future_status::ready);
+
+  // Rapid subsequent scale updates coalesce to the latest pending value (2.0).
+  worker.enqueue({"Virtual-Stream", 1.25});
+  worker.enqueue({"Virtual-Stream", 1.5});
+  worker.enqueue({"Virtual-Stream", 1.75});
+  worker.enqueue({"Virtual-Stream", 2.0});
+
+  release_first.set_value();
+  worker.flush();
+
+  EXPECT_EQ(max_in_flight.load(), 1);
+  ASSERT_EQ(applied.size(), 2u);
+  EXPECT_EQ(applied[0].first, "Virtual-Stream");
+  EXPECT_DOUBLE_EQ(applied[0].second, 1.0);
+  EXPECT_EQ(applied[1].first, "Virtual-Stream");
+  EXPECT_DOUBLE_EQ(applied[1].second, 2.0);
+
+  // Verify stop() cleanly joins and a subsequent enqueue restarts the worker cleanly.
+  worker.stop();
+  worker.enqueue({"Virtual-Stream", 1.25});
+  worker.flush();
+  worker.stop();
+
+  ASSERT_EQ(applied.size(), 3u);
+  EXPECT_DOUBLE_EQ(applied[2].second, 1.25);
 }
