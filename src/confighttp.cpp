@@ -58,6 +58,7 @@
 #include "platform/common.h"
 #include "platform/permissions.h"
 #include "process.h"
+#include "sunbeam_apps_store.h"  // Sunbeam
 #include "project_version.h"
 #include "rtsp.h"
 #include "system_tray.h"
@@ -985,7 +986,9 @@ namespace confighttp {
    * @brief Validates the application index and sends an error response if invalid.
    */
   bool check_app_index(const resp_https_t &response, int index) {
+    std::unique_lock apps_lg {sunbeam::apps::apps_file_mutex()};  // Sunbeam
     std::string file = file_handler::read_file(config::stream.file_apps.c_str());
+    apps_lg.unlock();  // Sunbeam
     nlohmann::json file_tree = nlohmann::json::parse(file);
     if (const auto &apps = file_tree["apps"]; index < 0 || index >= static_cast<int>(apps.size())) {
       std::string error_message;
@@ -1165,7 +1168,9 @@ namespace confighttp {
     print_req(request);
 
     try {
+      std::unique_lock apps_lg {sunbeam::apps::apps_file_mutex()};  // Sunbeam
       std::string content = file_handler::read_file(config::stream.file_apps.c_str());
+      apps_lg.unlock();  // Sunbeam
       nlohmann::json file_tree = nlohmann::json::parse(content);
 
       // Legacy versions of Sunshine used strings for boolean and integers, let's convert them
@@ -1364,6 +1369,7 @@ namespace confighttp {
       // TODO: Input Validation
       nlohmann::json output_tree;
       nlohmann::json input_tree = nlohmann::json::parse(ss);
+      std::unique_lock apps_lg {sunbeam::apps::apps_file_mutex()};  // Sunbeam
       std::string file = file_handler::read_file(config::stream.file_apps.c_str());
       BOOST_LOG(info) << file;
       nlohmann::json file_tree = nlohmann::json::parse(file);
@@ -1395,6 +1401,7 @@ namespace confighttp {
       });
 
       file_handler::write_file(config::stream.file_apps.c_str(), file_tree.dump(4));
+      apps_lg.unlock();  // Sunbeam
       proc::refresh(config::stream.file_apps);
 
       output_tree["status"] = true;
@@ -1459,6 +1466,7 @@ namespace confighttp {
         return;
       }
 
+      std::unique_lock apps_lg {sunbeam::apps::apps_file_mutex()};  // Sunbeam
       std::string file = file_handler::read_file(config::stream.file_apps.c_str());
       nlohmann::json file_tree = nlohmann::json::parse(file);
       auto &apps = file_tree["apps"];
@@ -1471,6 +1479,7 @@ namespace confighttp {
       file_tree["apps"] = new_apps;
 
       file_handler::write_file(config::stream.file_apps.c_str(), file_tree.dump(4));
+      apps_lg.unlock();  // Sunbeam
       proc::refresh(config::stream.file_apps);
 
       output_tree["status"] = true;
@@ -1759,7 +1768,9 @@ namespace confighttp {
         return;
       }
 
+      std::unique_lock apps_lg {sunbeam::apps::apps_file_mutex()};  // Sunbeam
       std::string file = file_handler::read_file(config::stream.file_apps.c_str());
+      apps_lg.unlock();  // Sunbeam
       nlohmann::json file_tree = nlohmann::json::parse(file);
       auto &apps = file_tree["apps"];
 

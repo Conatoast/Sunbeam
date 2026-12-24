@@ -5,7 +5,11 @@
 #pragma once
 
 // standard includes
+#include <functional>
 #include <string>
+
+// local includes
+#include "platform/common.h"
 
 namespace sunbeam::lifecycle {
   /**
@@ -55,4 +59,27 @@ namespace sunbeam::lifecycle {
    * @return Empty string for active isolated sessions; otherwise the effective virtual/physical output name.
    */
   std::string effective_capture_output(const std::string &configured_output_name);
+
+  /**
+   * @brief Update Sunbeam text-input display bounds and cursor-fx target output when stream geometry changes.
+   */
+  void on_input_touch_port_changed(const platf::touch_port_t &touch_port);
+
+  /**
+   * @brief Notify cursor-fx of streamed pointer activity and warp the host pointer if Dual Cursor Memory snaps.
+   */
+  void on_input_pointer_activity(platf::input_t &platf_input, const platf::touch_port_t &touch_port);
+
+  /**
+   * @brief Notify cursor-fx and text-input of an absolute streamed pointer coordinate in global desktop space.
+   */
+  void on_input_pointer_abs(double global_x, double global_y);
+
+  /**
+   * @brief Register the Dual Cursor Memory desktop-warp callback with the platform input dispatcher.
+   */
+  void install_input_desk_warp(
+    platf::input_t &platf_input,
+    std::function<void(std::function<void()>)> dispatch_task
+  );
 }  // namespace sunbeam::lifecycle

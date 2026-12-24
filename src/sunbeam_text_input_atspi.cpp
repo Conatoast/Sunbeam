@@ -22,6 +22,7 @@
 
   // local includes
   #include "logging.h"
+  #include "sunbeam_string_utils.h"
 
   #ifdef SUNBEAM_HAS_ATSPI
     #include <atspi/atspi.h>
@@ -87,19 +88,7 @@ namespace sunbeam::text_input::detail {
 
   #ifdef SUNBEAM_HAS_ATSPI
     bool contains_icase(std::string_view haystack, std::string_view needle) {
-      if (needle.empty() || haystack.size() < needle.size()) {
-        return false;
-      }
-      auto it = std::search(
-        haystack.begin(),
-        haystack.end(),
-        needle.begin(),
-        needle.end(),
-        [](unsigned char a, unsigned char b) {
-          return std::tolower(a) == std::tolower(b);
-        }
-      );
-      return it != haystack.end();
+      return sunbeam::string_utils::contains_ignore_case_ascii(haystack, needle);
     }
 
     struct atspi_info_t {

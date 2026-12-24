@@ -17,6 +17,7 @@
 #include <thread>
 
 // local includes
+#include "sunbeam_string_utils.h"
 #include "sunbeam_virtual_display.h"
 
 namespace sunbeam::virtual_display {
@@ -119,19 +120,7 @@ namespace sunbeam::virtual_display {
 
   namespace detail {
     inline bool equals_case_insensitive_contains(std::string_view haystack, std::string_view needle) {
-      if (needle.empty() || haystack.size() < needle.size()) {
-        return false;
-      }
-      auto it = std::search(
-        haystack.begin(),
-        haystack.end(),
-        needle.begin(),
-        needle.end(),
-        [](char a, char b) {
-          return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
-        }
-      );
-      return it != haystack.end();
+      return sunbeam::string_utils::contains_ignore_case_ascii(haystack, needle);
     }
 
 #if defined(__linux__) && defined(SUNSHINE_BUILD_KWIN)

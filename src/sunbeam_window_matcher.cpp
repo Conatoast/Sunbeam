@@ -22,14 +22,13 @@
 // local includes
 #include "sunbeam_proc_tree.h"
 #include "sunbeam_steam_manifest.h"
+#include "sunbeam_string_utils.h"
 #include "sunbeam_window_matcher.h"
 
 namespace sunbeam::window_placement {
   namespace {
     std::string trim_copy(std::string_view s) {
-      std::string out(s);
-      boost::trim(out);
-      return out;
+      return sunbeam::string_utils::trim_ascii(s);
     }
 
     std::string normalize_alnum_lower(std::string_view s) {
@@ -302,11 +301,7 @@ namespace sunbeam::window_placement {
 
   namespace matcher {
     std::string to_lower_copy(std::string_view s) {
-      std::string out(s);
-      std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-      });
-      return out;
+      return sunbeam::string_utils::to_lower_ascii(s);
     }
 
     std::string basename_lower(std::string_view token) {

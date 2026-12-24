@@ -5,6 +5,7 @@
 
 // local includes
 #include "sunbeam_steam_manifest.h"
+#include "sunbeam_string_utils.h"
 
 // standard includes
 #include <algorithm>
@@ -21,14 +22,6 @@ namespace fs = std::filesystem;
 
 namespace sunbeam::steam_manifest {
   namespace {
-    std::string to_lower_copy(std::string_view s) {
-      std::string out(s);
-      std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-      });
-      return out;
-    }
-
     void add_unique_dir(std::vector<fs::path> &out, std::set<std::string> &seen, const fs::path &p) {
       std::error_code ec;
       if (!fs::is_directory(p, ec)) {
@@ -96,7 +89,7 @@ namespace sunbeam::steam_manifest {
                                       ? content.substr(pos)
                                       : content.substr(pos, nl - pos);
       auto kv = parse_vdf_kv(line);
-      if (kv && to_lower_copy(kv->first) == "path" && !kv->second.empty()) {
+      if (kv && sunbeam::string_utils::to_lower_ascii(kv->first) == "path" && !kv->second.empty()) {
         paths.emplace_back(std::move(kv->second));
       }
       if (nl == std::string_view::npos) {
@@ -116,7 +109,7 @@ namespace sunbeam::steam_manifest {
                                       ? content.substr(pos)
                                       : content.substr(pos, nl - pos);
       if (auto kv = parse_vdf_kv(line)) {
-        const std::string key = to_lower_copy(kv->first);
+        const std::string key = sunbeam::string_utils::to_lower_ascii(kv->first);
         if (key == "appid" && manifest.appid.empty()) {
           manifest.appid = std::move(kv->second);
         } else if (key == "name" && manifest.name.empty()) {

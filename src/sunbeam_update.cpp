@@ -32,6 +32,7 @@
 #include "logging.h"
 #include "project_version.h"
 #include "sunbeam_state_store.h"
+#include "sunbeam_string_utils.h"
 #include "sunbeam_update.h"
 #include "sunbeam_version.h"
 
@@ -91,11 +92,8 @@ namespace sunbeam::update {
       return instance;
     }
 
-    std::string to_lower_ascii(std::string s) {
-      std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-      });
-      return s;
+    std::string to_lower_ascii(std::string_view s) {
+      return sunbeam::string_utils::to_lower_ascii(s);
     }
 
     std::filesystem::path current_exe_path() {

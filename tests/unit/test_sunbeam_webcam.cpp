@@ -250,3 +250,79 @@ TEST(SunbeamWebcamTests, CloseAndUnsubReleasesSenderBeforeAnyFrameArrives) {
   EXPECT_TRUE(sender->is_closed());
   EXPECT_EQ(unsub_count, 1);
 }
+
+TEST(SunbeamWebcamTests, PreformattedMultipartBufferFansOutZeroCopyToAllSubscribers) {
+  sunbeam::webcam::testing::reset();
+
+  const std::vector<uint8_t> jpeg = {0xFF, 0xD8, 0xFF, 0xE0, 0x11, 0x22, 0xFF, 0xD9};
+  const std::string expected_str = sunbeam::webcam::format_mjpeg_part(jpeg.data(), jpeg.size());
+  const auto buf = sunbeam::webcam::format_mjpeg_part_buffer(jpeg.data(), jpeg.size());
+  ASSERT_NE(buf, nullptr);
+  EXPECT_EQ(std::string(reinterpret_cast<const char *>(buf->data()), buf->size()), expected_str);
+
+  std::shared_ptr<const std::vector<uint8_t>> part1;
+  std::shared_ptr<const std::vector<uint8_t>> part2;
+  std::shared_ptr<const std::vector<uint8_t>> part3;
+  std::shared_ptr<const std::vector<uint8_t>> raw_frame;
+
+  sunbeam::webcam::testing::add_test_subscriber(true, [&](std::shared_ptr<const std::vector<uint8_t>> p) {
+    part1 = std::move(p);
+  });
+  sunbeam::webcam::testing::add_test_subscriber(true, [&](std::shared_ptr<const std::vector<uint8_t>> p) {
+    part2 = std::move(p);
+  });
+  sunbeam::webcam::testing::add_test_subscriber(true, [&](std::shared_ptr<const std::vector<uint8_t>> p) {
+    part3 = std::move(p);
+  });
+  sunbeam::webcam::testing::add_test_subscriber(false, [&](std::shared_ptr<const std::vector<uint8_t>> f) {
+    raw_frame = std::move(f);
+  });
+
+  sunbeam::webcam::testing::publish_test_frame(jpeg);
+
+  ASSERT_NE(part1, nullptr);
+  ASSERT_NE(part2, nullptr);
+  ASSERT_NE(part3, nullptr);
+  ASSERT_NE(raw_frame, nullptr);
+
+  // All multipart subscribers share the EXACT same pre-formatted buffer instance.
+  EXPECT_EQ(part1.get(), part2.get());
+  EXPECT_EQ(part2.get(), part3.get());
+  EXPECT_EQ(std::string(reinterpret_cast<const char *>(part1->data()), part1->size()), expected_str);
+
+  // Raw subscribers (e.g. capture_snapshot) still receive raw JPEG bytes.
+  EXPECT_EQ(*raw_frame, jpeg);
+
+  // Verify preformatted mjpeg_stream_sender_t writes the pre-formatted part without double-wrapping.
+  struct mock_resp_t {
+    bool close_connection_after_response = false;
+    std::string pending;
+    std::vector<std::string> chunks;
+    std::vector<std::function<void(const std::error_code &)>> cbs;
+    void write(const char *d, std::streamsize n) {
+      pending.append(d, static_cast<std::size_t>(n));
+    }
+    void send(std::function<void(const std::error_code &)> cb) {
+      chunks.push_back(std::move(pending));
+      pending.clear();
+      cbs.push_back(std::move(cb));
+    }
+  };
+  auto resp = std::make_shared<mock_resp_t>();
+  auto sender = std::make_shared<sunbeam::webcam::mjpeg_stream_sender_t<std::shared_ptr<mock_resp_t>>>(
+    resp,
+    [](const std::shared_ptr<sunbeam::webcam::stream_subscription_t> &) {},
+    /*preformatted=*/true
+  );
+  sender->reserve_for_headers();
+  sender->start_headers();
+  ASSERT_EQ(resp->cbs.size(), 1u);
+  resp->cbs.front()({});
+  resp->cbs.erase(resp->cbs.begin());
+
+  sender->on_frame(part1);
+  ASSERT_EQ(resp->chunks.size(), 2u);
+  EXPECT_EQ(resp->chunks[1], expected_str);
+
+  sunbeam::webcam::testing::reset();
+}

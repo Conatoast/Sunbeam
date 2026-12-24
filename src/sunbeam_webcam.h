@@ -75,6 +75,7 @@ namespace sunbeam::webcam {
   config_t clamp_config(const config_t &cfg);
   bool is_valid_jpeg(const uint8_t *data, std::size_t size);
   std::string format_mjpeg_part(const uint8_t *jpeg_data, std::size_t jpeg_size);
+  std::shared_ptr<const std::vector<uint8_t>> format_mjpeg_part_buffer(const uint8_t *jpeg_data, std::size_t jpeg_size);
   resolution_t choose_best_resolution(const std::vector<resolution_t> &candidates, int max_height);
   stream_params_t parse_stream_params(
     const std::string &requested_device,
@@ -178,6 +179,18 @@ namespace sunbeam::webcam {
   );
 
   /**
+   * @brief Register an async stream subscriber that receives pre-formatted multipart MJPEG frame buffers
+   *        shared across all subscribers (zero per-subscriber framing copies on Boost.Asio threads).
+   */
+  open_status_t subscribe_mjpeg_parts(
+    const stream_params_t &params,
+    std::function<void(std::shared_ptr<const std::vector<uint8_t>>)> on_part,
+    std::shared_ptr<stream_subscription_t> &out_sub,
+    std::string &out_err,
+    std::function<void()> on_closed = nullptr
+  );
+
+  /**
    * @brief Unregister a subscriber. Stops the capture thread and closes the camera immediately
    *        when the last subscriber disconnects.
    */
@@ -203,13 +216,17 @@ namespace sunbeam::webcam {
   public:
     using unsubscribe_fn_t = typename base_t::unsubscribe_fn_t;
 
-    mjpeg_stream_sender_t(RespPtr resp, unsubscribe_fn_t on_unsubscribe):
+    mjpeg_stream_sender_t(RespPtr resp, unsubscribe_fn_t on_unsubscribe, bool preformatted = false):
         base_t(
           std::move(resp),
           std::move(on_unsubscribe),
-          [](const RespPtr &r, const std::shared_ptr<const std::vector<uint8_t>> &frame) {
-            const std::string part = format_mjpeg_part(frame->data(), frame->size());
-            r->write(part.data(), static_cast<std::streamsize>(part.size()));
+          [preformatted](const RespPtr &r, const std::shared_ptr<const std::vector<uint8_t>> &frame) {
+            if (preformatted) {
+              r->write(reinterpret_cast<const char *>(frame->data()), static_cast<std::streamsize>(frame->size()));
+            } else {
+              const std::string part = format_mjpeg_part(frame->data(), frame->size());
+              r->write(part.data(), static_cast<std::streamsize>(part.size()));
+            }
           }
         ) {}
 
@@ -244,17 +261,18 @@ namespace sunbeam::webcam {
       resp,
       [](const std::shared_ptr<stream_subscription_t> &s) {
         unsubscribe(s);
-      }
+      },
+      /*preformatted=*/true
     );
     sender->reserve_for_headers();
 
     std::string err;
     std::shared_ptr<stream_subscription_t> sub;
     std::weak_ptr<mjpeg_stream_sender_t<RespPtr, ErrorCode>> weak_sender = sender;
-    const open_status_t status = subscribe(
+    const open_status_t status = subscribe_mjpeg_parts(
       params,
-      [sender](std::shared_ptr<const std::vector<uint8_t>> frame) {
-        sender->on_frame(std::move(frame));
+      [sender](std::shared_ptr<const std::vector<uint8_t>> part) {
+        sender->on_frame(std::move(part));
       },
       sub,
       err,
@@ -277,6 +295,11 @@ namespace sunbeam::webcam {
 #ifdef SUNSHINE_TESTS
   namespace testing {
     void reset();
+    uint64_t add_test_subscriber(
+      bool preformatted,
+      std::function<void(std::shared_ptr<const std::vector<uint8_t>>)> on_frame
+    );
+    void publish_test_frame(const std::vector<uint8_t> &jpeg);
   }  // namespace testing
 #endif
 }  // namespace sunbeam::webcam

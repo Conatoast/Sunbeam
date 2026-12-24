@@ -23,6 +23,8 @@
 // local includes
 #include <src/process.h>
 #include <src/sunbeam_apps.h>
+#include <src/sunbeam_apps_icons.h>
+#include <src/sunbeam_apps_store.h>
 
 namespace fs = std::filesystem;
 
@@ -448,4 +450,69 @@ Icon=svgtest
     EXPECT_EQ(poster_dims->first, 600u);
     EXPECT_EQ(poster_dims->second, 800u);
   }
+}
+
+TEST(SunbeamAppsTests, BoundedIconCacheEvictsOldestPathsAndBytes) {
+  sunbeam::apps::icons::bounded_icon_cache_t cache(3);
+  EXPECT_EQ(cache.max_entries(), 3u);
+
+  cache.put_path("k1", "/tmp/i1.png");
+  cache.put_path("k2", "/tmp/i2.png");
+  cache.put_path("k3", "/tmp/i3.png");
+  EXPECT_EQ(cache.path_count(), 3u);
+
+  // Touch k1 so k2 becomes the oldest entry.
+  ASSERT_TRUE(cache.get_path("k1").has_value());
+  EXPECT_EQ(*cache.get_path("k1"), fs::path("/tmp/i1.png"));
+
+  // Inserting k4 must evict k2 and keep size capped at 3.
+  cache.put_path("k4", "/tmp/i4.png");
+  EXPECT_EQ(cache.path_count(), 3u);
+  EXPECT_FALSE(cache.get_path("k2").has_value());
+  EXPECT_TRUE(cache.get_path("k1").has_value());
+  EXPECT_TRUE(cache.get_path("k3").has_value());
+  EXPECT_TRUE(cache.get_path("k4").has_value());
+
+  // Bytes cache is also bounded to 3 entries and invalidates on path change.
+  cache.put_bytes("k1", "/tmp/i1.png", "png1", "image/png");
+  cache.put_bytes("k3", "/tmp/i3.png", "png3", "image/png");
+  cache.put_bytes("k4", "/tmp/i4.png", "png4", "image/png");
+  EXPECT_EQ(cache.bytes_count(), 3u);
+
+  // Updating k1's path invalidates its cached bytes.
+  cache.put_path("k1", "/tmp/i1_v2.png");
+  std::string out_bytes;
+  std::string out_ct;
+  EXPECT_FALSE(cache.get_bytes("k1", "/tmp/i1_v2.png", out_bytes, out_ct));
+  EXPECT_EQ(cache.bytes_count(), 2u);
+
+  cache.put_bytes("k1", "/tmp/i1_v2.png", "png1_v2", "image/png");
+  cache.put_bytes("k5", "/tmp/i5.png", "png5", "image/png");
+  EXPECT_EQ(cache.bytes_count(), 3u);
+  // k3 was the oldest bytes entry and should have been evicted.
+  EXPECT_FALSE(cache.get_bytes("k3", "/tmp/i3.png", out_bytes, out_ct));
+  ASSERT_TRUE(cache.get_bytes("k1", "/tmp/i1_v2.png", out_bytes, out_ct));
+  EXPECT_EQ(out_bytes, "png1_v2");
+  EXPECT_EQ(out_ct, "image/png");
+
+  // replace_paths respects capacity limit and clears stale bytes.
+  cache.replace_paths({
+    {"a", "/tmp/a.png"},
+    {"b", "/tmp/b.png"},
+    {"c", "/tmp/c.png"},
+    {"d", "/tmp/d.png"},
+  });
+  EXPECT_EQ(cache.path_count(), 3u);
+  EXPECT_EQ(cache.bytes_count(), 0u);
+  EXPECT_TRUE(cache.get_path("a").has_value());
+  EXPECT_FALSE(cache.get_path("d").has_value());
+
+  cache.clear();
+  EXPECT_EQ(cache.path_count(), 0u);
+  EXPECT_EQ(cache.bytes_count(), 0u);
+}
+
+TEST(SunbeamAppsTests, SharedAppsFileMutexIsSingleInstance) {
+  EXPECT_EQ(&sunbeam::apps::apps_file_mutex(), &sunbeam::apps::apps_file_mutex());
+  std::lock_guard lg {sunbeam::apps::apps_file_mutex()};
 }

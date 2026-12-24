@@ -31,17 +31,9 @@
 // lib includes
 #include <nlohmann/json.hpp>
 
-#ifdef __linux__
-extern "C" {
-  #include <libavcodec/avcodec.h>
-  #include <libavutil/imgutils.h>
-  #include <libavutil/opt.h>
-  #include <libswscale/swscale.h>
-}
-#endif
-
 // local includes
 #include "logging.h"
+#include "sunbeam_jpeg_encoder.h"
 #include "sunbeam_webcam.h"
 
 namespace fs = std::filesystem;
@@ -52,6 +44,7 @@ namespace sunbeam::webcam {
       std::shared_ptr<stream_subscription_t> handle;
       std::function<void(std::shared_ptr<const std::vector<uint8_t>>)> on_frame;
       std::function<void()> on_closed;
+      bool wants_mjpeg_part = false;
     };
 
 #ifdef __linux__
@@ -151,115 +144,6 @@ namespace sunbeam::webcam {
       return out.has_mjpeg || out.has_yuyv;
     }
 
-    class yuyv_to_jpeg_encoder_t {
-    public:
-      yuyv_to_jpeg_encoder_t() = default;
-      ~yuyv_to_jpeg_encoder_t() {
-        cleanup();
-      }
-
-      yuyv_to_jpeg_encoder_t(const yuyv_to_jpeg_encoder_t &) = delete;
-      yuyv_to_jpeg_encoder_t &operator=(const yuyv_to_jpeg_encoder_t &) = delete;
-
-      bool init(int width, int height) {
-        cleanup();
-        const AVCodec *codec = avcodec_find_encoder(AV_CODEC_ID_MJPEG);
-        if (!codec) {
-          return false;
-        }
-        ctx_ = avcodec_alloc_context3(codec);
-        if (!ctx_) {
-          return false;
-        }
-        ctx_->pix_fmt = AV_PIX_FMT_YUVJ420P;
-        ctx_->width = width;
-        ctx_->height = height;
-        ctx_->time_base = AVRational {1, 30};
-        ctx_->flags |= AV_CODEC_FLAG_QSCALE;
-        ctx_->global_quality = FF_QP2LAMBDA * 5;
-        if (avcodec_open2(ctx_, codec, nullptr) < 0) {
-          cleanup();
-          return false;
-        }
-        frame_ = av_frame_alloc();
-        pkt_ = av_packet_alloc();
-        if (!frame_ || !pkt_) {
-          cleanup();
-          return false;
-        }
-        frame_->format = ctx_->pix_fmt;
-        frame_->width = width;
-        frame_->height = height;
-        if (av_frame_get_buffer(frame_, 32) < 0) {
-          cleanup();
-          return false;
-        }
-        sws_ = sws_getContext(
-          width, height, AV_PIX_FMT_YUYV422,
-          width, height, AV_PIX_FMT_YUVJ420P,
-          SWS_BILINEAR, nullptr, nullptr, nullptr
-        );
-        if (!sws_) {
-          cleanup();
-          return false;
-        }
-        width_ = width;
-        height_ = height;
-        return true;
-      }
-
-      bool encode(const uint8_t *yuyv, std::size_t size, std::vector<uint8_t> &out_jpeg) {
-        if (!ctx_ || !sws_ || !frame_ || !pkt_) {
-          return false;
-        }
-        const std::size_t min_size = static_cast<std::size_t>(width_) * static_cast<std::size_t>(height_) * 2;
-        if (size < min_size) {
-          return false;
-        }
-        const uint8_t *src_data[4] = {yuyv, nullptr, nullptr, nullptr};
-        int src_linesize[4] = {width_ * 2, 0, 0, 0};
-        if (av_frame_make_writable(frame_) < 0) {
-          return false;
-        }
-        sws_scale(sws_, src_data, src_linesize, 0, height_, frame_->data, frame_->linesize);
-        frame_->pts = pts_++;
-        if (avcodec_send_frame(ctx_, frame_) < 0) {
-          return false;
-        }
-        if (avcodec_receive_packet(ctx_, pkt_) < 0) {
-          return false;
-        }
-        out_jpeg.assign(pkt_->data, pkt_->data + pkt_->size);
-        av_packet_unref(pkt_);
-        return is_valid_jpeg(out_jpeg.data(), out_jpeg.size());
-      }
-
-    private:
-      void cleanup() {
-        if (sws_) {
-          sws_freeContext(sws_);
-          sws_ = nullptr;
-        }
-        if (pkt_) {
-          av_packet_free(&pkt_);
-        }
-        if (frame_) {
-          av_frame_free(&frame_);
-        }
-        if (ctx_) {
-          avcodec_free_context(&ctx_);
-        }
-      }
-
-      AVCodecContext *ctx_ = nullptr;
-      AVFrame *frame_ = nullptr;
-      AVPacket *pkt_ = nullptr;
-      SwsContext *sws_ = nullptr;
-      int width_ = 0;
-      int height_ = 0;
-      int64_t pts_ = 0;
-    };
-
     struct mapped_buffer_t {
       void *start = MAP_FAILED;
       std::size_t length = 0;
@@ -272,7 +156,7 @@ namespace sunbeam::webcam {
       int height = 0;
       int fps = DEFAULT_FPS;
       std::vector<mapped_buffer_t> buffers;
-      yuyv_to_jpeg_encoder_t encoder;
+      sunbeam::jpeg::yuyv_to_jpeg_encoder_t encoder;
 
       void close_all() {
         if (fd >= 0) {
@@ -513,18 +397,33 @@ namespace sunbeam::webcam {
       if (!frame || frame->empty()) {
         return;
       }
-      std::vector<std::function<void(std::shared_ptr<const std::vector<uint8_t>>)>> callbacks;
+      std::vector<std::function<void(std::shared_ptr<const std::vector<uint8_t>>)>> raw_callbacks;
+      std::vector<std::function<void(std::shared_ptr<const std::vector<uint8_t>>)>> part_callbacks;
       {
         auto &mgr = manager();
         std::lock_guard lg {mgr.mutex};
         mgr.latest_frame = frame;
-        callbacks.reserve(mgr.subscribers.size());
+        raw_callbacks.reserve(mgr.subscribers.size());
+        part_callbacks.reserve(mgr.subscribers.size());
         for (const auto &[id, entry] : mgr.subscribers) {
-          callbacks.push_back(entry.on_frame);
+          if (entry.wants_mjpeg_part) {
+            part_callbacks.push_back(entry.on_frame);
+          } else {
+            raw_callbacks.push_back(entry.on_frame);
+          }
         }
         mgr.frame_cv.notify_all();
       }
-      for (const auto &cb : callbacks) {
+      if (!part_callbacks.empty()) {
+        // Pre-format ONCE per captured frame and share the exact buffer across all N subscribers.
+        auto shared_part = format_mjpeg_part_buffer(frame->data(), frame->size());
+        for (const auto &cb : part_callbacks) {
+          if (cb) {
+            cb(shared_part);
+          }
+        }
+      }
+      for (const auto &cb : raw_callbacks) {
         if (cb) {
           cb(frame);
         }
@@ -679,7 +578,7 @@ namespace sunbeam::webcam {
   }
 
   bool is_valid_jpeg(const uint8_t *data, std::size_t size) {
-    return data != nullptr && size >= 4 && data[0] == 0xFF && data[1] == 0xD8;
+    return sunbeam::jpeg::is_valid_jpeg(data, size);
   }
 
   std::string format_mjpeg_part(const uint8_t *jpeg_data, std::size_t jpeg_size) {
@@ -692,6 +591,23 @@ namespace sunbeam::webcam {
     out += "\r\n\r\n";
     out.append(reinterpret_cast<const char *>(jpeg_data), jpeg_size);
     out += "\r\n";
+    return out;
+  }
+
+  std::shared_ptr<const std::vector<uint8_t>> format_mjpeg_part_buffer(const uint8_t *jpeg_data, std::size_t jpeg_size) {
+    const std::string header =
+      "--" + std::string(MULTIPART_BOUNDARY) +
+      "\r\nContent-Type: image/jpeg\r\nContent-Length: " +
+      std::to_string(jpeg_size) +
+      "\r\n\r\n";
+    auto out = std::make_shared<std::vector<uint8_t>>();
+    out->reserve(header.size() + jpeg_size + 2);
+    out->insert(out->end(), header.begin(), header.end());
+    if (jpeg_data && jpeg_size > 0) {
+      out->insert(out->end(), jpeg_data, jpeg_data + jpeg_size);
+    }
+    out->push_back(static_cast<uint8_t>('\r'));
+    out->push_back(static_cast<uint8_t>('\n'));
     return out;
   }
 
@@ -946,6 +862,105 @@ namespace sunbeam::webcam {
     return devices_to_json(is_supported(), cfg, viewers, list_devices());
   }
 
+  namespace {
+    open_status_t subscribe_impl(
+      const stream_params_t &params,
+      std::function<void(std::shared_ptr<const std::vector<uint8_t>>)> on_frame,
+      std::shared_ptr<stream_subscription_t> &out_sub,
+      std::string &out_err,
+      std::function<void()> on_closed,
+      bool wants_mjpeg_part
+    ) {
+      out_sub.reset();
+      out_err.clear();
+#ifndef __linux__
+      (void) params;
+      (void) on_frame;
+      (void) on_closed;
+      (void) wants_mjpeg_part;
+      out_err = "Webcam streaming is currently supported on Linux hosts";
+      return open_status_t::unsupported;
+#else
+      auto &mgr = manager();
+      config_t cfg;
+      {
+        std::lock_guard lg {mgr.mutex};
+        cfg = mgr.cfg;
+      }
+      if (!cfg.enabled) {
+        out_err = "Webcam streaming is disabled on the host";
+        return open_status_t::disabled;
+      }
+      const std::string target_device = resolve_target_device(params.device_id, cfg);
+      if (target_device.empty()) {
+        out_err = "No webcam found on host";
+        return open_status_t::not_found;
+      }
+
+      const int eff_h = std::min(clamp_max_height(params.max_height), clamp_max_height(cfg.max_height));
+      const int eff_fps = std::min(clamp_fps(params.fps), clamp_fps(cfg.fps));
+
+      std::vector<std::function<void()>> replaced_close_cbs;
+      {
+        std::lock_guard life_lg {mgr.lifecycle_mutex};
+        bool need_open = false;
+        bool switching_device = false;
+        {
+          std::lock_guard lg {mgr.mutex};
+          if (!mgr.cfg.enabled) {
+            out_err = "Webcam streaming is disabled on the host";
+            return open_status_t::disabled;
+          }
+          switching_device = !mgr.active_device.empty() && mgr.active_device != target_device;
+          need_open = !mgr.running.load(std::memory_order_acquire) ||
+                      switching_device ||
+                      mgr.subscribers.empty();
+          if (switching_device && !mgr.subscribers.empty()) {
+            replaced_close_cbs = drain_subscribers_locked(mgr);
+          }
+        }
+        if (need_open) {
+          join_capture_thread_serialized(mgr);
+          auto dev = std::make_shared<opened_v4l2_t>();
+          const open_status_t st = open_v4l2_capture_with_retry(target_device, eff_h, eff_fps, *dev, out_err);
+          if (st != open_status_t::ok) {
+            for (const auto &cb : replaced_close_cbs) {
+              cb();
+            }
+            return st;
+          }
+          std::lock_guard lg {mgr.mutex};
+          mgr.active_device = target_device;
+          mgr.active_max_height = eff_h;
+          mgr.active_fps = eff_fps;
+          mgr.latest_frame.reset();
+          mgr.stop_requested.store(false, std::memory_order_release);
+          mgr.running.store(true, std::memory_order_release);
+          mgr.capture_thread = std::thread([dev, target_device, eff_h, eff_fps]() {
+            capture_loop(dev, target_device, eff_h, eff_fps);
+          });
+        }
+
+        std::lock_guard lg {mgr.mutex};
+        auto sub = std::make_shared<stream_subscription_t>();
+        sub->id = mgr.next_sub_id++;
+        sub->device_id = mgr.active_device;
+        mgr.subscribers[sub->id] = subscriber_entry_t {
+          .handle = sub,
+          .on_frame = std::move(on_frame),
+          .on_closed = std::move(on_closed),
+          .wants_mjpeg_part = wants_mjpeg_part,
+        };
+        out_sub = sub;
+      }
+      for (const auto &cb : replaced_close_cbs) {
+        cb();
+      }
+      return open_status_t::ok;
+#endif
+    }
+  }  // namespace
+
   open_status_t subscribe(
     const stream_params_t &params,
     std::function<void(std::shared_ptr<const std::vector<uint8_t>>)> on_frame,
@@ -953,91 +968,17 @@ namespace sunbeam::webcam {
     std::string &out_err,
     std::function<void()> on_closed
   ) {
-    out_sub.reset();
-    out_err.clear();
-#ifndef __linux__
-    (void) params;
-    (void) on_frame;
-    (void) on_closed;
-    out_err = "Webcam streaming is currently supported on Linux hosts";
-    return open_status_t::unsupported;
-#else
-    auto &mgr = manager();
-    config_t cfg;
-    {
-      std::lock_guard lg {mgr.mutex};
-      cfg = mgr.cfg;
-    }
-    if (!cfg.enabled) {
-      out_err = "Webcam streaming is disabled on the host";
-      return open_status_t::disabled;
-    }
-    const std::string target_device = resolve_target_device(params.device_id, cfg);
-    if (target_device.empty()) {
-      out_err = "No webcam found on host";
-      return open_status_t::not_found;
-    }
+    return subscribe_impl(params, std::move(on_frame), out_sub, out_err, std::move(on_closed), false);
+  }
 
-    const int eff_h = std::min(clamp_max_height(params.max_height), clamp_max_height(cfg.max_height));
-    const int eff_fps = std::min(clamp_fps(params.fps), clamp_fps(cfg.fps));
-
-    std::vector<std::function<void()>> replaced_close_cbs;
-    {
-      std::lock_guard life_lg {mgr.lifecycle_mutex};
-      bool need_open = false;
-      bool switching_device = false;
-      {
-        std::lock_guard lg {mgr.mutex};
-        if (!mgr.cfg.enabled) {
-          out_err = "Webcam streaming is disabled on the host";
-          return open_status_t::disabled;
-        }
-        switching_device = !mgr.active_device.empty() && mgr.active_device != target_device;
-        need_open = !mgr.running.load(std::memory_order_acquire) ||
-                    switching_device ||
-                    mgr.subscribers.empty();
-        if (switching_device && !mgr.subscribers.empty()) {
-          replaced_close_cbs = drain_subscribers_locked(mgr);
-        }
-      }
-      if (need_open) {
-        join_capture_thread_serialized(mgr);
-        auto dev = std::make_shared<opened_v4l2_t>();
-        const open_status_t st = open_v4l2_capture_with_retry(target_device, eff_h, eff_fps, *dev, out_err);
-        if (st != open_status_t::ok) {
-          for (const auto &cb : replaced_close_cbs) {
-            cb();
-          }
-          return st;
-        }
-        std::lock_guard lg {mgr.mutex};
-        mgr.active_device = target_device;
-        mgr.active_max_height = eff_h;
-        mgr.active_fps = eff_fps;
-        mgr.latest_frame.reset();
-        mgr.stop_requested.store(false, std::memory_order_release);
-        mgr.running.store(true, std::memory_order_release);
-        mgr.capture_thread = std::thread([dev, target_device, eff_h, eff_fps]() {
-          capture_loop(dev, target_device, eff_h, eff_fps);
-        });
-      }
-
-      std::lock_guard lg {mgr.mutex};
-      auto sub = std::make_shared<stream_subscription_t>();
-      sub->id = mgr.next_sub_id++;
-      sub->device_id = mgr.active_device;
-      mgr.subscribers[sub->id] = subscriber_entry_t {
-        .handle = sub,
-        .on_frame = std::move(on_frame),
-        .on_closed = std::move(on_closed),
-      };
-      out_sub = sub;
-    }
-    for (const auto &cb : replaced_close_cbs) {
-      cb();
-    }
-    return open_status_t::ok;
-#endif
+  open_status_t subscribe_mjpeg_parts(
+    const stream_params_t &params,
+    std::function<void(std::shared_ptr<const std::vector<uint8_t>>)> on_part,
+    std::shared_ptr<stream_subscription_t> &out_sub,
+    std::string &out_err,
+    std::function<void()> on_closed
+  ) {
+    return subscribe_impl(params, std::move(on_part), out_sub, out_err, std::move(on_closed), true);
   }
 
   void unsubscribe(const std::shared_ptr<stream_subscription_t> &sub) {
@@ -1129,6 +1070,28 @@ namespace sunbeam::webcam {
       for (const auto &cb : close_cbs) {
         cb();
       }
+    }
+
+    uint64_t add_test_subscriber(
+      bool preformatted,
+      std::function<void(std::shared_ptr<const std::vector<uint8_t>>)> on_frame
+    ) {
+      auto &mgr = manager();
+      std::lock_guard lg {mgr.mutex};
+      auto sub = std::make_shared<stream_subscription_t>();
+      sub->id = mgr.next_sub_id++;
+      sub->device_id = "test";
+      mgr.subscribers[sub->id] = subscriber_entry_t {
+        .handle = sub,
+        .on_frame = std::move(on_frame),
+        .on_closed = nullptr,
+        .wants_mjpeg_part = preformatted,
+      };
+      return sub->id;
+    }
+
+    void publish_test_frame(const std::vector<uint8_t> &jpeg) {
+      publish_frame(std::make_shared<std::vector<uint8_t>>(jpeg));
     }
   }  // namespace testing
 #endif

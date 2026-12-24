@@ -35,8 +35,7 @@ extern "C" {
 #include "logging.h"
 #include "platform/common.h"
 #include "platform/virtualhid_input.h"
-#include "sunbeam_cursor_fx.h"  // Sunbeam
-#include "sunbeam_isolated_session.h"  // Sunbeam
+#include "sunbeam_lifecycle.h"  // Sunbeam
 #include "sunbeam_text_input.h"  // Sunbeam
 #include "thread_pool.h"
 #include "utility.h"
@@ -760,25 +759,7 @@ namespace input {
     auto &touch_port_event = input->touch_port_event;
     if (touch_port_event->peek()) {
       input->touch_port = *touch_port_event->pop();
-      // Sunbeam: keep host caret normalization and hit-testing aligned with active display bounds
-      const int display_w = input->touch_port.logical_width > 0 ? input->touch_port.logical_width : input->touch_port.width;
-      const int display_h = input->touch_port.logical_height > 0 ? input->touch_port.logical_height : input->touch_port.height;
-      double display_scale = 1.0;
-      if (input->touch_port.logical_width > 0 && input->touch_port.width > 0) {
-        display_scale = static_cast<double>(input->touch_port.width) / static_cast<double>(input->touch_port.logical_width);
-      }
-      sunbeam::text_input::set_display_rect(
-        input->touch_port.env_offset_x + input->touch_port.offset_x,
-        input->touch_port.env_offset_y + input->touch_port.offset_y,
-        display_w,
-        display_h,
-        display_scale
-      );
-      if (sunbeam::isolated_session::is_active_stream()) {
-        sunbeam::cursor_fx::clear_session();
-      } else {
-        sunbeam::cursor_fx::set_target_output(input->touch_port.output_name);  // Sunbeam
-      }
+      sunbeam::lifecycle::on_input_touch_port_changed(input->touch_port);  // Sunbeam
     }
   }
 
@@ -842,15 +823,8 @@ namespace input {
     input->mouse_left_button_timeout = DISABLE_LEFT_BUTTON_DELAY;
     sunbeam::text_input::notify_pointer_rel();  // Sunbeam
     refresh_touch_port(input);
-    if (!sunbeam::isolated_session::is_active_stream() && input->touch_port) {
-      if (auto snap = sunbeam::cursor_fx::notify_stream_pointer_activity()) {
-        platf::abs_mouse(
-          platf_input,
-          platform_touch_port(input->touch_port),
-          static_cast<float>(snap->x - input->touch_port.env_offset_x),
-          static_cast<float>(snap->y - input->touch_port.env_offset_y)
-        );
-      }
+    if (input->touch_port) {
+      sunbeam::lifecycle::on_input_pointer_activity(platf_input, platform_touch_port(input->touch_port));  // Sunbeam
     }
     if (input->touch_port) {
       platf::move_mouse(
@@ -987,14 +961,9 @@ namespace input {
 
     const auto [x_out, y_out] = rotate_to_output({tpcoords->first - touch_port.offset_x, tpcoords->second - touch_port.offset_y}, touch_port);
     platf::abs_mouse(platf_input, platform_touch_port(touch_port), x_out + touch_port.offset_x, y_out + touch_port.offset_y);
-    const double global_x = touch_port.env_offset_x + x_out + touch_port.offset_x;
-    const double global_y = touch_port.env_offset_y + y_out + touch_port.offset_y;
-    if (!sunbeam::isolated_session::is_active_stream()) {
-      sunbeam::cursor_fx::notify_stream_pointer_abs(global_x, global_y);  // Sunbeam
-    }
-    sunbeam::text_input::notify_pointer_abs(
-      static_cast<int>(std::lround(global_x)),
-      static_cast<int>(std::lround(global_y))
+    sunbeam::lifecycle::on_input_pointer_abs(
+      touch_port.env_offset_x + x_out + touch_port.offset_x,
+      touch_port.env_offset_y + y_out + touch_port.offset_y
     );  // Sunbeam
   }
 
@@ -1065,15 +1034,8 @@ namespace input {
     if (button == BUTTON_LEFT && !release) {
       sunbeam::text_input::notify_left_click_press();  // Sunbeam
     }
-    if (!release && !sunbeam::isolated_session::is_active_stream() && input->touch_port) {
-      if (auto snap = sunbeam::cursor_fx::notify_stream_pointer_activity()) {
-        platf::abs_mouse(
-          platf_input,
-          platform_touch_port(input->touch_port),
-          static_cast<float>(snap->x - input->touch_port.env_offset_x),
-          static_cast<float>(snap->y - input->touch_port.env_offset_y)
-        );
-      }
+    if (!release && input->touch_port) {
+      sunbeam::lifecycle::on_input_pointer_activity(platf_input, platform_touch_port(input->touch_port));  // Sunbeam
     }
 
     platf::button_mouse(platf_input, button, release);
@@ -1402,15 +1364,8 @@ namespace input {
     if (!config::input.mouse) {
       return;
     }
-    if (!sunbeam::isolated_session::is_active_stream() && input->touch_port) {
-      if (auto snap = sunbeam::cursor_fx::notify_stream_pointer_activity()) {
-        platf::abs_mouse(
-          platf_input,
-          platform_touch_port(input->touch_port),
-          static_cast<float>(snap->x - input->touch_port.env_offset_x),
-          static_cast<float>(snap->y - input->touch_port.env_offset_y)
-        );
-      }
+    if (input->touch_port) {
+      sunbeam::lifecycle::on_input_pointer_activity(platf_input, platform_touch_port(input->touch_port));  // Sunbeam
     }
 
     if (config::input.high_resolution_scrolling) {
@@ -1435,15 +1390,8 @@ namespace input {
     if (!config::input.mouse) {
       return;
     }
-    if (!sunbeam::isolated_session::is_active_stream() && input->touch_port) {
-      if (auto snap = sunbeam::cursor_fx::notify_stream_pointer_activity()) {
-        platf::abs_mouse(
-          platf_input,
-          platform_touch_port(input->touch_port),
-          static_cast<float>(snap->x - input->touch_port.env_offset_x),
-          static_cast<float>(snap->y - input->touch_port.env_offset_y)
-        );
-      }
+    if (input->touch_port) {
+      sunbeam::lifecycle::on_input_pointer_activity(platf_input, platform_touch_port(input->touch_port));  // Sunbeam
     }
 
     if (config::input.high_resolution_scrolling) {
@@ -2553,25 +2501,9 @@ namespace input {
    */
   [[nodiscard]] std::unique_ptr<platf::deinit_t> init() {
     platf_input = platf::input();
-    sunbeam::cursor_fx::set_desk_warp_callback([](sunbeam::cursor_fx::point_t to, sunbeam::cursor_fx::rect_t desktop_rect) {
-      if (!platf_input || desktop_rect.width <= 0.0 || desktop_rect.height <= 0.0) {
-        return;
-      }
-      dispatch_input_task([to, desktop_rect]() {
-        if (!platf_input || sunbeam::isolated_session::is_active_stream()) {
-          return;
-        }
-        platf::warp_desktop_cursor(
-          platf_input,
-          static_cast<float>(to.x),
-          static_cast<float>(to.y),
-          static_cast<int>(std::lround(desktop_rect.x)),
-          static_cast<int>(std::lround(desktop_rect.y)),
-          static_cast<int>(std::lround(desktop_rect.width)),
-          static_cast<int>(std::lround(desktop_rect.height))
-        );
-      });
-    });
+    sunbeam::lifecycle::install_input_desk_warp(platf_input, [](std::function<void()> task) {
+      dispatch_input_task(std::move(task));
+    });  // Sunbeam
 
     return std::make_unique<deinit_t>();
   }

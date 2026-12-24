@@ -25,27 +25,12 @@
 // local includes
 #include "logging.h"
 #include "sunbeam_pulse_probe.h"
+#include "sunbeam_string_utils.h"
 #include "sunbeam_webcam.h"
 #include "sunbeam_webcam_audio.h"
 
 namespace sunbeam::webcam_audio {
   namespace {
-    bool contains_case_insensitive(std::string_view haystack, std::string_view needle) {
-      if (needle.empty() || haystack.size() < needle.size()) {
-        return false;
-      }
-      auto it = std::search(
-        haystack.begin(),
-        haystack.end(),
-        needle.begin(),
-        needle.end(),
-        [](unsigned char a, unsigned char b) {
-          return std::tolower(a) == std::tolower(b);
-        }
-      );
-      return it != haystack.end();
-    }
-
     struct subscriber_entry_t {
       uint64_t id = 0;
       std::function<void(std::shared_ptr<const std::vector<uint8_t>>)> on_chunk;
@@ -233,10 +218,10 @@ namespace sunbeam::webcam_audio {
   }
 
   bool is_usb_audio_source(std::string_view id, std::string_view description) {
-    return contains_case_insensitive(id, "usb")
-           || contains_case_insensitive(description, "usb")
-           || contains_case_insensitive(description, "webcam")
-           || contains_case_insensitive(description, "camera");
+    return sunbeam::string_utils::contains_ignore_case_ascii(id, "usb")
+           || sunbeam::string_utils::contains_ignore_case_ascii(description, "usb")
+           || sunbeam::string_utils::contains_ignore_case_ascii(description, "webcam")
+           || sunbeam::string_utils::contains_ignore_case_ascii(description, "camera");
   }
 
   std::string choose_audio_source(
