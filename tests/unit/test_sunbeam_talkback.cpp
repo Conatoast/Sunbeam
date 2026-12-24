@@ -96,3 +96,20 @@ TEST(SunbeamTalkbackTests, StatusJsonHasExpectedSchema) {
   EXPECT_TRUE(doc.contains("active"));
   EXPECT_TRUE(doc.contains("sink"));
 }
+
+TEST(SunbeamTalkbackTests, DoesNotKillStartingWorkerBeforePulseOpens) {
+  using sunbeam::talkback::should_restart_worker;
+  using sunbeam::talkback::worker_state_t;
+
+  // Idle or exited worker must start/reap
+  EXPECT_TRUE(should_restart_worker(worker_state_t::idle, false));
+  EXPECT_TRUE(should_restart_worker(worker_state_t::exited, false));
+
+  // Starting or running worker with matching format must NOT be killed & respawned
+  EXPECT_FALSE(should_restart_worker(worker_state_t::starting, false));
+  EXPECT_FALSE(should_restart_worker(worker_state_t::running, false));
+
+  // Format change always triggers a clean restart
+  EXPECT_TRUE(should_restart_worker(worker_state_t::starting, true));
+  EXPECT_TRUE(should_restart_worker(worker_state_t::running, true));
+}

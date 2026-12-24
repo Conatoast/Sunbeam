@@ -24,14 +24,17 @@
 
 // local includes
 #include "logging.h"
+#include "sunbeam_pulse_probe.h"
 #include "sunbeam_talkback.h"
 
 namespace sunbeam::talkback {
   namespace {
     struct talkback_state_t {
+      std::mutex lifecycle_mutex;  ///< Serializes worker start/stop transitions without holding state mutex across join().
       std::mutex mutex;
       pcm_queue_t queue;
       std::atomic<bool> active {false};
+      worker_state_t worker_state = worker_state_t::idle;
       int current_rate = DEFAULT_SAMPLE_RATE;
       int current_channels = 1;
       std::string active_sink;
@@ -44,84 +47,9 @@ namespace sunbeam::talkback {
     }
 
 #ifdef __linux__
-    struct sink_query_result_t {
-      std::string default_sink;
-      std::vector<std::string> sinks;
-      bool server_done = false;
-      bool sinks_done = false;
-    };
-
-    void on_server_info(pa_context *, const pa_server_info *info, void *userdata) {
-      auto *res = static_cast<sink_query_result_t *>(userdata);
-      if (info && info->default_sink_name) {
-        res->default_sink = info->default_sink_name;
-      }
-      res->server_done = true;
-    }
-
-    void on_sink_info(pa_context *, const pa_sink_info *info, int eol, void *userdata) {
-      auto *res = static_cast<sink_query_result_t *>(userdata);
-      if (eol > 0) {
-        res->sinks_done = true;
-        return;
-      }
-      if (info && info->name) {
-        res->sinks.emplace_back(info->name);
-      }
-    }
-
     std::string resolve_linux_playback_sink() {
-      pa_mainloop *ml = pa_mainloop_new();
-      if (!ml) {
-        return {};
-      }
-      pa_mainloop_api *api = pa_mainloop_get_api(ml);
-      pa_context *ctx = pa_context_new(api, "Sunbeam Talkback Probe");
-      if (!ctx) {
-        pa_mainloop_free(ml);
-        return {};
-      }
-
-      sink_query_result_t res;
-      bool failed = false;
-      if (pa_context_connect(ctx, nullptr, PA_CONTEXT_NOFLAGS, nullptr) < 0) {
-        failed = true;
-      }
-
-      bool queries_started = false;
-      const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
-      while (!failed && std::chrono::steady_clock::now() < deadline) {
-        int ret = 0;
-        if (pa_mainloop_iterate(ml, 0, &ret) < 0) {
-          break;
-        }
-        const pa_context_state_t st = pa_context_get_state(ctx);
-        if (st == PA_CONTEXT_FAILED || st == PA_CONTEXT_TERMINATED) {
-          break;
-        }
-        if (st == PA_CONTEXT_READY && !queries_started) {
-          queries_started = true;
-          if (pa_operation *op = pa_context_get_server_info(ctx, on_server_info, &res)) {
-            pa_operation_unref(op);
-          } else {
-            res.server_done = true;
-          }
-          if (pa_operation *op = pa_context_get_sink_info_list(ctx, on_sink_info, &res)) {
-            pa_operation_unref(op);
-          } else {
-            res.sinks_done = true;
-          }
-        }
-        if (res.server_done && res.sinks_done) {
-          break;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
-      }
-
-      pa_context_disconnect(ctx);
-      pa_context_unref(ctx);
-      pa_mainloop_free(ml);
-      return choose_playback_sink(res.default_sink, res.sinks);
+      const auto snap = sunbeam::pulse_probe::query_sinks("Sunbeam Talkback Probe", 500);
+      return choose_playback_sink(snap.default_sink, snap.sinks);
     }
 
     void playback_worker(int sample_rate, int channels) {
@@ -160,12 +88,14 @@ namespace sunbeam::talkback {
         st.active.store(false, std::memory_order_release);
         std::lock_guard lg {st.mutex};
         st.active_sink.clear();
+        st.worker_state = worker_state_t::exited;
         return;
       }
 
       {
         std::lock_guard lg {st.mutex};
         st.active_sink = sink_name.empty() ? "default" : sink_name;
+        st.worker_state = worker_state_t::running;
       }
       st.active.store(true, std::memory_order_release);
       BOOST_LOG(info) << "Sunbeam talkback: opened sink ["
@@ -191,23 +121,38 @@ namespace sunbeam::talkback {
       {
         std::lock_guard lg {st.mutex};
         st.active_sink.clear();
+        st.worker_state = worker_state_t::exited;
       }
       BOOST_LOG(info) << "Sunbeam talkback: stopped";
     }
 #endif
 
-    void stop_worker_locked(talkback_state_t &st) {
-      st.queue.signal_stop();
-      if (st.worker.joinable()) {
-        std::thread t = std::move(st.worker);
-        st.mutex.unlock();
-        t.join();
-        st.mutex.lock();
+    void stop_worker_serialized(talkback_state_t &st) {
+      std::thread to_join;
+      {
+        std::lock_guard lg {st.mutex};
+        st.queue.signal_stop();
+        if (st.worker.joinable()) {
+          to_join = std::move(st.worker);
+        }
+      }
+      if (to_join.joinable()) {
+        if (to_join.get_id() == std::this_thread::get_id()) {
+          to_join.detach();
+        } else {
+          to_join.join();
+        }
       }
       st.active.store(false, std::memory_order_release);
+      std::lock_guard lg {st.mutex};
       st.active_sink.clear();
+      st.worker_state = worker_state_t::idle;
     }
   }  // namespace
+
+  bool should_restart_worker(const worker_state_t state, const bool format_changed) {
+    return format_changed || state == worker_state_t::idle || state == worker_state_t::exited;
+  }
 
   int clamp_sample_rate(int rate) {
     return std::max(MIN_SAMPLE_RATE, std::min(MAX_SAMPLE_RATE, rate));
@@ -390,23 +335,43 @@ namespace sunbeam::talkback {
 
     auto &st = state();
     std::vector<uint8_t> copy(data, data + size);
-    std::lock_guard lg {st.mutex};
-    const bool format_changed = (st.current_rate != rate || st.current_channels != ch);
-    const bool need_start = !st.active.load(std::memory_order_acquire) && !st.worker.joinable();
-    if (format_changed || (st.worker.joinable() && !st.active.load(std::memory_order_acquire))) {
-      stop_worker_locked(st);
+
+    // Fast path: enqueue directly when the worker is already starting or running with matching format.
+    {
+      std::lock_guard lg {st.mutex};
+      const bool format_changed = (st.current_rate != rate || st.current_channels != ch);
+      if (!should_restart_worker(st.worker_state, format_changed) && st.worker.joinable()) {
+        st.queue.push(std::move(copy));
+        return true;
+      }
     }
-    if (format_changed || need_start || !st.worker.joinable()) {
+
+    // Slow path: serialize lifecycle transition (join any exited/reconfigured worker outside st.mutex).
+    std::lock_guard life_lg {st.lifecycle_mutex};
+    bool need_restart = false;
+    {
+      std::lock_guard lg {st.mutex};
+      const bool format_changed = (st.current_rate != rate || st.current_channels != ch);
+      need_restart = should_restart_worker(st.worker_state, format_changed) || !st.worker.joinable();
+      if (!need_restart) {
+        st.queue.push(std::move(copy));
+        return true;
+      }
+    }
+
+    stop_worker_serialized(st);
+
+    {
+      std::lock_guard lg {st.mutex};
       st.current_rate = rate;
       st.current_channels = ch;
+      st.worker_state = worker_state_t::starting;
       st.queue.reset_stop();
       st.queue.set_max_bytes(max_queue_bytes_for(rate, ch));
       st.queue.push(std::move(copy));
       st.worker = std::thread([rate, ch]() {
         playback_worker(rate, ch);
       });
-    } else {
-      st.queue.push(std::move(copy));
     }
     return true;
 #endif
@@ -414,8 +379,8 @@ namespace sunbeam::talkback {
 
   void stop() {
     auto &st = state();
-    std::lock_guard lg {st.mutex};
-    stop_worker_locked(st);
+    std::lock_guard life_lg {st.lifecycle_mutex};
+    stop_worker_serialized(st);
   }
 
   std::string status_json() {

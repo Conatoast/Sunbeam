@@ -24,6 +24,21 @@ namespace sunbeam::talkback {
   constexpr int IDLE_CLOSE_MS = 750;
 
   /**
+   * @brief Explicit playback worker lifecycle state (prevents killing a starting worker on chunk #2).
+   */
+  enum class worker_state_t {
+    idle,
+    starting,
+    running,
+    exited,
+  };
+
+  /**
+   * @brief Pure policy helper: returns true when push_pcm() must join/spawn a fresh playback worker.
+   */
+  bool should_restart_worker(worker_state_t state, bool format_changed);
+
+  /**
    * @brief Pure helpers (unit-testable without PulseAudio).
    */
   int clamp_sample_rate(int rate);
