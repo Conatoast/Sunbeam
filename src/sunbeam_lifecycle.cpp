@@ -10,6 +10,7 @@
 
 // local includes
 #include "sunbeam_cursor_fx.h"
+#include "sunbeam_http.h"
 #include "sunbeam_isolated_session.h"
 #include "sunbeam_lifecycle.h"
 #include "sunbeam_monitor_mover.h"
@@ -31,6 +32,7 @@ namespace sunbeam::lifecycle {
   }
 
   void stop_all() {
+    sunbeam::http::shutdown();
     sunbeam::talkback::stop();
     sunbeam::cursor_fx::stop();
     sunbeam::text_input::stop();

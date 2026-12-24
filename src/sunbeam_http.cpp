@@ -6,8 +6,12 @@
 // standard includes
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
+#include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -73,7 +77,104 @@ namespace sunbeam::http {
       nlohmann::json body = {{"error", message}};
       write_json(resp, status, body.dump());
     }
+
+    /**
+     * @brief Bounded 2-thread async worker pool so blocking V4L2, PulseAudio, and app-discovery
+     *        endpoints never stall Boost.Asio's HTTPS server threads.
+     */
+    class http_async_pool_t {
+    public:
+      static constexpr std::size_t MAX_WORKERS = 2;
+      static constexpr std::size_t MAX_PENDING = 32;
+
+      ~http_async_pool_t() {
+        stop();
+      }
+
+      bool post(std::function<void()> task) {
+        std::lock_guard lg {mutex_};
+        if (stopping_ || queue_.size() >= MAX_PENDING) {
+          return false;
+        }
+        ensure_workers_locked();
+        queue_.push_back(std::move(task));
+        cv_.notify_one();
+        return true;
+      }
+
+      void stop() {
+        std::vector<std::thread> to_join;
+        {
+          std::lock_guard lg {mutex_};
+          stopping_ = true;
+          queue_.clear();
+          to_join.swap(workers_);
+        }
+        cv_.notify_all();
+        for (auto &w : to_join) {
+          if (w.joinable()) {
+            w.join();
+          }
+        }
+      }
+
+    private:
+      void ensure_workers_locked() {
+        while (workers_.size() < MAX_WORKERS) {
+          workers_.emplace_back([this]() {
+            worker_loop();
+          });
+        }
+      }
+
+      void worker_loop() {
+        while (true) {
+          std::function<void()> task;
+          {
+            std::unique_lock lk {mutex_};
+            cv_.wait(lk, [this]() {
+              return stopping_ || !queue_.empty();
+            });
+            if (stopping_) {
+              return;
+            }
+            task = std::move(queue_.front());
+            queue_.pop_front();
+          }
+          try {
+            task();
+          } catch (const std::exception &e) {
+            BOOST_LOG(warning) << "Sunbeam HTTP async task failed: " << e.what();
+          } catch (...) {
+            BOOST_LOG(warning) << "Sunbeam HTTP async task failed with unknown exception";
+          }
+        }
+      }
+
+      std::mutex mutex_;
+      std::condition_variable cv_;
+      std::deque<std::function<void()>> queue_;
+      std::vector<std::thread> workers_;
+      bool stopping_ = false;
+    };
+
+    http_async_pool_t &async_pool() {
+      static http_async_pool_t pool;
+      return pool;
+    }
+
+    void dispatch_async(const resp_https_t &resp, std::function<void(resp_https_t)> task) {
+      if (!async_pool().post([resp, task = std::move(task)]() mutable {
+            task(std::move(resp));
+          })) {
+        write_json_error(resp, SimpleWeb::StatusCode::server_error_service_unavailable, "Server busy");
+      }
+    }
   }  // namespace
+
+  void shutdown() {
+    async_pool().stop();
+  }
 
   void register_routes(SimpleWeb::ServerBase<nvhttp::SunshineHTTPS> &https_server) {
     // Update status & one-tap restart-to-apply
@@ -140,7 +241,9 @@ namespace sunbeam::http {
       write_json(resp, SimpleWeb::StatusCode::success_ok, out_json);
     };
     https_server.resource["^/sunbeam-apps/discover$"]["GET"] = [](auto resp, auto /*req*/) {
-      write_json(resp, SimpleWeb::StatusCode::success_ok, sunbeam::apps::discover_apps_json());
+      dispatch_async(resp, [](resp_https_t r) {
+        write_json(r, SimpleWeb::StatusCode::success_ok, sunbeam::apps::discover_apps_json());
+      });
     };
     https_server.resource["^/sunbeam-apps/icon$"]["GET"] = [](auto resp, auto req) {
       const auto args = req->parse_query_string();
@@ -186,9 +289,11 @@ namespace sunbeam::http {
       write_json_error(resp, code, err);
     };
 
-    // Host webcam streaming API (lazy V4L2/MJPEG, non-blocking async send)
+    // Host webcam streaming API (lazy V4L2/MJPEG, offloaded from Boost.Asio HTTPS threads)
     https_server.resource["^/sunbeam-webcam/devices$"]["GET"] = [](auto resp, auto /*req*/) {
-      write_json(resp, SimpleWeb::StatusCode::success_ok, sunbeam::webcam::list_devices_json(), true);
+      dispatch_async(resp, [](resp_https_t r) {
+        write_json(r, SimpleWeb::StatusCode::success_ok, sunbeam::webcam::list_devices_json(), true);
+      });
     };
     https_server.resource["^/sunbeam-webcam/snapshot$"]["GET"] = [](auto resp, auto req) {
       const auto args = req->parse_query_string();
@@ -198,22 +303,24 @@ namespace sunbeam::http {
         "",
         sunbeam::webcam::get_config()
       );
-      std::vector<uint8_t> jpeg;
-      std::string err;
-      int status_code = 500;
-      if (!sunbeam::webcam::capture_snapshot(params.device_id, params.max_height, jpeg, err, status_code)) {
-        BOOST_LOG(warning) << "Sunbeam webcam snapshot error (" << status_code << "): " << err;
-        write_json_error(resp, static_cast<SimpleWeb::StatusCode>(status_code), err);
-        return;
-      }
-      SimpleWeb::CaseInsensitiveMultimap headers;
-      headers.emplace("Content-Type", "image/jpeg");
-      headers.emplace("Cache-Control", "no-store");
-      resp->write(
-        SimpleWeb::StatusCode::success_ok,
-        std::string_view(reinterpret_cast<const char *>(jpeg.data()), jpeg.size()),
-        headers
-      );
+      dispatch_async(resp, [params](resp_https_t r) {
+        std::vector<uint8_t> jpeg;
+        std::string err;
+        int status_code = 500;
+        if (!sunbeam::webcam::capture_snapshot(params.device_id, params.max_height, jpeg, err, status_code)) {
+          BOOST_LOG(warning) << "Sunbeam webcam snapshot error (" << status_code << "): " << err;
+          write_json_error(r, static_cast<SimpleWeb::StatusCode>(status_code), err);
+          return;
+        }
+        SimpleWeb::CaseInsensitiveMultimap headers;
+        headers.emplace("Content-Type", "image/jpeg");
+        headers.emplace("Cache-Control", "no-store");
+        r->write(
+          SimpleWeb::StatusCode::success_ok,
+          std::string_view(reinterpret_cast<const char *>(jpeg.data()), jpeg.size()),
+          headers
+        );
+      });
     };
     https_server.resource["^/sunbeam-webcam/stream$"]["GET"] = [](auto resp, auto req) {
       const auto args = req->parse_query_string();
@@ -223,19 +330,23 @@ namespace sunbeam::http {
         query_arg(args, "fps"),
         sunbeam::webcam::get_config()
       );
-      sunbeam::webcam::start_mjpeg_http_stream<resp_https_t, SimpleWeb::error_code>(
-        resp,
-        params,
-        [](resp_https_t r, const int status_code, const std::string_view err_msg) {
-          BOOST_LOG(warning) << "Sunbeam webcam stream error (" << status_code << "): " << err_msg;
-          write_json_error(r, static_cast<SimpleWeb::StatusCode>(status_code), err_msg);
-        }
-      );
+      dispatch_async(resp, [params](resp_https_t r) {
+        sunbeam::webcam::start_mjpeg_http_stream<resp_https_t, SimpleWeb::error_code>(
+          r,
+          params,
+          [](resp_https_t err_r, const int status_code, const std::string_view err_msg) {
+            BOOST_LOG(warning) << "Sunbeam webcam stream error (" << status_code << "): " << err_msg;
+            write_json_error(err_r, static_cast<SimpleWeb::StatusCode>(status_code), err_msg);
+          }
+        );
+      });
     };
 
-    // Host webcam microphone streaming API (lazy PulseAudio/PipeWire capture)
+    // Host webcam microphone streaming API (lazy PulseAudio/PipeWire capture, offloaded from Boost.Asio)
     https_server.resource["^/sunbeam-webcam/audio-sources$"]["GET"] = [](auto resp, auto /*req*/) {
-      write_json(resp, SimpleWeb::StatusCode::success_ok, sunbeam::webcam_audio::list_audio_sources_json(), true);
+      dispatch_async(resp, [](resp_https_t r) {
+        write_json(r, SimpleWeb::StatusCode::success_ok, sunbeam::webcam_audio::list_audio_sources_json(), true);
+      });
     };
     https_server.resource["^/sunbeam-webcam/audio$"]["GET"] = [](auto resp, auto req) {
       const auto args = req->parse_query_string();
@@ -243,14 +354,16 @@ namespace sunbeam::http {
         query_arg(args, "source"),
         query_arg(args, "rate")
       );
-      sunbeam::webcam_audio::start_pcm_http_stream<resp_https_t, SimpleWeb::error_code>(
-        resp,
-        params,
-        [](resp_https_t r, const int status_code, const std::string_view err_msg) {
-          BOOST_LOG(warning) << "Sunbeam webcam audio error (" << status_code << "): " << err_msg;
-          write_json_error(r, static_cast<SimpleWeb::StatusCode>(status_code), err_msg);
-        }
-      );
+      dispatch_async(resp, [params](resp_https_t r) {
+        sunbeam::webcam_audio::start_pcm_http_stream<resp_https_t, SimpleWeb::error_code>(
+          r,
+          params,
+          [](resp_https_t err_r, const int status_code, const std::string_view err_msg) {
+            BOOST_LOG(warning) << "Sunbeam webcam audio error (" << status_code << "): " << err_msg;
+            write_json_error(err_r, static_cast<SimpleWeb::StatusCode>(status_code), err_msg);
+          }
+        );
+      });
     };
 
     // Phone Mic -> PC Speaker talkback endpoints (HTTP keep-alive)

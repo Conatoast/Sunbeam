@@ -17,4 +17,9 @@ namespace sunbeam::http {
    * @param https_server Paired-client HTTPS server instance.
    */
   void register_routes(SimpleWeb::ServerBase<nvhttp::SunshineHTTPS> &https_server);
+
+  /**
+   * @brief Drain and stop the async HTTP worker pool used for slow V4L2/PulseAudio/discovery endpoints.
+   */
+  void shutdown();
 }  // namespace sunbeam::http
