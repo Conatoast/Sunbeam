@@ -37,15 +37,8 @@
 #include "process.h"
 #include "rtsp.h"
 #include "string_hash.h"
-#include "sunbeam_apps.h"  // Sunbeam
-#include "sunbeam_cursor_fx.h"  // Sunbeam
-#include "sunbeam_isolated_session.h"  // Sunbeam
-#include "sunbeam_settings.h"  // Sunbeam
-#include "sunbeam_talkback.h"  // Sunbeam
-#include "sunbeam_update.h"  // Sunbeam
-#include "sunbeam_virtual_display.h"  // Sunbeam
-#include "sunbeam_webcam.h"  // Sunbeam
-#include "sunbeam_webcam_audio.h"  // Sunbeam
+#include "sunbeam_http.h"  // Sunbeam
+#include "sunbeam_lifecycle.h"  // Sunbeam
 #include "system_tray.h"
 #include "utility.h"
 #include "uuid.h"
@@ -1391,6 +1384,7 @@ namespace nvhttp {
 
     pt::ptree tree;
     bool revert_display_configuration {false};
+    bool launched_isolated {false};
     auto g = util::fail_guard([&]() {
       std::ostringstream data;
 
@@ -1404,7 +1398,7 @@ namespace nvhttp {
 
       if (revert_display_configuration) {
         display_device::revert_configuration();
-        sunbeam::virtual_display::on_session_stop();
+        sunbeam::lifecycle::on_stream_prepare_failed(launched_isolated);
       }
     });
 
@@ -1443,18 +1437,13 @@ namespace nvhttp {
       // We want to prepare display only if there are no active sessions at
       // the moment. This should be done before probing encoders as it could
       // change the active displays.
-      const bool isolated = appid > 0 && proc::proc.is_isolated_app((int) appid);
-      if (isolated) {
-        sunbeam::cursor_fx::clear_session();
-        sunbeam::isolated_session::on_session_start(launch_session->width, launch_session->height);
-      } else {
-        sunbeam::isolated_session::on_stream_detached();
-        sunbeam::virtual_display::on_session_start(
-          launch_session->width,
-          launch_session->height,
-          launch_session->fps > 0 ? launch_session->fps : 60
-        );
-      }
+      launched_isolated = appid > 0 && proc::proc.is_isolated_app((int) appid);
+      sunbeam::lifecycle::on_stream_prepare(
+        launched_isolated,
+        launch_session->width,
+        launch_session->height,
+        launch_session->fps
+      );
       display_device::configure_display(config::video, *launch_session);
 
       // Probe encoders again before streaming to ensure our chosen
@@ -1567,18 +1556,12 @@ namespace nvhttp {
       // We want to prepare display only if there are no active sessions at
       // the moment. This should be done before probing encoders as it could
       // change the active displays.
-      const bool isolated = proc::proc.is_running_isolated();
-      if (isolated) {
-        sunbeam::cursor_fx::clear_session();
-        sunbeam::isolated_session::on_session_start(launch_session->width, launch_session->height);
-      } else {
-        sunbeam::isolated_session::on_stream_detached();
-        sunbeam::virtual_display::on_session_start(
-          launch_session->width,
-          launch_session->height,
-          launch_session->fps > 0 ? launch_session->fps : 60
-        );
-      }
+      sunbeam::lifecycle::on_stream_prepare(
+        proc::proc.is_running_isolated(),
+        launch_session->width,
+        launch_session->height,
+        launch_session->fps
+      );
       display_device::configure_display(config::video, *launch_session);
 
       // Probe encoders again before streaming to ensure our chosen
@@ -1661,12 +1644,7 @@ namespace nvhttp {
 
     // The config needs to be reverted regardless of whether "proc::proc.terminate()" was called or not.
     display_device::revert_configuration();
-    if (was_isolated) {
-      sunbeam::cursor_fx::clear_session();
-      sunbeam::isolated_session::on_session_stop(term_mode == proc::terminate_mode_t::close_app);
-    } else {
-      sunbeam::virtual_display::on_session_stop();
-    }
+    sunbeam::lifecycle::on_stream_cancel(was_isolated, term_mode == proc::terminate_mode_t::close_app);
   }
 
   /**
@@ -1830,258 +1808,7 @@ namespace nvhttp {
       resume(host_audio, resp, req);
     };
     https_server.resource["^/cancel$"]["GET"] = cancel;
-    // Sunbeam: paired-client update status & one-tap restart-to-apply endpoints
-    https_server.resource["^/sunbeam-update-status$"]["GET"] = [](auto resp, auto req) {
-      SimpleWeb::CaseInsensitiveMultimap headers;
-      headers.emplace("Content-Type", "application/json");
-      resp->write(SimpleWeb::StatusCode::success_ok, sunbeam::update::status_json(), headers);
-    };
-    auto handle_sunbeam_apply_update = [](auto resp, auto req) {
-      static std::atomic<bool> restart_scheduled {false};
-      std::string err;
-      sunbeam::update::status_t st;
-      SimpleWeb::CaseInsensitiveMultimap headers;
-      headers.emplace("Content-Type", "application/json");
-      if (!sunbeam::update::prepare_apply_update(err, st)) {
-        nlohmann::json body = {
-          {"restarting", false},
-          {"error", err},
-        };
-        resp->write(SimpleWeb::StatusCode::client_error_conflict, body.dump(), headers);
-        return;
-      }
-
-      nlohmann::json body = {
-        {"restarting", true},
-        {"bootId", st.boot_id},
-        {"targetVersion", st.staged_version},
-      };
-      resp->close_connection_after_response = true;
-      resp->write(SimpleWeb::StatusCode::success_ok, body.dump(), headers);
-
-      if (!restart_scheduled.exchange(true)) {
-        std::thread([]() {
-          std::this_thread::sleep_for(std::chrono::milliseconds(250));
-          platf::restart();
-        }).detach();
-      }
-    };
-    https_server.resource["^/sunbeam-apply-update$"]["GET"] = handle_sunbeam_apply_update;
-    https_server.resource["^/sunbeam-apply-update$"]["POST"] = handle_sunbeam_apply_update;
-    // Sunbeam: paired-client runtime host settings API
-    https_server.resource["^/sunbeam-settings$"]["GET"] = [](auto resp, auto req) {
-      SimpleWeb::CaseInsensitiveMultimap headers;
-      headers.emplace("Content-Type", "application/json");
-      resp->write(SimpleWeb::StatusCode::success_ok, sunbeam::settings::status_json(), headers);
-    };
-    https_server.resource["^/sunbeam-settings$"]["POST"] = [](auto resp, auto req) {
-      SimpleWeb::CaseInsensitiveMultimap headers;
-      headers.emplace("Content-Type", "application/json");
-      std::string out_json;
-      std::string err;
-      if (!sunbeam::settings::apply_patch_json(req->content.string(), out_json, err)) {
-        nlohmann::json body = {{"error", err}};
-        resp->write(SimpleWeb::StatusCode::client_error_bad_request, body.dump(), headers);
-        return;
-      }
-      resp->write(SimpleWeb::StatusCode::success_ok, out_json, headers);
-    };
-    // Sunbeam: paired-client host app management API
-    https_server.resource["^/sunbeam-apps$"]["GET"] = [](auto resp, auto req) {
-      SimpleWeb::CaseInsensitiveMultimap headers;
-      headers.emplace("Content-Type", "application/json");
-      resp->write(SimpleWeb::StatusCode::success_ok, sunbeam::apps::list_apps_json(), headers);
-    };
-    https_server.resource["^/sunbeam-apps$"]["POST"] = [](auto resp, auto req) {
-      SimpleWeb::CaseInsensitiveMultimap headers;
-      headers.emplace("Content-Type", "application/json");
-      std::string out_json;
-      std::string err;
-      if (!sunbeam::apps::save_app_json(req->content.string(), out_json, err)) {
-        nlohmann::json body = {{"error", err}};
-        resp->write(SimpleWeb::StatusCode::client_error_bad_request, body.dump(), headers);
-        return;
-      }
-      resp->write(SimpleWeb::StatusCode::success_ok, out_json, headers);
-    };
-    https_server.resource["^/sunbeam-apps/discover$"]["GET"] = [](auto resp, auto req) {
-      SimpleWeb::CaseInsensitiveMultimap headers;
-      headers.emplace("Content-Type", "application/json");
-      resp->write(SimpleWeb::StatusCode::success_ok, sunbeam::apps::discover_apps_json(), headers);
-    };
-    https_server.resource["^/sunbeam-apps/icon$"]["GET"] = [](auto resp, auto req) {
-      auto args = req->parse_query_string();
-      auto key_sv = get_arg(args, "key");
-      std::string bytes;
-      std::string content_type;
-      if (!sunbeam::apps::read_discovered_icon_bytes(key_sv, bytes, content_type)) {
-        resp->write(SimpleWeb::StatusCode::client_error_not_found);
-        return;
-      }
-      SimpleWeb::CaseInsensitiveMultimap headers;
-      headers.emplace("Content-Type", content_type);
-      headers.emplace("Cache-Control", "max-age=300");
-      resp->close_connection_after_response = true;
-      resp->write(SimpleWeb::StatusCode::success_ok, bytes, headers);
-    };
-    https_server.resource["^/sunbeam-apps/([0-9]+)$"]["DELETE"] = [](auto resp, auto req) {
-      SimpleWeb::CaseInsensitiveMultimap headers;
-      headers.emplace("Content-Type", "application/json");
-      int index = -1;
-      try {
-        index = std::stoi(req->path_match[1]);
-      } catch (...) {
-        nlohmann::json body = {{"error", "Invalid app index"}};
-        resp->write(SimpleWeb::StatusCode::client_error_bad_request, body.dump(), headers);
-        return;
-      }
-      auto args = req->parse_query_string();
-      auto term_sv = get_arg(args, "terminate");
-      const bool terminate_if_running = (term_sv == "1" || term_sv == "true");
-      std::string out_json;
-      std::string err;
-      const auto st = sunbeam::apps::delete_app_by_index(index, terminate_if_running, out_json, err);
-      if (st == sunbeam::apps::delete_status_t::ok) {
-        resp->write(SimpleWeb::StatusCode::success_ok, out_json, headers);
-        return;
-      }
-      nlohmann::json body = {{"error", err}};
-      if (st == sunbeam::apps::delete_status_t::conflict_running) {
-        resp->write(SimpleWeb::StatusCode::client_error_conflict, body.dump(), headers);
-      } else if (st == sunbeam::apps::delete_status_t::not_found) {
-        resp->write(SimpleWeb::StatusCode::client_error_not_found, body.dump(), headers);
-      } else if (st == sunbeam::apps::delete_status_t::bad_request) {
-        resp->write(SimpleWeb::StatusCode::client_error_bad_request, body.dump(), headers);
-      } else {
-        resp->write(SimpleWeb::StatusCode::server_error_internal_server_error, body.dump(), headers);
-      }
-    };
-    // Sunbeam: paired-client host webcam streaming API (lazy V4L2/MJPEG, non-blocking async send)
-    https_server.resource["^/sunbeam-webcam/devices$"]["GET"] = [](auto resp, auto req) {
-      SimpleWeb::CaseInsensitiveMultimap headers;
-      headers.emplace("Content-Type", "application/json");
-      headers.emplace("Cache-Control", "no-store");
-      resp->write(SimpleWeb::StatusCode::success_ok, sunbeam::webcam::list_devices_json(), headers);
-    };
-    https_server.resource["^/sunbeam-webcam/snapshot$"]["GET"] = [](auto resp, auto req) {
-      auto args = req->parse_query_string();
-      const std::string device = get_arg(args, "device", "");
-      const std::string max_h_str = get_arg(args, "maxHeight", "");
-      const auto params = sunbeam::webcam::parse_stream_params(
-        device, max_h_str, "", sunbeam::webcam::get_config()
-      );
-      std::vector<uint8_t> jpeg;
-      std::string err;
-      int status_code = 500;
-      if (!sunbeam::webcam::capture_snapshot(params.device_id, params.max_height, jpeg, err, status_code)) {
-        BOOST_LOG(warning) << "Sunbeam webcam snapshot error (" << status_code << "): " << err;
-        SimpleWeb::CaseInsensitiveMultimap headers;
-        headers.emplace("Content-Type", "application/json");
-        nlohmann::json body = {{"error", err}};
-        const auto sc = static_cast<SimpleWeb::StatusCode>(status_code);
-        resp->write(sc, body.dump(), headers);
-        return;
-      }
-      SimpleWeb::CaseInsensitiveMultimap headers;
-      headers.emplace("Content-Type", "image/jpeg");
-      headers.emplace("Cache-Control", "no-store");
-      resp->write(
-        SimpleWeb::StatusCode::success_ok,
-        std::string_view(reinterpret_cast<const char *>(jpeg.data()), jpeg.size()),
-        headers
-      );
-    };
-    https_server.resource["^/sunbeam-webcam/stream$"]["GET"] = [](auto resp, auto req) {
-      auto args = req->parse_query_string();
-      const std::string device = get_arg(args, "device", "");
-      const std::string max_h_str = get_arg(args, "maxHeight", "");
-      const std::string fps_str = get_arg(args, "fps", "");
-      const auto params = sunbeam::webcam::parse_stream_params(
-        device,
-        max_h_str,
-        fps_str,
-        sunbeam::webcam::get_config()
-      );
-      sunbeam::webcam::start_mjpeg_http_stream<resp_https_t, SimpleWeb::error_code>(
-        resp,
-        params,
-        [](resp_https_t r, int status_code, std::string_view err_msg) {
-          BOOST_LOG(warning) << "Sunbeam webcam stream error (" << status_code << "): " << err_msg;
-          SimpleWeb::CaseInsensitiveMultimap headers;
-          headers.emplace("Content-Type", "application/json");
-          nlohmann::json body = {{"error", err_msg}};
-          r->write(static_cast<SimpleWeb::StatusCode>(status_code), body.dump(), headers);
-        }
-      );
-    };
-    // Sunbeam: paired-client host webcam microphone streaming API (lazy PulseAudio/PipeWire capture)
-    https_server.resource["^/sunbeam-webcam/audio-sources$"]["GET"] = [](auto resp, auto req) {
-      SimpleWeb::CaseInsensitiveMultimap headers;
-      headers.emplace("Content-Type", "application/json");
-      headers.emplace("Cache-Control", "no-store");
-      resp->write(SimpleWeb::StatusCode::success_ok, sunbeam::webcam_audio::list_audio_sources_json(), headers);
-    };
-    https_server.resource["^/sunbeam-webcam/audio$"]["GET"] = [](auto resp, auto req) {
-      auto args = req->parse_query_string();
-      const std::string source = get_arg(args, "source", "");
-      const std::string rate_str = get_arg(args, "rate", "");
-      const auto params = sunbeam::webcam_audio::parse_stream_params(source, rate_str);
-      sunbeam::webcam_audio::start_pcm_http_stream<resp_https_t, SimpleWeb::error_code>(
-        resp,
-        params,
-        [](resp_https_t r, int status_code, std::string_view err_msg) {
-          BOOST_LOG(warning) << "Sunbeam webcam audio error (" << status_code << "): " << err_msg;
-          SimpleWeb::CaseInsensitiveMultimap headers;
-          headers.emplace("Content-Type", "application/json");
-          nlohmann::json body = {{"error", err_msg}};
-          r->write(static_cast<SimpleWeb::StatusCode>(status_code), body.dump(), headers);
-        }
-      );
-    };
-    // Sunbeam: paired-client Phone Mic -> PC Speaker talkback endpoints (HTTP keep-alive)
-    https_server.resource["^/sunbeam-talkback/status$"]["GET"] = [](auto resp, auto req) {
-      SimpleWeb::CaseInsensitiveMultimap headers;
-      headers.emplace("Content-Type", "application/json");
-      headers.emplace("Cache-Control", "no-store");
-      resp->write(SimpleWeb::StatusCode::success_ok, sunbeam::talkback::status_json(), headers);
-    };
-    https_server.resource["^/sunbeam-talkback/pcm$"]["POST"] = [](auto resp, auto req) {
-      auto args = req->parse_query_string();
-      int rate = sunbeam::talkback::DEFAULT_SAMPLE_RATE;
-      int channels = 1;
-      try {
-        rate = std::stoi(get_arg(args, "rate", "24000"));
-      } catch (...) {
-      }
-      try {
-        channels = std::stoi(get_arg(args, "channels", "1"));
-      } catch (...) {
-      }
-      const std::string body_bytes = req->content.string();
-      std::string err;
-      int status_code = 200;
-      SimpleWeb::CaseInsensitiveMultimap headers;
-      headers.emplace("Content-Type", "application/json");
-      if (!sunbeam::talkback::push_pcm(
-            reinterpret_cast<const uint8_t *>(body_bytes.data()),
-            body_bytes.size(),
-            rate,
-            channels,
-            err,
-            status_code
-          )) {
-        nlohmann::json out = {{"error", err}};
-        resp->write(static_cast<SimpleWeb::StatusCode>(status_code), out.dump(), headers);
-        return;
-      }
-      resp->write(SimpleWeb::StatusCode::success_ok, R"({"ok":true})", headers);
-    };
-    https_server.resource["^/sunbeam-talkback/stop$"]["POST"] = [](auto resp, auto req) {
-      sunbeam::talkback::stop();
-      SimpleWeb::CaseInsensitiveMultimap headers;
-      headers.emplace("Content-Type", "application/json");
-      resp->write(SimpleWeb::StatusCode::success_ok, R"({"ok":true})", headers);
-    };
+    sunbeam::http::register_routes(https_server);  // Sunbeam
 
     https_server.config.reuse_address = true;
     https_server.config.address = net::get_bind_address(address_family);

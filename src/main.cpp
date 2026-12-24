@@ -43,13 +43,7 @@
 #include "platform/permissions.h"
 #include "process.h"
 #include "project_version.h"
-#include "sunbeam_cursor_fx.h"  // Sunbeam
-#include "sunbeam_isolated_session.h"  // Sunbeam
-#include "sunbeam_monitor_mover.h"  // Sunbeam
-#include "sunbeam_settings.h"  // Sunbeam
-#include "sunbeam_text_input.h"  // Sunbeam
-#include "sunbeam_update.h"  // Sunbeam
-#include "sunbeam_virtual_display.h"  // Sunbeam
+#include "sunbeam_lifecycle.h"  // Sunbeam
 #include "system_tray.h"
 #include "upnp.h"
 #include "video.h"
@@ -465,20 +459,10 @@ int main(int argc, char *argv[]) {
 
   reed_solomon_init();
   auto input_deinit_guard = input::init();
-  // Sunbeam: initialize update status & running binary digest, then start text-input detector
-  sunbeam::update::init();
-  sunbeam::settings::init();
-  sunbeam::virtual_display::start();
-  sunbeam::monitor_mover::start();
-  sunbeam::isolated_session::start();
-  sunbeam::text_input::start();
-  sunbeam::cursor_fx::start();
-  auto sunbeam_text_input_guard = util::fail_guard([]() {
-    sunbeam::cursor_fx::stop();
-    sunbeam::text_input::stop();
-    sunbeam::isolated_session::stop();
-    sunbeam::monitor_mover::stop();
-    sunbeam::virtual_display::stop();
+  // Sunbeam: start all host subsystems and guarantee reverse-order shutdown
+  sunbeam::lifecycle::start_all();
+  auto sunbeam_lifecycle_guard = util::fail_guard([]() {
+    sunbeam::lifecycle::stop_all();
   });
 
   if (config::input.controller && input::probe_gamepads()) {
